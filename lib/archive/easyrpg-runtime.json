@@ -1,10 +1,10 @@
 {
-  "version": "2026.11.28-kai-move-actions.1",
-  "revision": "bac5d229deed79f99a906d99146b507056fc2874",
-  "build": "nightly-web-46114968439",
+  "version": "2026.11.29-kai-maniac-updates.1",
+  "revision": "b6befc8f8e8416dfd5a84e102f55cf071bce5adf",
+  "build": "nightly-web-46213856166",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "177b9394a11c940384724b5c6267eae1ade4187eb5b9ffd66ecb56decabaf532",
+  "archiveSha256": "2584c711831bbb3a4cbafb022ba6eb2de901ffbd343b7f5d7aefee5be87103c8",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
