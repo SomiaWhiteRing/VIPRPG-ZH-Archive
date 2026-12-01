@@ -12,7 +12,7 @@ export const PUSH_CATEGORIES = [
 
 export type PushCategory = typeof PUSH_CATEGORIES[number]["value"];
 
-export type WebPushJob = { kind: "drain" } | {
+export type WebPushJob = { kind: "drain"; after?: number; through?: number } | {
   kind: "inbox" | "messages";
   id: number;
   afterSubscriptionId?: number;

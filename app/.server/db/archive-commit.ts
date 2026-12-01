@@ -1,3 +1,4 @@
+import { storeVerifiedWebConfig } from "../storage/verified-web-config";
 import { timelineStatement } from "@/app/.server/db/timeline";
 import { constrainWorkVisibility, legacyWorkVisibilityInput, parseWorkVisibility, type WorkAudience } from "@/lib/work-visibility";
 import { parseWorkGenre } from "@/app/.server/http/work-genre";
@@ -271,11 +272,12 @@ export async function commitArchiveImport(
         estimatedR2GetCount: corePackHashes.length + blobHashes.length,
         uploaderId: input.user.id,
       });
-  await putManifest(runtime, manifestSha256, manifestJson, {
+  const storedManifest = await putManifest(runtime, manifestSha256, manifestJson, {
     workId,
     archiveVersionId,
   });
 
+  await storeVerifiedWebConfig(getD1(runtime), manifestSha256, storedManifest.version, manifest.archiveVersion.easyRpg);
   await writeArchiveObjectLinks(runtime, {
     archiveVersionId,
     blobHashes,

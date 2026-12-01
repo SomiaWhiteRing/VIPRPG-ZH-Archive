@@ -5,13 +5,14 @@ import { requestUiLocale, type UiLocale } from "@/lib/i18n/locale";
 export type AppRuntime = {
   request: Request;
   env: CloudflareEnv;
-  execution: Pick<ExecutionContext, "waitUntil" | "passThroughOnException">;
+  execution: Pick<ExecutionContext, "waitUntil"> & Partial<Pick<ExecutionContext, "passThroughOnException">>;
   db: D1Database;
   bucket: R2Bucket;
   origin: string;
   uiLocale: UiLocale;
   memo: Map<string, unknown>;
   publicDocumentVersion?: string;
+  publicCounts?: Map<string, { kind: import("@/lib/view-stats").StatKind; id: number; fallback: number; count: number }>;
   sessionCookieRefresh?: SessionCookieRefresh;
 };
 

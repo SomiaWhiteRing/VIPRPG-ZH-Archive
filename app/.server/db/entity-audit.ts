@@ -1,3 +1,4 @@
+import { notificationBatch, type NotificationWriter } from "../push/outbox";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import type { PermissionKey } from "@/lib/authz/permissions";
 import { characterNameKey, type CharacterCreditSelection } from "@/lib/character-names";
@@ -18,6 +19,7 @@ export async function auditedEntityBatch(
   statements: D1PreparedStatement[],
   input: {
     actor: ArchiveUser;
+    notifications?: NotificationWriter;
     eventType: string;
     targets: AuditTarget[] | "character";
     snapshot: AuditSnapshot;
@@ -42,7 +44,7 @@ export async function auditedEntityBatch(
       WHEN 'forum_post' THEN (SELECT t.title || ' #' || p.post_number FROM forum_posts p JOIN forum_topics t ON t.id=p.topic_id WHERE p.id=json_extract(value,'$.id'))
       WHEN 'forum_comment' THEN (SELECT t.title || ' #' || p.post_number || ' 回复 #' || c.comment_number FROM forum_post_comments c JOIN forum_posts p ON p.id=c.post_id JOIN forum_topics t ON t.id=p.topic_id WHERE c.id=json_extract(value,'$.id'))
       WHEN 'tag' THEN json_extract(value,'$.id') END)) FROM json_each(?)))`;
-  const result = await database.batch([
+  const batch = [
     database.prepare(`INSERT INTO auth_audit_logs(user_id,email,event_type,detail_json)
       VALUES(?,?,?,json_object('auditVersion',1,'editId',?,'targets',${targetsSql},
         'source',?,'operation',?,'context',json(?),'actor',json(?),'authorization',json(?),
@@ -90,7 +92,8 @@ export async function auditedEntityBatch(
     database.prepare(`DELETE FROM auth_audit_logs WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)
       AND json_extract(detail_json,'$.before') IS json_extract(detail_json,'$.after')`)
       .bind(input.eventType, editId),
-  ]);
+  ];
+  const result = input.notifications ? await notificationBatch(input.notifications, batch) : await database.batch(batch);
   return result.slice(1, 1 + statements.length);
 }
 

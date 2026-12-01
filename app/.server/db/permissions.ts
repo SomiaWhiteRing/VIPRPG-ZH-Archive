@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { getD1 } from "@/app/.server/db/d1";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
@@ -257,7 +258,7 @@ export async function requestRole(
   if (reason.length > 2000) throw new HttpError(400, translate(runtime.uiLocale, "account.permissions.error.tooLong"));
   const database = getD1(runtime);
   const eventKey = crypto.randomUUID();
-  await database.batch([
+  await notificationBatch(runtime, [
     database.prepare(`INSERT OR IGNORE INTO inbox_items (
       type,status,sender_user_id,recipient_user_id,required_permission_key,target_user_id,
       requested_role_id,requested_role_key_snapshot,requested_role_name_snapshot,title,body,event_key)
@@ -379,7 +380,7 @@ export async function updateRole(
   const closedReason = input.status === "disabled" ? "该角色已停用，申请已关闭。"
     : input.availableToAll ? "此权限已向所有用户开放，无需申请。"
     : !input.applicationEnabled ? "该角色已关闭开放申请，本次申请已关闭。" : null;
-  const results = await database.batch([
+  const results = await notificationBatch(runtime, [
     database
       .prepare(
         `UPDATE roles AS r SET name = ?, description = ?, priority = ?, status = ?,
@@ -584,7 +585,7 @@ export async function resolveRoleRequest(
     target ?? null,
     role ?? null,
   );
-  const results = await database.batch([
+  const results = await notificationBatch(runtime, [
     roleChangeAuditStatement(
       database,
       input.actor,
@@ -809,7 +810,7 @@ async function changeUserRole(
         ]
       : []),
   ];
-  const results = await database.batch(statements);
+  const results = await notificationBatch(runtime, statements);
   const mutationResult = results[sourceInboxItemId ? 2 : 1];
   if (Number(mutationResult?.meta.changes ?? 0) !== 1) {
     throw new HttpError(409, "账户、角色或申请状态已变化，请刷新后重试。", undefined, "admin.roles.error.stateChanged");

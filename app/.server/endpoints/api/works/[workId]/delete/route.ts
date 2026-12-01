@@ -31,7 +31,7 @@ export async function POST(
           `UPDATE works SET status='deleted',updated_at=CURRENT_TIMESTAMP
            WHERE id=? AND status<>'deleted'
              AND EXISTS (SELECT 1 FROM work_uploaders WHERE work_id=works.id AND user_id=?)
-             AND NOT EXISTS (SELECT 1 FROM import_jobs WHERE work_id=works.id AND status='committing')`,
+             AND NOT EXISTS (SELECT 1 FROM import_jobs WHERE work_id=works.id AND status='committing') RETURNING id`,
         )
         .bind(id, auth.user.id),
       db
@@ -43,7 +43,7 @@ export async function POST(
     ]);
     if (!owned.results?.length)
       throw new HttpError(404, "作品不存在或当前账户无权维护", undefined, "upload.metadata.error.ownedMissing");
-    if (Number(deleted.meta.changes ?? 0) !== 1)
+    if (deleted.results.length !== 1)
       throw new HttpError(409, "作品正在提交或状态已变化，请等待提交结束或刷新后重试", undefined, "upload.error.deleteConflict");
     return json({ ok: true, redirectTo: "/me/uploads" });
   } catch (error) {

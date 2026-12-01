@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import type { AppRuntime } from "@/app/.server/runtime";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
@@ -14,7 +15,7 @@ export async function createDirectMessageReport(runtime: AppRuntime, user: Archi
       WHERE c.lower_user_id=MIN(?,u.id) AND c.upper_user_id=MAX(?,u.id)))`)
     .bind(peerId, user.id, user.id, user.id).first<{ id: number }>();
   if (!peer) throw new HttpError(404, translate(runtime.uiLocale, "messages.threadMissing"), undefined, "messages.threadMissing");
-  await runtime.db.batch([
+  await notificationBatch(runtime, [
     runtime.db.prepare(`INSERT INTO direct_conversations(lower_user_id,upper_user_id) VALUES(MIN(?,?),MAX(?,?))
       ON CONFLICT(lower_user_id,upper_user_id) DO NOTHING`).bind(user.id, peerId, user.id, peerId),
     runtime.db.prepare(`INSERT INTO direct_conversation_states(conversation_id,user_id)

@@ -76,6 +76,9 @@ export function validateDeployment(target, environment, directory = ".") {
     target.ratelimits?.find((binding) => binding.name === name)?.namespace_id);
   if (namespaces.some((id) => !/^\d+$/.test(id ?? "")) || new Set(namespaces).size !== namespaces.length)
     throw new Error("Configure distinct numeric rate-limit namespaces");
+  const models = target.durable_objects?.bindings?.find((binding) => binding.name === "PUBLIC_READ_MODELS");
+  if (models?.class_name !== "PublicReadModels" || models.script_name)
+    throw new Error("PUBLIC_READ_MODELS must belong to this Worker");
   const scan = target.durable_objects?.bindings?.find((binding) => binding.name === "PROFILE_SCAN");
   if (scan?.class_name !== "ProfileScan" || scan.script_name)
     throw new Error("PROFILE_SCAN must belong to this Worker");

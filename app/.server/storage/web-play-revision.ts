@@ -5,7 +5,10 @@ import { sha256Hex } from "../../../lib/sha256";
 
 async function readManifest(bucket: R2Bucket, hash: string): Promise<ArchiveManifest | null> {
   const object = await bucket.get(manifestKey(hash));
-  if (!object) return null;
+  return object ? parseVerifiedManifest(object, hash) : null;
+}
+
+export async function parseVerifiedManifest(object: R2ObjectBody, hash: string): Promise<ArchiveManifest> {
   const text = await object.text();
   if (await sha256Hex(new TextEncoder().encode(text).buffer) !== hash) throw new Error("Manifest SHA-256 mismatch");
   const manifest = JSON.parse(text);

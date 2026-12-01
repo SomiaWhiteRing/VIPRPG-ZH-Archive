@@ -1,5 +1,7 @@
+import { enqueueWebPush, webPushConfiguration } from "./outbox";
+export { webPushConfiguration } from "./outbox";
 import { parseTimestamp } from "@/lib/format";
-import { buildPushPayload, type VapidKeys } from "@block65/webcrypto-web-push";
+import { buildPushPayload } from "@block65/webcrypto-web-push";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { findUserById } from "@/app/.server/db/users";
 import { isUnreadInboxItem } from "@/app/.server/db/inbox";
@@ -7,12 +9,6 @@ import { isUnreadDirectMessage } from "@/app/.server/db/messages";
 import { ApiResponseError, requestOk } from "@/lib/ui/api-response";
 import { availablePushCategories, type PushCategory, type WebPushJob } from "@/lib/push";
 import { webPushContent } from "./content";
-
-export function webPushConfiguration(env: CloudflareEnv): (VapidKeys & { queue: Queue<WebPushJob> }) | null {
-  const queue = (env as CloudflareEnv & { WEB_PUSH_QUEUE?: Queue<WebPushJob> }).WEB_PUSH_QUEUE;
-  if (env.WEB_PUSH_ENABLED !== "true" || !queue || !env.WEB_PUSH_PUBLIC_KEY || !env.WEB_PUSH_PRIVATE_KEY || !env.WEB_PUSH_SUBJECT) return null;
-  return { publicKey: env.WEB_PUSH_PUBLIC_KEY, privateKey: env.WEB_PUSH_PRIVATE_KEY, subject: env.WEB_PUSH_SUBJECT, queue };
-}
 
 type SubscriptionRow = {
   id: number; user_id: number; session_id: number; endpoint: string; p256dh: string; auth: string;
@@ -36,6 +32,8 @@ export async function consumeWebPush(batch: MessageBatch<unknown>, runtime: AppR
     const body = message.body;
     if (!body || typeof body !== "object" || !("kind" in body)
       || !["drain", "inbox", "messages", "deliver"].includes(String(body.kind))
+      || (body.kind === "drain" && (("after" in body && (!Number.isSafeInteger(body.after) || Number(body.after) < 0))
+        || ("through" in body && (!Number.isSafeInteger(body.through) || Number(body.through) < 0))))
       || (body.kind !== "drain" && (!("id" in body) || !Number.isSafeInteger(body.id) || (body.id as number) <= 0))
       || ("afterSubscriptionId" in body && (!Number.isSafeInteger(body.afterSubscriptionId) || (body.afterSubscriptionId as number) < 0))
       || (body.kind === "deliver" && (!("eventKind" in body) || (body.eventKind !== "inbox" && body.eventKind !== "messages")
@@ -44,7 +42,7 @@ export async function consumeWebPush(batch: MessageBatch<unknown>, runtime: AppR
     }
     const job = body as WebPushJob;
     try {
-      if (job.kind === "drain") await enqueueWebPush(runtime.env);
+      if (job.kind === "drain") await enqueueWebPush(runtime.env, job.after, job.through);
       else {
         const kind = job.kind === "deliver" ? job.eventKind : job.kind;
         const start = kind === "inbox" ? "inbox_after_id" : "message_after_id";
@@ -97,21 +95,4 @@ export async function consumeWebPush(batch: MessageBatch<unknown>, runtime: AppR
       message.retry({ delaySeconds: 60 * 2 ** (message.attempts - 1) });
     }
   }
-}
-
-/** Flush committed outbox events after API mutations and during daily maintenance. */
-export async function enqueueWebPush(env: CloudflareEnv) {
-  const config = webPushConfiguration(env);
-  if (!config) return;
-  const pending = await env.DB.prepare("SELECT id,kind,event_id FROM web_push_outbox ORDER BY id LIMIT 100")
-    .all<{ id: number; kind: "inbox" | "messages"; event_id: number }>();
-  if (!pending.results.length) return;
-  // Reserve one of the Queue batch's 100 slots to continue a larger backlog.
-  const selected = pending.results.slice(0, 99);
-  const jobs: MessageSendRequest<WebPushJob>[] = selected.map(row => ({ body: { kind: row.kind, id: row.event_id } }));
-  if (pending.results.length > selected.length) jobs.push({ body: { kind: "drain" } });
-  await config.queue.sendBatch(jobs);
-  // If sending fails, the committed outbox remains available for a later request or daily retry.
-  await env.DB.prepare("DELETE FROM web_push_outbox WHERE id IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(selected.map(row => row.id))).run();
 }

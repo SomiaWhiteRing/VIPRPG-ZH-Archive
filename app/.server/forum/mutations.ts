@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "@/lib/i18n/locale";
 import { mentionNotificationStatements, validateMentions } from "@/app/.server/mentions";
@@ -268,7 +269,7 @@ async function runGuarded(
   ctx: ForumRuntime,
   statements: D1PreparedStatement[],
 ) {
-  const result = await ctx.db.batch(statements);
+  const result = await notificationBatch(ctx, statements);
   if (!result[0].meta.changes) conflict();
 }
 function normalizeTarget(target: ForumTarget, row: ContentRow): ForumTarget {
@@ -329,7 +330,7 @@ export async function publishForum(
       tagGuard = tagsPredicate(tags);
     const gate =
       "EXISTS(SELECT 1 FROM forum_topics WHERE user_id=? AND request_key=? AND write_token=?)";
-    const results = await db.batch([
+    const results = await notificationBatch(ctx, [
       db
         .prepare(
           `INSERT INTO forum_topics(user_id,title,revision,write_token,request_key,request_hash)
@@ -510,7 +511,7 @@ export async function publishForum(
   );
   statements.push(replyNotificationStatement(ctx, kind, actor.id, token));
   statements.push(...mentionNotificationStatements(db, actor.id, body, "", kind === "post" ? "post" : "forum-comment", `SELECT id FROM ${table} WHERE user_id=? AND revision=?`, [actor.id, token]));
-  await db.batch(statements);
+  await notificationBatch(ctx, statements);
   const result = await db
     .prepare(
       `SELECT id,request_hash FROM ${table} WHERE user_id=? AND request_key=?`,
@@ -597,7 +598,7 @@ export async function editForum(
   );
   statements.push(...mentionNotificationStatements(ctx.db, actor.id, body, row.body ?? "", target.kind === "comment" ? "forum-comment" : "post", `SELECT id FROM ${table} WHERE user_id=? AND revision=?`, [actor.id, token]));
   const result = await auditedEntityBatch(ctx.db, statements, {
-    actor, eventType: "forum_edit", targets: [{ type: target.kind === "topic" ? "forum_topic" : target.kind === "post" ? "forum_post" : "forum_comment", id: target.id }],
+    notifications: ctx, actor, eventType: "forum_edit", targets: [{ type: target.kind === "topic" ? "forum_topic" : target.kind === "post" ? "forum_post" : "forum_comment", id: target.id }],
     snapshot: forumEditAuditSnapshot(target), permission: "forum.use", authorizationBasis: "content_author",
     source: "owned", operation: "edit", context: { topicId: topic.id, target },
   });
@@ -697,7 +698,7 @@ export async function likeForum(
   if (!row) unavailable();
   if (row.restricted) throw new HttpError(403, "Permission denied");
   if (input.liked)
-    await ctx.db.batch([
+    await notificationBatch(ctx, [
       ctx.db
         .prepare(
           `INSERT OR IGNORE INTO ${table}(${column},user_id) SELECT id,? FROM ${visible} WHERE id=? AND ${forumActorSql()}`,
@@ -754,7 +755,7 @@ export async function reportForum(
     throw new HttpError(400, translate(locale, "forum.write.reportLength"));
   const view =
     target.kind === "comment" ? "forum_public_comments" : "forum_public_posts";
-  await ctx.db
+  await notificationBatch(ctx, [ctx.db
     .prepare(
       `INSERT OR IGNORE INTO forum_content_reports(user_id,topic_id,post_id,comment_id,target_kind,target_id,reason,explanation)
     SELECT ?,?,?,?,?,?,?,? WHERE ${forumActorSql()} AND ${rateSql} AND EXISTS(SELECT 1 FROM ${view} WHERE id=?)`,
@@ -773,8 +774,7 @@ export async function reportForum(
       actor.id,
       actor.id,
       row.id,
-    )
-    .run();
+    )]);
   const found = await ctx.db
     .prepare(
       "SELECT id FROM forum_content_reports WHERE user_id=? AND target_kind=? AND target_id=? AND status='pending'",

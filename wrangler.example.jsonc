@@ -142,6 +142,10 @@
       "durable_objects": {
         "bindings": [
           {
+            "name": "PUBLIC_READ_MODELS",
+            "class_name": "PublicReadModels"
+          },
+          {
             "name": "PROFILE_SCAN",
             "class_name": "ProfileScan"
           },
@@ -178,6 +182,7 @@
     }
   },
   "exports": {
+    "PublicReadModels": { "type": "durable-object", "storage": "sqlite" },
     "ProfileScan": { "type": "durable-object", "storage": "sqlite" },
     "NetplayRoom": {
       "type": "durable-object",
@@ -198,6 +203,10 @@
   },
   "durable_objects": {
     "bindings": [
+      {
+        "name": "PUBLIC_READ_MODELS",
+        "class_name": "PublicReadModels"
+      },
       {
         "name": "PROFILE_SCAN",
         "class_name": "ProfileScan"

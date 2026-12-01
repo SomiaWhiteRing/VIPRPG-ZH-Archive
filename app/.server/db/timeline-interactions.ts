@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { interactionSuppressedSql } from "./user-blocks";
@@ -29,7 +30,7 @@ export async function setTimelineLike(runtime: AppRuntime, eventId: number, user
     if (await db.prepare(`SELECT 1 WHERE ${interactionRestrictedSql("?", "?", "like")}
       AND NOT EXISTS(SELECT 1 FROM timeline_status_likes WHERE event_id=? AND user_id=?)`)
       .bind(recipientId, userId, eventId, userId).first()) throw new HttpError(403, "Permission denied", undefined, "core.request.forbidden");
-    await db.batch([
+    await notificationBatch(runtime, [
       db.prepare(`INSERT INTO timeline_status_likes(event_id,user_id)
       SELECT ?,id FROM users WHERE id=? AND status='active' AND ${userPermissionSql("users.id", "timeline.status.like")}
       AND EXISTS(${PUBLIC_STATUS}) ON CONFLICT(event_id,user_id) DO NOTHING`).bind(eventId, userId, eventId),
@@ -85,7 +86,7 @@ export async function createTimelineReply(runtime: AppRuntime, eventId: number, 
   await validateBodyEmojis(db, body);
   const guard = timelineImageGuard(ids, userId);
   const source = "SELECT id FROM timeline_status_replies WHERE event_id=? AND user_id=? AND request_key=? AND request_hash=? AND hidden_at IS NULL";
-  await db.batch([
+  await notificationBatch(runtime, [
     db.prepare(`INSERT INTO timeline_status_replies(event_id,user_id,body,request_key,request_hash)
       SELECT ?,id,?,?,? FROM users WHERE id=? AND status='active' AND ${userPermissionSql("users.id", "timeline.reply.create")}
       AND ${guard.sql}

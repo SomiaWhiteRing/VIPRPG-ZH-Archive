@@ -224,7 +224,7 @@ export async function updateCatalogItem(
   const results = await database.batch([
     database
       .prepare(
-        `UPDATE catalog_items SET sort_order=?,note=? WHERE catalog_id=? AND work_id=?`,
+        `UPDATE catalog_items SET sort_order=?,note=? WHERE catalog_id=? AND work_id=? RETURNING work_id`,
       )
       .bind(sortOrder, clean(note), catalogId, workId),
     database
@@ -236,7 +236,7 @@ export async function updateCatalogItem(
       )
       .bind(catalogId, catalogId, workId),
   ]);
-  if (Number(results[0]?.meta.changes ?? 0) !== 1)
+  if (results[0].results.length !== 1)
     throw new UiHttpError(404, "catalog.error.itemMissing");
   return requiredCatalog(runtime, catalogId);
 }

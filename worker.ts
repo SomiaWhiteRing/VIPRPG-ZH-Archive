@@ -1,3 +1,5 @@
+import { productionDocumentHandler } from "./app/.server/document-handler";
+export { PublicReadModels } from "./worker/public-read-models";
 import { Hono } from "hono";
 import { HttpError } from "./lib/http";
 import { ingestWindyReport } from "./app/.server/windy-reports";
@@ -20,7 +22,8 @@ import { cleanupDirectMessageImages } from "./app/.server/messages/image-cleanup
 import { drainViewMerges } from "./app/.server/views/service";
 import { runScheduledAuditReports } from "./app/.server/db/audit-reports";
 import { DAILY_AUDIT_CRON } from "./lib/audit-report-config.mjs";
-import { consumeWebPush, enqueueWebPush } from "./app/.server/push/service";
+import { enqueueWebPush } from "./app/.server/push/outbox";
+import { consumeWebPush } from "./app/.server/push/service";
 import { crawlerResponse, publicRobots, isFilteredGameList } from "./lib/crawl-policy";
 
 export { ProfileScan } from "./worker/profile-scan";
@@ -36,23 +39,20 @@ const developmentRender = createRequestHandler(
   () => import("virtual:react-router/server-build"),
   import.meta.env.MODE,
 );
-let productionRender: Promise<{ handler: ReturnType<typeof createRequestHandler>; version: string }> | undefined;
 async function render(request: Request, context: RouterContextProvider, runtime: AppRuntime) {
   if (import.meta.env.DEV) return developmentRender(request, context);
   // A function build asks React Router to derive its route matcher on every call.
   // Production builds are immutable for the lifetime of this Worker isolate.
-  productionRender ??= import("virtual:react-router/server-build").then((build) => ({
-    handler: createRequestHandler(build, import.meta.env.MODE),
-    version: build.assets.version,
-  }));
-  const { handler, version } = await productionRender;
   const url = new URL(request.url);
   if (request.method === "GET" && url.origin === runtime.origin && !url.search &&
       !request.headers.has("Cookie") && !request.headers.has("Authorization") &&
       request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
       /^(?:\/|\/explore|\/games\/[1-9]\d*|\/creators\/[1-9]\d*|\/characters\/[1-9]\d*(?:\/works)?)$/.test(url.pathname)) {
     runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
-    const response = await handler(request, context);
+    const response = runtime.env.PUBLIC_READ_MODELS
+      ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}`)
+        .fetch(new Request(url, { headers: { "Accept-Language": runtime.uiLocale } }))
+      : await (await productionDocumentHandler()).handler(request, context);
     const analytics = getSiteAnalyticsConfig(runtime);
     return analytics && response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html")
       ? new HTMLRewriter().on('meta[name="viprpg-edge-context"]', {
@@ -60,6 +60,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
       }).transform(response)
       : response;
   }
+  const { handler, version } = await productionDocumentHandler();
   if (request.method !== "GET" || url.origin !== runtime.origin || url.search
     || !["/", "/explore", "/games"].includes(url.pathname)
     || request.headers.has("Authorization")
@@ -144,10 +145,6 @@ app.use("*", async (c, next) => {
       c.header("Cache-Control", "private, no-store");
       c.header("Set-Cookie", cookie, { append: true });
     }
-  }
-  if (c.req.path.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)
-    && c.req.path !== "/api/push/subscription") {
-    c.executionCtx.waitUntil(enqueueWebPush(c.env).catch(() => console.error("Web Push enqueue failed")));
   }
   if (c.env.SITE_NOINDEX === "true") {
     c.header("X-Robots-Tag", "noindex, nofollow");

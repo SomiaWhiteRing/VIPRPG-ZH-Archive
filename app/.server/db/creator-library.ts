@@ -400,14 +400,14 @@ export async function updateCreatorAvatar(
     .prepare(
       `UPDATE creators
        SET avatar_blob_sha256=?,updated_at=CURRENT_TIMESTAMP
-       WHERE id=?`,
+       WHERE id=? RETURNING id`,
     )
     .bind(avatarBlobSha256, creatorId)], {
       actor, eventType: avatarBlobSha256 ? "admin_creator_avatar_update" : "admin_creator_avatar_delete",
       targets: [{ type: "creator", id: creatorId }], snapshot: creatorAuditSnapshot(creatorId),
       permission: "creator.metadata.update_any", source: "admin",
     });
-  if ((result.meta.changes ?? 0) !== 1) throw new HttpError(404, "作者不存在");
+  if (result.results.length !== 1) throw new HttpError(404, "作者不存在");
 }
 
 export function parseCreatorEditForm(

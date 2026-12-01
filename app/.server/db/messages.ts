@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { readDirectMessageReport } from "./message-reports";
@@ -150,7 +151,7 @@ export async function sendDirectMessage(runtime: AppRuntime, user: ArchiveUser, 
   const allowed = `EXISTS(SELECT 1 FROM users recipient WHERE recipient.id=? AND recipient.status='active'
       AND recipient.receive_private_messages=1 AND NOT ${interactionRestrictedSql("recipient.id", String(user.id), "message")})
       AND ${userPermissionSql(String(user.id), "message.send")}`;
-  await db.batch([
+  await notificationBatch(runtime, [
     db.prepare(`INSERT INTO direct_conversations(lower_user_id,upper_user_id)
       SELECT MIN(?,?),MAX(?,?) WHERE ${allowed} ON CONFLICT(lower_user_id,upper_user_id) DO NOTHING`)
       .bind(user.id, peerId, user.id, peerId, peerId),

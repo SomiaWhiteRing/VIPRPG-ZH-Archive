@@ -1,6 +1,6 @@
 import type { AppRuntime } from "./runtime";
 import { readJsonObject } from "./http/request";
-import { enqueueWebPush } from "./push/service";
+import { notificationBatch } from "./push/outbox";
 import { reportIndex, windyObjectKey as objectKey } from "./windy-days";
 
 const reportId = /^[a-f0-9]{32}$/;
@@ -47,12 +47,11 @@ export async function ingestWindyReport(rt: AppRuntime) {
   if (!record) return new Response(null, {status: 503});
   const buildNumber = Number(/^windy:[0-9a-f]{7,64}:(\d{1,14})\.\d+$/i.exec(record.build)?.[1] ?? 0);
   const index = reportIndex(record,new Date());
-  const result = await rt.db.batch([
+  await notificationBatch(rt, [
     rt.db.prepare("INSERT INTO windy_error_groups(kind) VALUES(?) ON CONFLICT DO NOTHING").bind(record.kind),
     rt.db.prepare("INSERT INTO windy_error_reports(id,kind,version,build_number,occurrences,report_day,occurred_at,build_id,issue_key,issue_summary) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
       .bind(id,record.kind,record.version,buildNumber,record.occurrences,index.day,index.occurred,index.build,index.issue,index.summary),
   ]);
-  if (result[1].meta.changes) rt.execution.waitUntil(enqueueWebPush(rt.env).catch(() => console.error("Windy notice push failed")));
   return new Response(null, {status: 204});
 }
 

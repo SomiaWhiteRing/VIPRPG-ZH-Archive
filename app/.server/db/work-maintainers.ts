@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { UiHttpError } from "@/lib/i18n/feedback";
 import { getD1 } from './d1';
 import { auditedEntityBatch } from './entity-audit';
@@ -83,7 +84,7 @@ export async function requestWorkMaintainer(runtime: AppRuntime, actor: ArchiveU
     throw new UiHttpError(409, "work.maintainer.error.recipientsChanged");
   const db = getD1(runtime);
   const key = crypto.randomUUID();
-  await db.batch([
+  await notificationBatch(runtime, [
     db.prepare(`INSERT INTO work_maintainer_requests(work_id,applicant_user_id,submission_key)
       SELECT w.id,u.id,? FROM public_works w JOIN users u ON u.id=? WHERE w.id=?
         AND u.email_verified_at IS NOT NULL AND u.created_at<=datetime('now','-1 day')
@@ -148,7 +149,7 @@ export async function addWorkMaintainer(runtime: AppRuntime, actor: ArchiveUser,
     db.prepare(`UPDATE work_maintainer_requests SET status='approved',resolved_at=CURRENT_TIMESTAMP,resolved_by_user_id=?,resolution_key=?
       WHERE work_id=? AND applicant_user_id=? AND status='pending'
         AND EXISTS(SELECT 1 FROM inbox_items WHERE event_key=?)`).bind(actor.id, key, workId, userId, `work-maintainer-added:${key}`),
-  ], { actor, eventType: 'work_maintainer_changed', targets: [{ type: 'work', id: workId }],
+  ], { notifications: runtime, actor, eventType: 'work_maintainer_changed', targets: [{ type: 'work', id: workId }],
     snapshot: maintainerSnapshot(workId), permission: hasPermission(actor, 'work.maintainer.manage_any') ? 'work.maintainer.manage_any' : null,
     source: hasPermission(actor, 'work.maintainer.manage_any') ? 'admin' : 'owned', context: { userId, remove: false } });
   if (!result[0].meta.changes && !await db.prepare('SELECT 1 FROM work_uploaders WHERE work_id=? AND user_id=?').bind(workId, userId).first())
@@ -191,7 +192,7 @@ export async function resolveWorkMaintainerRequest(runtime: AppRuntime, actor: A
   statements.push(db.prepare(`INSERT INTO inbox_item_reads(item_id,user_id,read_at)
     SELECT ?,?,CURRENT_TIMESTAMP WHERE EXISTS(SELECT 1 FROM work_maintainer_requests WHERE id=? AND resolution_key=?)
     ON CONFLICT(item_id,user_id) DO NOTHING`).bind(itemId, actor.id, request.id, key));
-  const result = await auditedEntityBatch(db, statements, { actor, eventType: 'work_maintainer_request_resolved',
+  const result = await auditedEntityBatch(db, statements, { notifications: decision === 'withdraw' ? undefined : runtime, actor, eventType: 'work_maintainer_request_resolved',
     targets: [{ type: 'work', id: request.work_id }], snapshot: maintainerSnapshot(request.work_id, request.id),
     permission: decision === 'withdraw' ? 'work.update_own' : hasPermission(actor, 'work.maintainer.manage_any') ? 'work.maintainer.manage_any' : null,
     source: decision === 'withdraw' ? 'public' : hasPermission(actor, 'work.maintainer.manage_any') ? 'admin' : 'owned',

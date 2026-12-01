@@ -48,7 +48,15 @@ export async function viewCounts(runtime: AppRuntime, kind: StatKind, ids: numbe
     const counts = loadViewCounts(runtime, kind, unread, initialCounts);
     for (const id of unread) pending.set(id, counts.then((values) => values[id]));
   }
-  return Object.fromEntries(await Promise.all(unique.map(async (id) => [id, await pending.get(id)!])));
+  const values: Record<number, number> = Object.fromEntries(await Promise.all(unique.map(async (id) => [id, await pending.get(id)!])));
+  if (runtime.publicCounts) {
+    for (const id of unique) {
+      const key = `${kind}/${id}`;
+      if (!runtime.publicCounts.has(key))
+        runtime.publicCounts.set(key, { kind, id, count: values[id], fallback: initialCounts[id] ?? 0 });
+    }
+  }
+  return values;
 }
 
 async function loadViewCounts(runtime: AppRuntime, kind: StatKind, ids: number[], initialCounts: Record<number, number>): Promise<Record<number, number>> {

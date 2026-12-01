@@ -6,30 +6,40 @@ type Filters = { genre?: string; engine: string; language?: string; isOriginal?:
 type Index = { revision: number; works: Entry[]; genres: Map<string, number>; characters: Set<string>; uploaders: Set<string> };
 const indexes = new WeakMap<D1Database, Index>();
 
+export async function buildPublicFilterSnapshot(db: D1Database) {
+  const stamp = db.prepare("SELECT revision FROM public_catalog_revision WHERE id=1");
+  // D1 batch reads the catalog and its revision from the same transaction.
+  const [version, works, genres, characters, uploaders] = await db.batch<Record<string, unknown>>([
+    stamp,
+    db.prepare(`SELECT id,engine_family AS engine,language,is_original AS original,
+      original_release_date AS release,genre_group_id AS genre,json_extract(extra_json,'$.referenceDuration') AS duration
+      FROM public_works`),
+    db.prepare("SELECT name,group_id FROM work_genres"),
+    db.prepare("SELECT DISTINCT wc.character_id AS id,wc.work_id FROM work_characters wc JOIN public_works w ON w.id=wc.work_id"),
+    db.prepare(`SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN public_works w ON w.id=wu.work_id
+      UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN public_works w ON w.id=av.work_id
+      WHERE av.status='published' AND av.uploader_id IS NOT NULL`),
+  ]);
+  return {
+    revision: Number(version.results[0].revision), works: works.results as Entry[],
+    genres: Object.fromEntries(genres.results.map(row => [String(row.name), Number(row.group_id)])) as Record<string, number>,
+    characters: characters.results.map(row => `${row.id}/${row.work_id}`),
+    uploaders: uploaders.results.map(row => `${row.id}/${row.work_id}`),
+  };
+}
+
+export type PublicFilterSnapshot = Awaited<ReturnType<typeof buildPublicFilterSnapshot>>;
+
 export async function publicGameFilterMatches(runtime: AppRuntime, filters: Filters) {
   const db = runtime.db;
   const stamp = db.prepare("SELECT revision FROM public_catalog_revision WHERE id=1");
-  const revision = await stamp.first<number>("revision");
+  const revision = (await stamp.first<{ revision: number }>())!.revision;
   let index = indexes.get(db);
   if (!index || index.revision !== revision) {
-    // D1 batch reads the catalog and its revision from the same transaction.
-    const [version, works, genres, characters, uploaders] = await db.batch<Record<string, unknown>>([
-      stamp,
-      db.prepare(`SELECT id,engine_family AS engine,language,is_original AS original,
-        original_release_date AS release,genre_group_id AS genre,json_extract(extra_json,'$.referenceDuration') AS duration
-        FROM public_works`),
-      db.prepare("SELECT name,group_id FROM work_genres"),
-      db.prepare("SELECT DISTINCT wc.character_id AS id,wc.work_id FROM work_characters wc JOIN public_works w ON w.id=wc.work_id"),
-      db.prepare(`SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN public_works w ON w.id=wu.work_id
-        UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN public_works w ON w.id=av.work_id
-        WHERE av.status='published' AND av.uploader_id IS NOT NULL`),
-    ]);
-    index = {
-      revision: Number(version.results[0].revision), works: works.results as Entry[],
-      genres: new Map(genres.results.map(row => [String(row.name), Number(row.group_id)])),
-      characters: new Set(characters.results.map(row => `${row.id}/${row.work_id}`)),
-      uploaders: new Set(uploaders.results.map(row => `${row.id}/${row.work_id}`)),
-    };
+    const shared = runtime.env.PUBLIC_READ_MODELS;
+    const snapshot = shared ? await shared.getByName("catalog").filterIndex(revision) : await buildPublicFilterSnapshot(db);
+    index = { revision: snapshot.revision, works: snapshot.works, genres: new Map(Object.entries(snapshot.genres)),
+      characters: new Set(snapshot.characters), uploaders: new Set(snapshot.uploaders) };
     indexes.set(db, index);
   }
   const { genres, characters, uploaders } = index;

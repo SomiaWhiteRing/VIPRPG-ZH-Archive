@@ -1,5 +1,5 @@
 import type { PermissionKey } from "@/lib/authz/permissions";
-import { parsePermissionKeys } from "@/lib/authz/permissions";
+import { isPermissionKey } from "@/lib/authz/permissions";
 import type { RoleKind } from "@/lib/authz/roles";
 import type { ArchiveUser, UserStatus } from "@/lib/dto/db/user-access";
 import type { ProfileVisibility } from "@/lib/user-profile";
@@ -107,57 +107,34 @@ export const USER_ACCESS_JOINS = `
       WHERE blocked.user_id=u.id AND blocked.permission_key=rp.permission_key)`;
 
 export function mapUserAccessRows(rows: UserAccessRow[]): ArchiveUser[] {
-  const users = new Map<
-    number,
-    {
-      row: UserRow;
-      roles: Map<
-        number,
-        {
-          id: number;
-          key: string;
-          name: string;
-          priority: number;
-          kind: RoleKind;
-        }
-      >;
-      permissionKeys: Set<string>;
-    }
-  >();
+  const grouped = new Map<number, UserAccessRow[]>();
   for (const row of rows) {
-    const entry = users.get(row.id) ?? {
-      row,
-      roles: new Map(),
-      permissionKeys: new Set<string>(),
-    };
-    if (row.role_id !== null) {
-      if (
-        row.role_key === null ||
-        row.role_name === null ||
-        row.role_priority === null ||
-        !isRoleKind(row.role_kind)
-      ) {
-        throw new Error(`Invalid role row for user ${row.id}`);
-      }
-      entry.roles.set(row.role_id, {
-        id: row.role_id,
-        key: row.role_key,
-        name: row.role_name,
-        priority: row.role_priority,
-        kind: row.role_kind,
+    const group = grouped.get(row.id);
+    if (group) group.push(row);
+    else grouped.set(row.id, [row]);
+  }
+  return [...grouped.values()].map(group => mapUserGrants(group[0], group));
+}
+
+export function mapUserGrants(profile: UserRow, grants: Omit<UserAccessRow, keyof UserRow>[]): ArchiveUser {
+  const roles = new Map<number, Parameters<typeof mapArchiveUser>[1][number]>();
+  const permissions = new Set<PermissionKey>();
+  for (const grant of grants) {
+    if (grant.role_id !== null) {
+      if (grant.role_key === null || grant.role_name === null ||
+          grant.role_priority === null || !isRoleKind(grant.role_kind))
+        throw new Error(`Invalid role row for user ${profile.id}`);
+      if (!roles.has(grant.role_id)) roles.set(grant.role_id, {
+        id: grant.role_id, key: grant.role_key, name: grant.role_name,
+        priority: grant.role_priority, kind: grant.role_kind,
       });
     }
-    if (row.permission_key !== null)
-      entry.permissionKeys.add(row.permission_key);
-    users.set(row.id, entry);
+    if (grant.permission_key !== null) {
+      if (!isPermissionKey(grant.permission_key)) throw new Error(`Unknown permission key: ${grant.permission_key}`);
+      permissions.add(grant.permission_key);
+    }
   }
-  return [...users.values()].map(({ row, roles, permissionKeys }) =>
-    mapArchiveUser(
-      row,
-      [...roles.values()],
-      parsePermissionKeys([...permissionKeys]),
-    ),
-  );
+  return mapArchiveUser(profile, [...roles.values()], [...permissions]);
 }
 
 export function mapArchiveUser(

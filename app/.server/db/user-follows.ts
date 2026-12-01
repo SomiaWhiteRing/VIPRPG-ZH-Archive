@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { getD1 } from "@/app/.server/db/d1";
@@ -38,7 +39,7 @@ export async function setUserFollow(runtime: AppRuntime, actorId: number, target
   await assertFollowPermission(runtime, actorId, permission);
   const db = getD1(runtime);
   if (following) {
-    const [result] = await db.batch([
+    const [result] = await notificationBatch(runtime, [
       db.prepare(`INSERT INTO user_follows(follower_user_id,followed_user_id)
       SELECT actor.id,target.id FROM users actor JOIN users target ON target.id=? AND target.status='active'
       WHERE actor.id=? AND actor.status='active' AND ${userPermissionSql("actor.id", permission)}

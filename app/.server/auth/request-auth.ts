@@ -1,9 +1,8 @@
 import type { UserAccessRow, UserRow } from "../db/user-access";
 import {
-  USER_ACCESS_COLUMNS,
   USER_ACCESS_JOINS,
   USER_PROFILE_COLUMNS,
-  mapUserAccessRows,
+  mapUserGrants,
 } from "../db/user-access";
 import { getSessionTokenFromCookieHeader, hashSessionToken } from "./session-token";
 
@@ -24,18 +23,23 @@ export async function findActiveSessionByHash(db: D1Database, hash: string) {
   // Return the user profile once, instead of repeating it for every permission.
   const row = await db
     .prepare(
-      `SELECT u.session_id,u.session_expires_at,${USER_PROFILE_COLUMNS},json_group_array(json_object(
-        'role_id',u.role_id,'role_key',u.role_key,'role_name',u.role_name,
-        'role_priority',u.role_priority,'role_kind',u.role_kind,'permission_key',u.permission_key
-      )) AS access_json FROM (SELECT s.id AS session_id,unixepoch(s.expires_at) AS session_expires_at,${USER_ACCESS_COLUMNS}
-    FROM user_sessions s JOIN users u ON u.id=s.user_id ${USER_ACCESS_JOINS}
-    WHERE s.session_hash=? AND s.revoked_at IS NULL AND datetime(s.expires_at)>CURRENT_TIMESTAMP AND u.status='active'
-    ORDER BY r.priority DESC,r.id,rp.permission_key) u GROUP BY u.session_id`,
+      `SELECT s.id AS session_id,unixepoch(s.expires_at) AS session_expires_at,${USER_PROFILE_COLUMNS},
+        (SELECT json_group_array(json_object(
+          'role_id',g.role_id,'role_key',g.role_key,'role_name',g.role_name,
+          'role_priority',g.role_priority,'role_kind',g.role_kind,'permission_key',g.permission_key
+        )) FROM (
+          SELECT r.id AS role_id,r.key AS role_key,r.name AS role_name,r.priority AS role_priority,
+            r.kind AS role_kind,rp.permission_key
+          FROM (SELECT 1) anchor ${USER_ACCESS_JOINS}
+          ORDER BY r.priority DESC,r.id,rp.permission_key
+        ) g) AS access_json
+       FROM user_sessions s JOIN users u ON u.id=s.user_id
+       WHERE s.session_hash=? AND s.revoked_at IS NULL AND datetime(s.expires_at)>CURRENT_TIMESTAMP AND u.status='active'`,
     )
     .bind(hash)
     .first<UserRow & { session_id: number; session_expires_at: number; access_json: string }>();
   if (!row) return null;
   const grants = JSON.parse(row.access_json) as Array<Omit<UserAccessRow, keyof UserRow>>;
-  const user = mapUserAccessRows(grants.map((grant) => ({ ...row, ...grant })))[0];
+  const user = mapUserGrants(row, grants);
   return { user, sessionId: row.session_id, expiresAt: row.session_expires_at };
 }

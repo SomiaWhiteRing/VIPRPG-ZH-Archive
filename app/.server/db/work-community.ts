@@ -1,3 +1,4 @@
+import { notificationBatch } from "../push/outbox";
 import { mentionNotificationStatements, validateMentions } from "@/app/.server/mentions";
 import { interactionSuppressedSql } from "./user-blocks";
 import { assertInteractionAllowed, interactionRestrictedSql } from "./interaction-restrictions";
@@ -105,11 +106,11 @@ export async function recordWorkPlayed(
          FROM works w WHERE w.id=? AND ${access.sql}
          ON CONFLICT(work_id, user_id) DO UPDATE SET
            last_played_at = CURRENT_TIMESTAMP,
-           updated_at = CURRENT_TIMESTAMP`,
+           updated_at = CURRENT_TIMESTAMP RETURNING work_id`,
       )
       .bind(userId, workId, ...access.binds),
     ]);
-    if ((result.meta.changes ?? 0) !== 1) throw new UiHttpError(404, "comment.error.workMissing");
+    if (result.results.length !== 1) throw new UiHttpError(404, "comment.error.workMissing");
   }
   if (counter.status === "rejected") throw counter.reason;
 }
@@ -278,9 +279,9 @@ export async function pinComment(
     WHERE id=? AND id IN (SELECT c.id FROM published_comments c WHERE ${access.sql})
       AND (?=1 OR EXISTS(SELECT 1 FROM work_uploaders WHERE work_id=comments.work_id AND user_id=?))
       AND (?=0 OR NOT EXISTS(SELECT 1 FROM comments other
-        WHERE other.work_id=comments.work_id AND other.pinned_at IS NOT NULL AND other.id<>comments.id))`)
-    .bind(pinned ? 1 : 0, id, ...access.binds, hasPermission(user, "comment.manage_any") ? 1 : 0, user.id, pinned ? 1 : 0).run();
-  if (result.meta.changes !== 1) throw new UiHttpError(pinned ? 409 : 404, "comment.error.unavailable");
+        WHERE other.work_id=comments.work_id AND other.pinned_at IS NOT NULL AND other.id<>comments.id)) RETURNING id`)
+    .bind(pinned ? 1 : 0, id, ...access.binds, hasPermission(user, "comment.manage_any") ? 1 : 0, user.id, pinned ? 1 : 0).all();
+  if (result.results.length !== 1) throw new UiHttpError(pinned ? 409 : 404, "comment.error.unavailable");
   return readCommentForUser(runtime, id, user.id);
 }
 
@@ -667,7 +668,7 @@ export async function createComment(
   const guard = commentImageGuard(ids, userId);
   const source = "SELECT id FROM comments WHERE user_id=? AND request_key=?";
   try {
-    const results = await db.batch([
+    const results = await notificationBatch(runtime, [
       db.prepare(`INSERT INTO comments(work_id,creator_id,character_id,catalog_id,user_id,root_comment_id,reply_to_comment_id,body,status,request_key,request_hash)
         VALUES(?,?,?,?,?,?,?,CASE WHEN ${guard.sql} AND EXISTS(${targetQuery.sql}) THEN ? ELSE NULL END,'published',?,?) RETURNING id`)
         .bind(target.kind === "work" ? target.id : null, target.kind === "creator" ? target.id : null,
@@ -758,7 +759,7 @@ export async function updateComment(
     db
       .prepare(
         `UPDATE comments SET body=CASE WHEN ${guard.sql} THEN ? ELSE NULL END,updated_at=CURRENT_TIMESTAMP,edited_at=CURRENT_TIMESTAMP
-      WHERE id=? AND user_id=? AND status IN('published','hidden') AND ${access.sql}`,
+      WHERE id=? AND user_id=? AND status IN('published','hidden') AND ${access.sql} RETURNING id`,
       )
       .bind(...guard.args, body, ...sourceBinds),
     ...mentionNotificationStatements(db, userId, body, previous.body, "comment", source, sourceBinds),
@@ -772,9 +773,9 @@ export async function updateComment(
       false,
     ),
     ...(ids === undefined ? [] : commentImageStatements(db, ids, userId, source, sourceBinds)),
-  ], { actor, eventType: "comment_edit", targets: [{ type: "comment", id }], snapshot: commentAuditSnapshot(id),
+  ], { notifications: runtime, actor, eventType: "comment_edit", targets: [{ type: "comment", id }], snapshot: commentAuditSnapshot(id),
     permission: null, authorizationBasis: "content_author", source: "owned", operation: "edit" });
-  if ((results[0].meta.changes ?? 0) !== 1)
+  if (results[0].results.length !== 1)
     throw new UiHttpError(404, "comment.error.editUnavailable");
   return readCommentForUser(runtime, id, userId);
 }
@@ -789,7 +790,7 @@ export async function deleteComment(
     db
       .prepare(
         `UPDATE comments SET body=NULL,status='deleted',pinned_at=NULL,deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
-      WHERE id=? AND user_id=? AND status<>'deleted'`,
+      WHERE id=? AND user_id=? AND status<>'deleted' RETURNING id`,
       )
       .bind(id, userId),
     ...contentEmojiStatements(
@@ -803,7 +804,7 @@ export async function deleteComment(
     ),
   ]);
   const result = results[0];
-  if ((result.meta.changes ?? 0) !== 1)
+  if (result.results.length !== 1)
     throw new UiHttpError(404, "comment.error.deleteUnavailable");
 }
 
@@ -856,7 +857,7 @@ export async function likeComment(
     .bind(userId, userId, id, ...access.binds).first<{ restricted: number }>();
   if (!target) throw new UiHttpError(404, "comment.error.missing");
   if (target.restricted) throw new HttpError(403, "Permission denied", undefined, "core.request.forbidden");
-  await db.batch([
+  await notificationBatch(runtime, [
     db.prepare(`INSERT OR IGNORE INTO comment_likes(comment_id,user_id)
       SELECT c.id,? FROM published_comments c WHERE c.id=? AND ${access.sql}
         AND EXISTS(SELECT 1 FROM users WHERE id=? AND status='active')`)

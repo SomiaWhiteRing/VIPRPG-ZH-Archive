@@ -10,6 +10,9 @@ function target(kind: StatKind, id: number) {
 }
 
 export class ViewStats extends DurableObject<CloudflareEnv> {
+  #pendingCounts = new Set<Promise<void>>();
+  #dailyKey?: { day: number; key: CryptoKey };
+
   constructor(ctx: DurableObjectState, env: CloudflareEnv) {
     super(ctx, env);
     ctx.storage.sql.exec(`
@@ -31,54 +34,55 @@ export class ViewStats extends DurableObject<CloudflareEnv> {
     `);
   }
 
-  async record(kind: ViewKind, id: number, site: string, ip: string, userAgent: string) {
-    target(kind, id);
-    if (!ip || ip.length > 64 || !userAgent || userAgent.length > 1024 || site.length > 256)
-      throw new Error("Invalid view identity");
-    // Keep salt creation, hashing and the unique insert in one serialized event.
-    await this.ctx.blockConcurrencyWhile(async () => {
-      const day = viewDay();
-      const visitor = await this.#visitor(day, site, ip, userAgent);
-      this.ctx.storage.transactionSync(() => {
-        const inserted = this.ctx.storage.sql.exec(
-          "INSERT OR IGNORE INTO seen(day,kind,id,visitor) VALUES(?,?,?,?) RETURNING id",
-          day, kind, id, visitor,
-        ).toArray().length;
-        if (inserted) this.ctx.storage.sql.exec(
-          `INSERT INTO totals(kind,id,count) VALUES(?,?,1)
-           ON CONFLICT(kind,id) DO UPDATE SET count=count+1`, kind, id,
-        );
-      });
-    });
+  record(kind: ViewKind, id: number, site: string, ip: string, userAgent: string) {
+    if (kind !== "work" && kind !== "topic") throw new Error("Invalid view target");
+    return this.#count(kind, id, site, ip, userAgent);
   }
 
-  async recordPlay(id: number, site: string, ip: string, userAgent: string, initialCount: number): Promise<void> {
-    target("play", id);
+  recordPlay(id: number, site: string, ip: string, userAgent: string, initialCount: number) {
+    return this.#count("play", id, site, ip, userAgent, initialCount);
+  }
+
+  async #count(kind: StatKind, id: number, site: string, ip: string, userAgent: string, initialCount = 0) {
+    target(kind, id);
     if (!ip || ip.length > 64 || !userAgent || userAgent.length > 1024 || site.length > 256)
-      throw new Error("Invalid play identity");
-    await this.ctx.blockConcurrencyWhile(async () => {
-      const day = viewDay();
-      const visitor = await this.#visitor(day, site, ip, userAgent);
+      throw new Error(kind === "play" ? "Invalid play identity" : "Invalid view identity");
+    const day = viewDay();
+    const write = this.#visitor(day, site, ip, userAgent).then(visitor => {
       this.ctx.storage.transactionSync(() => {
-        this.#seedPlays([id], { [id]: initialCount });
-        // The day key controls deduplication; expiry only controls cleanup.
-        const inserted = this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO play_visitors(day,id,visitor,expires_at)
-          VALUES(?,?,?,?) RETURNING id`, day, id, visitor, (day + 1) * VIEW_DAY_MS - VIEW_DAY_OFFSET_MS).toArray().length;
-        if (inserted) this.ctx.storage.sql.exec("UPDATE totals SET count=count+1 WHERE kind='play' AND id=?", id);
+        if (kind === "play") {
+          this.#seedPlays([id], { [id]: initialCount });
+          const inserted = this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO play_visitors(day,id,visitor,expires_at)
+            VALUES(?,?,?,?) RETURNING id`, day, id, visitor, (day + 1) * VIEW_DAY_MS - VIEW_DAY_OFFSET_MS).toArray().length;
+          if (inserted) this.ctx.storage.sql.exec("UPDATE totals SET count=count+1 WHERE kind='play' AND id=?", id);
+        } else {
+          const inserted = this.ctx.storage.sql.exec(
+            "INSERT OR IGNORE INTO seen(day,kind,id,visitor) VALUES(?,?,?,?) RETURNING id", day, kind, id, visitor,
+          ).toArray().length;
+          if (inserted) this.ctx.storage.sql.exec(`INSERT INTO totals(kind,id,count) VALUES(?,?,1)
+            ON CONFLICT(kind,id) DO UPDATE SET count=count+1`, kind, id);
+        }
       });
     });
+    this.#pendingCounts.add(write);
+    try { await write; } finally { this.#pendingCounts.delete(write); }
   }
 
   async #visitor(day: number, site: string, ip: string, userAgent: string): Promise<ArrayBuffer> {
-    let salt = this.ctx.storage.sql.exec<{ salt: ArrayBuffer }>("SELECT salt FROM days WHERE day=?", day).toArray()[0]?.salt;
-    if (!salt) {
-      // Arm cleanup before persisting identity data, including on a cold start.
-      if (await this.ctx.storage.getAlarm() === null)
-        await this.ctx.storage.setAlarm((day + 2) * VIEW_DAY_MS - VIEW_DAY_OFFSET_MS);
-      salt = crypto.getRandomValues(new Uint8Array(32)).buffer;
-      this.ctx.storage.sql.exec("INSERT INTO days(day,salt) VALUES(?,?)", day, salt);
-    }
-    const key = await crypto.subtle.importKey("raw", salt, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const key = this.#dailyKey?.day === day ? this.#dailyKey.key :
+      await this.ctx.blockConcurrencyWhile(async () => {
+        if (this.#dailyKey?.day === day) return this.#dailyKey.key;
+        let salt = this.ctx.storage.sql.exec<{ salt: ArrayBuffer }>("SELECT salt FROM days WHERE day=?", day).toArray()[0]?.salt;
+        if (!salt) {
+          if (await this.ctx.storage.getAlarm() === null)
+            await this.ctx.storage.setAlarm((day + 2) * VIEW_DAY_MS - VIEW_DAY_OFFSET_MS);
+          salt = crypto.getRandomValues(new Uint8Array(32)).buffer;
+          this.ctx.storage.sql.exec("INSERT INTO days(day,salt) VALUES(?,?)", day, salt);
+        }
+        const imported = await crypto.subtle.importKey("raw", salt, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        this.#dailyKey = { day, key: imported };
+        return imported;
+      });
     return crypto.subtle.sign("HMAC", key, new TextEncoder().encode(JSON.stringify([site, ip, userAgent])));
   }
 
@@ -110,11 +114,13 @@ export class ViewStats extends DurableObject<CloudflareEnv> {
     ).toArray();
   }
 
-  mergeWorks(operation: number, source: number, destination: number) {
+  async mergeWorks(operation: number, source: number, destination: number) {
     target("work", source);
     target("work", destination);
     if (!Number.isSafeInteger(operation) || operation <= 0 || source === destination)
       throw new Error("Invalid view merge");
+    // Finish already accepted visits before moving their deduplication keys and totals.
+    await Promise.allSettled([...this.#pendingCounts]);
     this.ctx.storage.transactionSync(() => {
       if (!this.ctx.storage.sql.exec("INSERT OR IGNORE INTO applied_merges(id) VALUES(?) RETURNING id", operation).toArray().length)
         return;
