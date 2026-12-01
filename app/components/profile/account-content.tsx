@@ -1,6 +1,6 @@
 import { GameCard } from "@/app/components/home/game-card";
 import { EmptyState } from "@/app/components/ui/empty-state";
-import type { UserWorkListItem } from "@/lib/dto/db/game-library";
+import type { GameCardSummary } from "@/lib/dto/db/game-library";
 import { formatDate } from "@/lib/format";
 import type { ReactNode } from "react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
@@ -41,7 +41,7 @@ export function AccountSection({
   );
 }
 
-export function AccountWorkGrid({ items, showPlayedAt = false }: { items: UserWorkListItem[]; showPlayedAt?: boolean }) {
+export function AccountWorkGrid({ items, showPlayedAt = false }: { items: { work: GameCardSummary; occurredAt: string }[]; showPlayedAt?: boolean }) {
   const t = useMessages();
   const locale = useUiLocale();
   return (

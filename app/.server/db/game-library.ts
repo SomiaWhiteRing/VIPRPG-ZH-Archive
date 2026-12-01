@@ -270,19 +270,23 @@ export async function listGameWorks(
 
 export async function listHomeGameWorks(runtime: AppRuntime) {
   const db = getD1(runtime);
-  const workSource = await listedWorksSource(runtime);
-  const columns = cardColumnsSql();
+  const viewer = await getCurrentUser(runtime);
+  const workSource = viewer ? "member_works" : "public_works";
+  const includeCounts = viewer?.preferences.showGameCardInteractionData ?? false;
+  const columns = cardColumnsSql(includeCounts);
   const [recent, original, random, recommended] = await db.batch<CardRow>([
     gameWorksListStatement(db, { limit: 12, homeOnly: true, workSource }, columns),
     gameWorksListStatement(db, { limit: 4, isOriginal: true, homeOnly: true, workSource }, columns),
     randomGameWorksStatement(db, columns, workSource),
-    db.prepare(`SELECT ${columns}
-      FROM home_recommendations r JOIN ${workSource} w ON w.id=r.work_id
-      LEFT JOIN archive_versions av
-        ON av.work_id=w.id AND av.status='published' AND av.is_current=1
-      WHERE w.show_on_home=1 GROUP BY w.id ORDER BY RANDOM() LIMIT 4`),
+    db.prepare(`WITH picked AS MATERIALIZED (
+        SELECT w.id,RANDOM() AS draw FROM home_recommendations r JOIN ${workSource} w ON w.id=r.work_id
+        WHERE w.show_on_home=1 ORDER BY draw LIMIT 4
+      )
+      SELECT ${columns} FROM picked JOIN works w ON w.id=picked.id
+      LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1
+      ORDER BY picked.draw`),
   ]);
-  const cards = await hydrateCards(runtime, [...recent.results, ...original.results, ...random.results, ...recommended.results]);
+  const cards = await hydrateCards(runtime, [...recent.results, ...original.results, ...random.results, ...recommended.results], includeCounts);
   const originalStart = recent.results.length;
   const randomStart = originalStart + original.results.length;
   const recommendedStart = randomStart + random.results.length;
@@ -312,8 +316,12 @@ function randomGameWorksStatement(db: D1Database, columns: string, workSource: F
   ).bind(...binds);
 }
 
-async function hydrateCards(runtime: AppRuntime, rows: CardRow[]): Promise<GameCardSummary[]> {
+async function hydrateCards(runtime: AppRuntime, rows: CardRow[], includeCounts = true): Promise<GameCardSummary[]> {
   if (!rows.length) return [];
+  if (!includeCounts) {
+    const playerSize = await sharedPlayerSize(runtime, rows);
+    return rows.map((row) => mapCardRow(row, playerSize, 0, 0));
+  }
   const ids = rows.map((row) => row.id);
   const [playerSize, counts, plays] = await Promise.all([
     sharedPlayerSize(runtime, rows),
@@ -350,14 +358,26 @@ type UserWorksSearch = {
   pageSize?: number;
 };
 
-export function searchUserWorks(runtime: AppRuntime, input: UserWorksSearch, mode: "preview"): Promise<UserWorkListItem[]>;
-export function searchUserWorks(runtime: AppRuntime, input: UserWorksSearch): Promise<{
+export async function previewPublicUserWorks(
+  runtime: AppRuntime, userId: number, kind: UserWorksSearch["kind"], includeCounts: boolean,
+) {
+  const column = kind === "favorite" ? "favorited_at" : "last_played_at";
+  const { results } = await getD1(runtime).prepare(`SELECT ${cardColumnsSql(includeCounts)},e.${column} AS occurred_at
+    FROM user_work_entries e JOIN public_works w ON w.id=e.work_id
+    LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1
+    WHERE e.user_id=? AND e.${column} IS NOT NULL
+    ORDER BY e.${column} DESC,e.work_id DESC LIMIT 4`)
+    .bind(userId).all<CardRow & { occurred_at: string }>();
+  const cards = await hydrateCards(runtime, results, includeCounts);
+  return cards.map((work, index) => ({ work, occurredAt: results[index].occurred_at }));
+}
+
+export async function searchUserWorks(runtime: AppRuntime, input: UserWorksSearch): Promise<{
   items: UserWorkListItem[];
   total: number;
   page: number;
   pageSize: number;
-}>;
-export async function searchUserWorks(runtime: AppRuntime, input: UserWorksSearch, mode?: "preview") {
+}> {
   const pageSize = clamp(input.pageSize ?? 20, 1, 100);
   const page = Math.max(1, Math.floor(input.page ?? 1));
   const column = input.kind === "favorite" ? "favorited_at" : "last_played_at";
@@ -372,7 +392,7 @@ export async function searchUserWorks(runtime: AppRuntime, input: UserWorksSearc
       `SELECT ${summarySql()},e.${column} AS occurred_at,${input.kind === "favorite" ? "e.favorite_note" : "''"} AS favorite_note FROM user_work_entries e JOIN works w ON w.id=e.work_id LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 WHERE e.user_id=? AND e.${column} IS NOT NULL AND ${access.sql} ${tagFilter} GROUP BY w.id ORDER BY e.${column} DESC,w.id DESC LIMIT ? OFFSET ?`,
     )
     .bind(...binds, pageSize, (page - 1) * pageSize);
-  const [rowsResult, countResult] = mode === "preview" ? [await rowsQuery.all()] : await database.batch([
+  const [rowsResult, countResult] = await database.batch([
     rowsQuery,
     database
       .prepare(
@@ -401,7 +421,6 @@ export async function searchUserWorks(runtime: AppRuntime, input: UserWorksSearc
     occurredAt: rows[index].occurred_at,
     favorite: input.kind === "favorite" ? { tags: tagsByWork.get(work.id) ?? [], note: rows[index].favorite_note } : null,
   }));
-  if (!countResult) return items;
   return {
     items,
     total: Number(
@@ -1554,11 +1573,11 @@ function workCountsSql(): string {
      WHERE e.work_id=w.id AND e.favorited_at IS NOT NULL AND u.status='active') AS favorite_count`;
 }
 
-function cardColumnsSql(): string {
+function cardColumnsSql(includeCounts = true): string {
   return `w.id,w.original_title,w.chinese_title,w.original_release_date,
     w.engine_family,w.language,av.id AS current_archive_version_id,av.manifest_sha256 AS current_archive_manifest,
     av.uses_shared_player,av.embedded_player_size_bytes,av.total_size_bytes,
-    ${workCountsSql()},
+    ${includeCounts ? workCountsSql() : "0 AS legacy_player_count,0 AS comment_count,0 AS favorite_count"},
     (SELECT ma.blob_sha256 FROM work_media_assets wma
      JOIN media_assets ma ON ma.id=wma.media_asset_id
      WHERE wma.work_id=w.id AND wma.role='cover' ORDER BY wma.sort_order LIMIT 1) AS cover_blob_sha256,

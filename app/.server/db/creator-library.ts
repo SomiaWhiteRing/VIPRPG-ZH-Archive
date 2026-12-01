@@ -503,16 +503,14 @@ function summarySql(includeLatest = true): string {
       (
         SELECT COUNT(DISTINCT ws.work_id)
         FROM work_staff ws
-        JOIN works w ON w.id = ws.work_id
+        JOIN member_works w ON w.id = ws.work_id
         WHERE ws.creator_id = c.id
-          AND w.id IN (SELECT id FROM member_works)
       ) AS work_credit_count,
       ${includeLatest ? `(
         SELECT MAX(COALESCE(w.original_release_date, w.published_at, w.created_at))
         FROM work_staff ws
-        JOIN works w ON w.id = ws.work_id
+        JOIN member_works w ON w.id = ws.work_id
         WHERE ws.creator_id = c.id
-          AND w.id IN (SELECT id FROM member_works)
       )` : "NULL"} AS latest_work_credit_at`;
 }
 function mapSummary(row: CreatorRow): PublicCreatorSummary {

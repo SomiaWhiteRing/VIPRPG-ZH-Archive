@@ -1,7 +1,7 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { searchCatalogsForOwner } from "@/app/.server/db/catalogs";
-import { searchUserWorks } from "@/app/.server/db/game-library";
+import { previewPublicUserWorks } from "@/app/.server/db/game-library";
 import { searchUserComments } from "@/app/.server/db/work-community";
 import { readShowcase } from "@/app/.server/db/showcase";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
@@ -37,21 +37,14 @@ export async function loader(args: LoaderFunctionArgs) {
       )
     : [];
   const viewer = await getCurrentUser(runtime);
+  const includeCounts = viewer?.preferences.showGameCardInteractionData ?? false;
   const [played, favorites, catalogs, comments, discussions] =
     await Promise.all([
       visibility.history
-        ? searchUserWorks(runtime, {
-            userId: user.id,
-            kind: "played",
-            pageSize: 4,
-          }, "preview")
+        ? previewPublicUserWorks(runtime, user.id, "played", includeCounts)
         : null,
       visibility.favorites
-        ? searchUserWorks(runtime, {
-            userId: user.id,
-            kind: "favorite",
-            pageSize: 4,
-          }, "preview")
+        ? previewPublicUserWorks(runtime, user.id, "favorite", includeCounts)
         : null,
       visibility.catalogs
         ? searchCatalogsForOwner(runtime, { userId: user.id, pageSize: 3 }, "preview")

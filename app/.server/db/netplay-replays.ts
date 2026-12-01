@@ -15,23 +15,20 @@ type ReplayRow = {
   terminal: string; start_json: string | null; revision: string;
 };
 
-const SELECT = `
-  SELECT m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.start_json,m.revision,
+const replayColumns = `m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.start_json,m.revision,
     (f.match_id IS NOT NULL) AS favorite,
     a.user_id AS first_user_id,b.user_id AS second_user_id,
     a.display_name AS first_name,ua.avatar_blob_sha256 AS first_avatar,a.archive_version_id AS first_archive,
     b.display_name AS second_name,ub.avatar_blob_sha256 AS second_avatar,b.archive_version_id AS second_archive,
-    CASE WHEN a.user_id=?1 THEN 1 WHEN b.user_id=?1 THEN 2 END AS viewer_seat
-  FROM netplay_replay_catalog m
-  JOIN netplay_match_seats a ON a.match_id=m.match_id AND a.seat=1
-  JOIN netplay_match_seats b ON b.match_id=m.match_id AND b.seat=2
-  LEFT JOIN users ua ON ua.id=a.user_id
+    CASE WHEN a.user_id=?1 THEN 1 WHEN b.user_id=?1 THEN 2 END AS viewer_seat`;
+const replaySeats = `JOIN netplay_match_seats a ON a.match_id=m.match_id AND a.seat=1
+  JOIN netplay_match_seats b ON b.match_id=m.match_id AND b.seat=2`;
+const replayViewerJoins = `LEFT JOIN users ua ON ua.id=a.user_id
   LEFT JOIN users ub ON ub.id=b.user_id
-  LEFT JOIN netplay_replay_favorites f ON f.user_id=?1 AND f.match_id=m.match_id
-  WHERE (?2 IS NULL OR EXISTS (SELECT 1 FROM netplay_match_seats seat JOIN works w ON w.id=seat.work_id
-    WHERE seat.match_id=m.match_id AND w.netplay_space_id=?2))
-    AND NOT EXISTS (SELECT 1 FROM netplay_replay_recovery r WHERE r.match_id=m.match_id AND r.variables_json IS NULL)
-`;
+  LEFT JOIN netplay_replay_favorites f ON f.user_id=?1 AND f.match_id=m.match_id`;
+const availableReplay = `NOT EXISTS (
+  SELECT 1 FROM netplay_replay_recovery r WHERE r.match_id=m.match_id AND r.variables_json IS NULL
+)`;
 
 function replaySummary(row: ReplayRow, language: string) {
   const terminal = JSON.parse(row.terminal) as unknown;
@@ -58,13 +55,28 @@ export async function listNetplayReplays(
   runtime: AppRuntime, userId: number | null, space: number | null, page: number, favorites: boolean, scope: "mine" | "all",
   language: string, pageCount = 1, snapshot: number | null = null,
 ) {
-  const filtered = `${SELECT} AND (?3=0 OR f.match_id IS NOT NULL) AND (?4=0 OR a.user_id=?1 OR b.user_id=?1)
-    AND m.serial<=COALESCE(?5,(SELECT MAX(serial) FROM netplay_replay_catalog))`;
-  const { results } = await runtime.db.prepare(`SELECT *, COUNT(*) OVER () AS total,
-    COALESCE(?5,(SELECT MAX(serial) FROM netplay_replay_catalog)) AS snapshot FROM (${filtered})
-    ORDER BY started_at DESC,id DESC LIMIT ?6 OFFSET ?7`)
-    .bind(userId, space, Number(favorites), Number(!favorites && scope === "mine"), snapshot,
-      REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE)
+  const selection = favorites
+    ? "JOIN netplay_replay_favorites fav ON fav.user_id=?1 AND fav.match_id=m.match_id"
+    : scope === "mine"
+      ? "JOIN (SELECT DISTINCT match_id FROM netplay_match_seats WHERE user_id=?1) mine ON mine.match_id=m.match_id"
+      : "";
+  const snapshotSql = "COALESCE(?3,(SELECT MAX(serial) FROM netplay_replay_catalog))";
+  const { results } = await runtime.db.prepare(`WITH
+    editions AS MATERIALIZED (SELECT id FROM works WHERE netplay_space_id=?2),
+    eligible AS MATERIALIZED (
+      SELECT m.match_id AS id,m.started_at FROM netplay_replay_catalog m
+      ${replaySeats} ${selection}
+      WHERE m.serial<=${snapshotSql} AND ${availableReplay}
+        ${space === null ? "" : "AND (a.work_id IN editions OR b.work_id IN editions)"}
+    ),
+    page AS MATERIALIZED (
+      SELECT id,started_at FROM eligible ORDER BY started_at DESC,id DESC LIMIT ?4 OFFSET ?5
+    )
+    SELECT ${replayColumns},(SELECT COUNT(*) FROM eligible) AS total,${snapshotSql} AS snapshot
+    FROM page JOIN netplay_replay_catalog m ON m.match_id=page.id
+    ${replaySeats} ${replayViewerJoins}
+    ORDER BY page.started_at DESC,page.id DESC`)
+    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE)
     .all<ReplayRow & { total: number; snapshot: number }>();
   const pages = Math.ceil((results[0]?.total ?? 0) / REPLAY_PAGE_SIZE);
   const entries = await Promise.all(results.map(async row => {
@@ -82,7 +94,12 @@ export async function listNetplayReplays(
 }
 
 export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string) {
-  const row = await runtime.db.prepare(`${SELECT} AND m.match_id=?3`).bind(userId, space, id).first<ReplayRow>();
+  const row = await runtime.db.prepare(`SELECT ${replayColumns} FROM netplay_replay_catalog m
+    ${replaySeats} ${replayViewerJoins}
+    WHERE m.match_id=?3 AND ${availableReplay}
+      AND (?2 IS NULL OR EXISTS (SELECT 1 FROM netplay_match_seats seat JOIN works w ON w.id=seat.work_id
+        WHERE seat.match_id=m.match_id AND w.netplay_space_id=?2))`)
+    .bind(userId, space, id).first<ReplayRow>();
   return row ? replaySummary(row, language) : null;
 }
 

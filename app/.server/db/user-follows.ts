@@ -92,7 +92,7 @@ export async function listOwnUserFollows(runtime: AppRuntime, user: ArchiveUser,
 async function listFollows(runtime: AppRuntime, userId: number, direction: FollowDirection, publicOnly: boolean, cursor?: string | null, limit = 30): Promise<FollowPage> {
   if (direction !== "following" && direction !== "followers") throw new HttpError(400, translate(runtime.uiLocale, "timeline.error.followType"), undefined, "timeline.error.followType");
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 30) throw new HttpError(400, translate(runtime.uiLocale, "friends.limit"), undefined, "friends.limit");
-  if (!await getD1(runtime).prepare(`SELECT 1 FROM users WHERE id=? AND status='active'${publicOnly ? " AND profile_show_friends=1" : ""}`).bind(userId).first()) throw new HttpError(404, translate(runtime.uiLocale, "friends.missing"), undefined, "friends.missing");
+  const visibleOwner = `FROM users WHERE id=? AND status='active'${publicOnly ? " AND profile_show_friends=1" : ""}`;
   const owner = direction === "following" ? "follower_user_id" : "followed_user_id";
   const other = direction === "following" ? "followed_user_id" : "follower_user_id";
   let position: { at: string; id: number; userId: number; direction: FollowDirection } | null = null;
@@ -101,17 +101,27 @@ async function listFollows(runtime: AppRuntime, userId: number, direction: Follo
       if (cursor.length > 300) throw new Error();
       position = JSON.parse(atob(cursor));
       if (!position || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(position.at) || !Number.isSafeInteger(position.id) || position.id < 1 || position.userId !== userId || position.direction !== direction) throw new Error();
-    } catch { throw new HttpError(400, translate(runtime.uiLocale, "friends.cursor"), undefined, "friends.cursor"); }
+    } catch {
+      // A hidden or missing list returns 404 even with a malformed cursor.
+      if (!await getD1(runtime).prepare(`SELECT 1 ${visibleOwner}`).bind(userId).first())
+        throw new HttpError(404, translate(runtime.uiLocale, "friends.missing"), undefined, "friends.missing");
+      throw new HttpError(400, translate(runtime.uiLocale, "friends.cursor"), undefined, "friends.cursor");
+    }
   }
   const args: (number | string)[] = [userId];
   if (position) args.push(position.at, position.id);
-  const result = await getD1(runtime).prepare(`SELECT u.id,u.display_name,u.avatar_blob_sha256,f.created_at
-    FROM user_follows f JOIN users list_owner ON list_owner.id=f.${owner} AND list_owner.status='active'${publicOnly ? " AND list_owner.profile_show_friends=1" : ""}
-    JOIN users u ON u.id=f.${other} AND u.status='active'
-    WHERE f.${owner}=? ${position ? `AND (f.created_at,f.${other})<(?,?)` : ""}
-    ORDER BY f.created_at DESC,f.${other} DESC LIMIT ?`).bind(...args, limit + 1)
-    .all<{ id: number; display_name: string; avatar_blob_sha256: string | null; created_at: string }>();
-  const rows = result.results.slice(0, limit), last = rows.at(-1);
+  const items = await getD1(runtime).prepare(`SELECT (
+    SELECT json_group_array(json_object('id',id,'display_name',display_name,'avatar_blob_sha256',avatar_blob_sha256,'created_at',created_at))
+    FROM (
+      SELECT u.id,u.display_name,u.avatar_blob_sha256,f.created_at
+      FROM user_follows f JOIN users u ON u.id=f.${other} AND u.status='active'
+      WHERE f.${owner}=? ${position ? `AND (f.created_at,f.${other})<(?,?)` : ""}
+      ORDER BY f.created_at DESC,f.${other} DESC LIMIT ?
+    )
+  ) AS items ${visibleOwner}`).bind(...args, limit + 1, userId).first<string>("items");
+  if (items === null) throw new HttpError(404, translate(runtime.uiLocale, "friends.missing"), undefined, "friends.missing");
+  const page = JSON.parse(items) as { id: number; display_name: string; avatar_blob_sha256: string | null; created_at: string }[];
+  const rows = page.slice(0, limit), last = rows.at(-1);
   return { items: rows.map((row) => ({ id: row.id, displayName: row.display_name, avatarBlobSha256: row.avatar_blob_sha256 })),
-    nextCursor: result.results.length > limit && last ? btoa(JSON.stringify({ at: last.created_at, id: last.id, userId, direction })) : null };
+    nextCursor: page.length > limit && last ? btoa(JSON.stringify({ at: last.created_at, id: last.id, userId, direction })) : null };
 }
