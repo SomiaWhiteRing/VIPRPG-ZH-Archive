@@ -1,3 +1,5 @@
+import { getCurrentUser } from "./auth/current-user";
+import { publicGameFilterMatches } from "./db/public-game-filter-index";
 import { countGameWorks, listGameWorks, searchUserWorks } from "@/app/.server/db/game-library";
 import { findPublicUserById } from "@/app/.server/db/users";
 import { getPublicCharacterSummary, getPublicTagSummary } from "@/app/.server/db/taxonomy-library";
@@ -61,15 +63,17 @@ export async function loadGameLibrary(
     language: language || undefined,
     isOriginal: original === "1" ? true : original === "0" ? false : undefined,
   };
+  const filtered = Boolean(genre || release || engine !== "all" || referenceDuration || character || uploader || language || filters.isOriginal !== undefined);
+  const publicEmpty = !userList && !tag && filtered && !(await getCurrentUser(runtime)) && !(await publicGameFilterMatches(runtime, filters));
   const [works, total, selectedTag, selectedCharacter, favoriteTags, selectedUploader] =
     await Promise.all([
-      userWorks ? Promise.resolve(userWorks.items.map(({ work }) => work)) : listGameWorks(runtime, {
+      userWorks ? Promise.resolve(userWorks.items.map(({ work }) => work)) : publicEmpty ? [] : listGameWorks(runtime, {
         ...filters,
         sort,
         limit: PAGE_SIZE,
         offset: (page - 1) * PAGE_SIZE,
       }),
-      userWorks ? Promise.resolve(userWorks.total) : countGameWorks(runtime, filters),
+      userWorks ? Promise.resolve(userWorks.total) : publicEmpty ? 0 : countGameWorks(runtime, filters),
       tag ? tagSource === "all"
         ? listCombinedTags(runtime, { name: tag, limit: 1 }).then((tags) => tags[0] ?? null)
         : tagSource === "user"
@@ -103,6 +107,7 @@ export async function loadGameLibrary(
   return {
     genre,
     release,
+    publicEmpty,
     currentYear: new Date().getUTCFullYear(),
     userWorkKind: userList?.kind ?? null,
     occurredTimes: userWorks

@@ -412,6 +412,7 @@ async function sweepRows(env, type, rows, graceDays) {
     }
 
     try {
+      if (type === "blob") await env.PUBLIC_IMAGE_CACHE?.purgeImage(object.id);
       await env.ARCHIVE_BUCKET.delete(
         type === "blob" ? blobKey(object.id) : corePackKey(object.id),
       );

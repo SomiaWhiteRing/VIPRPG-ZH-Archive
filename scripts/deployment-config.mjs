@@ -76,6 +76,9 @@ export function validateDeployment(target, environment, directory = ".") {
     target.ratelimits?.find((binding) => binding.name === name)?.namespace_id);
   if (namespaces.some((id) => !/^\d+$/.test(id ?? "")) || new Set(namespaces).size !== namespaces.length)
     throw new Error("Configure distinct numeric rate-limit namespaces");
+  const scan = target.durable_objects?.bindings?.find((binding) => binding.name === "PROFILE_SCAN");
+  if (scan?.class_name !== "ProfileScan" || scan.script_name)
+    throw new Error("PROFILE_SCAN must belong to this Worker");
   const views = target.durable_objects?.bindings?.find((binding) => binding.name === "VIEW_STATS");
   if (views?.class_name !== "ViewStats" || views.script_name)
     throw new Error("VIEW_STATS must belong to this Worker");
@@ -132,6 +135,7 @@ export function deploymentSummary(target, environment) {
   return {
     environment, origin: target.vars.APP_ORIGIN, worker: target.name,
     routes: target.routes,
+    publicImages: { worker: `${target.name}-public-images`, route: `${new URL(target.vars.APP_ORIGIN).hostname}/api/media/blobs/*` },
     database: target.d1_databases.map(({ binding, database_name, database_id }) => ({ binding, database_name, database_id })),
     buckets: target.r2_buckets.map(({ binding, bucket_name }) => ({ binding, bucket_name })),
     queues: target.queues ?? { producers: [], consumers: [] },

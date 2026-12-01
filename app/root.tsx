@@ -58,11 +58,14 @@ export async function loader(args: LoaderFunctionArgs) {
     countUnreadDirectMessages(runtime, user.id),
     listHiddenPostAuthorIds(runtime, user.id),
   ]) : [0, 0, []];
+  const analytics = getSiteAnalyticsConfig(runtime);
   return {
     uiLocale: runtime.uiLocale,
-    serverTime: Date.now(),
+    serverTime: runtime.publicDocumentVersion ? undefined : Date.now(),
+    publicDocument: !!runtime.publicDocumentVersion,
     embedded: args.request.headers.get("Sec-Fetch-Dest") === "iframe",
-    analytics: getSiteAnalyticsConfig(runtime),
+    analytics: analytics && runtime.publicDocumentVersion
+      ? { ...analytics, context: { edge_country: "unknown", edge_region: "unknown", network_asn: "unknown" } } : analytics,
     session: user
       ? {
           id: user.id,
@@ -100,6 +103,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     >
       <head>
         <meta charSet="utf-8" />
+        {root?.publicDocument && root.analytics ? <meta name="viprpg-edge-context" content="" suppressHydrationWarning /> : null}
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <Meta />
         <Links />

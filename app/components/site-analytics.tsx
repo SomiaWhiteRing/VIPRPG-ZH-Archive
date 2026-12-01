@@ -8,7 +8,16 @@ export function SiteAnalytics({ config, embedded }: { config: SiteAnalyticsConfi
   const scrollState = useRef({ key: "", reached: new Set<number>() });
 
   useEffect(() => {
-    if (!synchronizeAnalytics(embedded ? null : config)) {
+    let visitConfig = config;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viprpg-edge-context"]');
+    if (config && meta?.content && config.context.network_asn === "unknown") {
+      const fields = new URLSearchParams(meta.content);
+      visitConfig = { ...config, context: {
+        edge_country: fields.get("edge_country") ?? "unknown", edge_region: fields.get("edge_region") ?? "unknown",
+        network_asn: fields.get("network_asn") ?? "unknown",
+      } };
+    }
+    if (!synchronizeAnalytics(embedded ? null : visitConfig)) {
       scrollState.current = { key: "", reached: new Set<number>() };
       return;
     }

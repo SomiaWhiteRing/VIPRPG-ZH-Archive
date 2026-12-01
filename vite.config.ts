@@ -2,10 +2,12 @@ import { defineConfig } from "vite";
 import { reactRouter } from "@react-router/dev/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 
 import { styleNamespace } from "./scripts/style-namespace.mjs";
 
 export default defineConfig({
+  define: { "import.meta.env.VITE_DOCUMENT_BUILD": JSON.stringify(randomUUID()) },
   plugins: [
     styleNamespace(),
     cloudflare({

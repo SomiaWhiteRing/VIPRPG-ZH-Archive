@@ -75,7 +75,7 @@ function ReleaseYear({ year, period, href, rolling }: {
   const [open, setOpen] = useState(false);
   const t = useMessages();
   const locale = useUiLocale();
-  const monthFormat = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
+  const monthFormat = open ? new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }) : null;
   const trigger = useRef<HTMLButtonElement>(null);
   const yearText = String(year).padStart(4, "0");
   const selected = period.slice(0, 4) === yearText;
@@ -91,7 +91,7 @@ function ReleaseYear({ year, period, href, rolling }: {
         aria-label={t("release.choose", { year })}
       >{t("release.year", { year })}</Button>
     </Popover.Trigger>
-    <Popover.Portal anchorRef={trigger}>
+    {monthFormat && <Popover.Portal anchorRef={trigger}>
       <Popover.Content
         aria-label={t("release.months", { year })}
         side="bottom"
@@ -108,6 +108,6 @@ function ReleaseYear({ year, period, href, rolling }: {
           })}
         </div>
       </Popover.Content>
-    </Popover.Portal>
+    </Popover.Portal>}
   </Popover.Root>;
 }

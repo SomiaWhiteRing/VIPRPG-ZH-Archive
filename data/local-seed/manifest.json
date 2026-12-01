@@ -3,9 +3,9 @@
   "capturedAt": "2026-10-03T17:08:34.857Z",
   "database": {
     "file": "data/local-seed/database.sqlite.gz",
-    "sha256": "87de4b8bc01b6632defbca87c5928befd4570019f79679114ee2e8bea53ed059",
+    "sha256": "a3b3dbdd9d9e1157791e81d5cc65cd1e1c78c41b7acd71bbc11fca9cadbc8653",
     "size": 15298560,
-    "gzipSha256": "a7b55adfcc4d9320ba89911ee598b84104e211785b4a3c68b24ed2c1ab7a172a",
+    "gzipSha256": "ee845c49a2ac288f27f6eb11bacac0b66f220ebd3fb6cba88207882ae468a5a5",
     "tables": {
       "_cf_METADATA": 1,
       "archive_gc_cursors": 0,
@@ -43,7 +43,7 @@
       "counted_work_genres": 3,
       "creator_aliases": 6,
       "creators": 6,
-      "d1_migrations": 67,
+      "d1_migrations": 68,
       "default_face_emojis": 30,
       "direct_conversation_states": 0,
       "direct_conversations": 0,
@@ -88,6 +88,7 @@
       "netplay_replay_recording_start": 0,
       "netplay_replay_recovery": 0,
       "netplay_spaces": 0,
+      "public_catalog_revision": 1,
       "resources": 8,
       "role_permissions": 231,
       "roles": 11,

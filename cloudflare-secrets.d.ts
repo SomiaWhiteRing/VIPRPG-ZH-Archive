@@ -8,3 +8,8 @@ interface CloudflareEnv {
   WEB_PUSH_PRIVATE_KEY?: string;
   WEB_PUSH_SUBJECT?: string;
 }
+
+// Wired by the deploy command after the independent image service exists.
+interface CloudflareEnv {
+  PUBLIC_IMAGE_CACHE?: Service<import("./worker/public-images").default>;
+}

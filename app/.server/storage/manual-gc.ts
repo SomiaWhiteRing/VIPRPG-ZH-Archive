@@ -303,6 +303,7 @@ async function purgeManualObject(runtime: AppRuntime, job: Job, item: Item, toke
     }
   }
   if (head && head.version !== snapshot.version) throw new Error("Reserved R2 object version changed");
+  if (item.type === "blob") await runtime.env.PUBLIC_IMAGE_CACHE?.purgeImage(item.object_id);
   await bucket.delete(objectKey(item.type, item.object_id));
   await db.batch([
     db.prepare(`UPDATE ${table} SET status='purged' WHERE sha256=? AND status='purging' AND ${locked(job.id, token).sql}`)

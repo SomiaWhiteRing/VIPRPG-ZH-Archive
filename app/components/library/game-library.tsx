@@ -43,12 +43,8 @@ export function GameLibrary({
   const t = useMessages();
   const locale = useUiLocale();
   const {
-    engine,
     referenceDuration,
     tag,
-    character,
-    uploader,
-    uploaderName,
     language,
     original,
     sort,
@@ -56,7 +52,6 @@ export function GameLibrary({
     works,
     total,
     selectedTag,
-    selectedCharacter,
     favoriteTags,
     activeParams,
     hasFilters,
@@ -171,68 +166,7 @@ export function GameLibrary({
             </div>
           </div>
           {showActiveFilters && !isFavoriteLibrary && hasFilters ? (
-            <div
-              className="mb-5 flex flex-wrap items-center gap-2 text-sm"
-              aria-label={t("library.active")}
-            >
-              <span className="font-bold text-muted">{t("library.active")}</span>
-              <Link
-                className="font-bold text-accent hover:underline"
-                to={basePath}
-              >
-                {t("library.clear")}
-              </Link>
-              {engine !== "all" ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, engine: undefined })}
-                  label={t("library.engineChip", { value: engineLabel(engine, locale) })}
-                />
-              ) : null}
-              {referenceDuration ? <FilterChip
-                href={gamesHref({ ...activeParams, duration: undefined })}
-                label={t("library.durationChip", { value: referenceDuration === "custom" ? t("library.custom") : referenceDurationLabel(referenceDuration, locale) })}
-              /> : null}
-              {data.release ? <FilterChip
-                href={gamesHref({ ...activeParams, release: undefined })}
-                label={t("library.releaseChip", { value: releasePeriodLabel(data.release, locale) })}
-              /> : null}
-              {uploader ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, uploader: undefined })}
-                  label={t("library.uploaderChip", { value: uploaderName || uploader })}
-                />
-              ) : null}
-              {tag ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, tag: undefined })}
-                  label={t("library.tagChip", { value: selectedTag?.name ?? tag })}
-                />
-              ) : null}
-              {data.genre ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, genre: undefined })}
-                  label={t("library.genreChip", { value: data.genre })}
-                />
-              ) : null}
-              {character ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, character: undefined })}
-                  label={t("library.characterChip", { value: selectedCharacter?.primaryName ?? character })}
-                />
-              ) : null}
-              {language ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, language: undefined })}
-                  label={t("library.languageChip", { value: languageLabel(language, locale) })}
-                />
-              ) : null}
-              {original ? (
-                <FilterChip
-                  href={gamesHref({ ...activeParams, original: undefined })}
-                  label={original === "1" ? t("library.original") : t("library.community")}
-                />
-              ) : null}
-            </div>
+            <LibraryActiveFilters data={data} basePath={basePath} />
           ) : null}
           {works.length > 0 ? (
             <section
@@ -511,4 +445,76 @@ function libraryHref(basePath: string, params: Record<string, string | undefined
   });
   const text = query.toString();
   return text ? `${basePath}?${text}` : basePath;
+}
+
+export function LibraryActiveFilters({ data, basePath }: { data: GameLibraryData; basePath: string }) {
+  const t = useMessages();
+  const locale = useUiLocale();
+  const { activeParams, engine, referenceDuration, uploader, uploaderName, tag, selectedTag,
+    character, selectedCharacter, language, original } = data;
+  const gamesHref = (params: Record<string, string | undefined>) => libraryHref(basePath, params);
+  return (
+    <div
+      className="mb-5 flex flex-wrap items-center gap-2 text-sm"
+      aria-label={t("library.active")}
+    >
+      <span className="font-bold text-muted">{t("library.active")}</span>
+      <Link
+        className="font-bold text-accent hover:underline"
+        to={basePath}
+      >
+        {t("library.clear")}
+      </Link>
+      {engine !== "all" ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, engine: undefined })}
+          label={t("library.engineChip", { value: engineLabel(engine, locale) })}
+        />
+      ) : null}
+      {referenceDuration ? <FilterChip
+        href={gamesHref({ ...activeParams, duration: undefined })}
+        label={t("library.durationChip", { value: referenceDuration === "custom" ? t("library.custom") : referenceDurationLabel(referenceDuration, locale) })}
+      /> : null}
+      {data.release ? <FilterChip
+        href={gamesHref({ ...activeParams, release: undefined })}
+        label={t("library.releaseChip", { value: releasePeriodLabel(data.release, locale) })}
+      /> : null}
+      {uploader ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, uploader: undefined })}
+          label={t("library.uploaderChip", { value: uploaderName || uploader })}
+        />
+      ) : null}
+      {tag ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, tag: undefined })}
+          label={t("library.tagChip", { value: selectedTag?.name ?? tag })}
+        />
+      ) : null}
+      {data.genre ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, genre: undefined })}
+          label={t("library.genreChip", { value: data.genre })}
+        />
+      ) : null}
+      {character ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, character: undefined })}
+          label={t("library.characterChip", { value: selectedCharacter?.primaryName ?? character })}
+        />
+      ) : null}
+      {language ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, language: undefined })}
+          label={t("library.languageChip", { value: languageLabel(language, locale) })}
+        />
+      ) : null}
+      {original ? (
+        <FilterChip
+          href={gamesHref({ ...activeParams, original: undefined })}
+          label={original === "1" ? t("library.original") : t("library.community")}
+        />
+      ) : null}
+    </div>
+  );
 }

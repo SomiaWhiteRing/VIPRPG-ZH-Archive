@@ -46,7 +46,7 @@ export function Timestamp({ value, className, format = "relative" }: {
       dateTime={Number.isNaN(date.getTime()) ? undefined : date.toISOString()}
       title={exact}
     >
-      {currentTime === null ? null : format === "duration"
+      {currentTime === null ? (format === "relative" ? exact : null) : format === "duration"
         ? formatElapsedTimestamp(value, currentTime, locale)
         : formatRelativeTimestamp(value, currentTime, locale)}
     </time>

@@ -23,6 +23,7 @@ import { DAILY_AUDIT_CRON } from "./lib/audit-report-config.mjs";
 import { consumeWebPush, enqueueWebPush } from "./app/.server/push/service";
 import { crawlerResponse, publicRobots, isFilteredGameList } from "./lib/crawl-policy";
 
+export { ProfileScan } from "./worker/profile-scan";
 export { ViewStats } from "./app/.server/views/durable-object";
 export { EternalSeaRoom } from "./app/.server/sea/durable-object";
 export { MessageRoom } from "./app/.server/messages/durable-object";
@@ -46,6 +47,19 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   }));
   const { handler, version } = await productionRender;
   const url = new URL(request.url);
+  if (request.method === "GET" && url.origin === runtime.origin && !url.search &&
+      !request.headers.has("Cookie") && !request.headers.has("Authorization") &&
+      request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
+      /^(?:\/|\/explore|\/games\/[1-9]\d*|\/creators\/[1-9]\d*|\/characters\/[1-9]\d*(?:\/works)?)$/.test(url.pathname)) {
+    runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
+    const response = await handler(request, context);
+    const analytics = getSiteAnalyticsConfig(runtime);
+    return analytics && response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html")
+      ? new HTMLRewriter().on('meta[name="viprpg-edge-context"]', {
+        element(element) { element.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
+      }).transform(response)
+      : response;
+  }
   if (request.method !== "GET" || url.origin !== runtime.origin || url.search
     || !["/", "/explore", "/games"].includes(url.pathname)
     || request.headers.has("Authorization")
@@ -78,6 +92,8 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   }
   return response;
 }
+// Repeated requests from a blocked scan can finish before the next actor RPC.
+let recentProfileBlock: { source: string; until: number } | undefined;
 const app = new Hono<{
   Bindings: CloudflareEnv;
   Variables: { runtime: AppRuntime };
@@ -101,7 +117,22 @@ app.use("*", async (c, next) => {
   }
   const runtime = createRuntime(c.req.raw, c.env, c.executionCtx, import.meta.env.DEV);
   c.set("runtime", runtime);
-  await getCurrentUser(runtime);
+  const profile = c.req.method === "GET" && /^\/users\/(\d+)\/?$/.exec(c.req.path);
+  const ip = profile && c.req.raw.headers.get("cf-connecting-ip");
+  if (profile && ip && c.env.PROFILE_SCAN) {
+    const user = await getCurrentUser(runtime);
+    const source = user ? `user:${user.id}` : `ip:${ip}`;
+    const key = `${runtime.origin}/${c.req.raw.cf?.colo ?? "local"}/${source}`;
+    const now = Date.now();
+    let retry = recentProfileBlock?.source === key ? Math.ceil((recentProfileBlock.until - now) / 1000) : 0;
+    if (retry <= 0) {
+      retry = await c.env.PROFILE_SCAN.getByName(key).visit(profile[1].replace(/^0+(?=\d)/, ""));
+      if (retry) recentProfileBlock = { source: key, until: now + retry * 1000 };
+    }
+    if (retry) return new Response(null, { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } });
+  } else {
+    await getCurrentUser(runtime);
+  }
   await next();
   if (runtime.sessionCookieRefresh && c.res.status >= 200 && c.res.status < 400
     && c.req.path !== "/api/inbox/device-notifications"

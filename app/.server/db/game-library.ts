@@ -273,13 +273,19 @@ export async function listHomeGameWorks(runtime: AppRuntime) {
   const viewer = await getCurrentUser(runtime);
   const workSource = viewer ? "member_works" : "public_works";
   const includeCounts = viewer?.preferences.showGameCardInteractionData ?? false;
+  // Keep an anonymous document's initial draws stable across isolates. Manual
+  // reshuffles still use RANDOM(); current visibility is applied in every query.
+  const revision = runtime.publicDocumentVersion
+    ? await db.prepare("SELECT revision FROM public_catalog_revision WHERE id=1").first<number>("revision") : null;
+  const seed = revision === null ? 0 : ((Math.floor(Date.now() / 86400000) + revision + 1) * 48271) % 2147483647 + 1;
+  const draw = seed ? `((w.id * ${seed}) % 2147483647)` : "RANDOM()";
   const columns = cardColumnsSql(includeCounts);
   const [recent, original, random, recommended] = await db.batch<CardRow>([
     gameWorksListStatement(db, { limit: 12, homeOnly: true, workSource }, columns),
     gameWorksListStatement(db, { limit: 4, isOriginal: true, homeOnly: true, workSource }, columns),
-    randomGameWorksStatement(db, columns, workSource),
+    randomGameWorksStatement(db, columns, workSource, draw),
     db.prepare(`WITH picked AS MATERIALIZED (
-        SELECT w.id,RANDOM() AS draw FROM home_recommendations r JOIN ${workSource} w ON w.id=r.work_id
+        SELECT w.id,${draw} AS draw FROM home_recommendations r JOIN ${workSource} w ON w.id=r.work_id
         WHERE w.show_on_home=1 ORDER BY draw LIMIT 4
       )
       SELECT ${columns} FROM picked JOIN works w ON w.id=picked.id
@@ -303,16 +309,16 @@ export async function listRandomGameWorks(runtime: AppRuntime): Promise<GameCard
   return hydrateCards(runtime, rows.results);
 }
 
-function randomGameWorksStatement(db: D1Database, columns: string, workSource: Filters["workSource"]) {
+function randomGameWorksStatement(db: D1Database, columns: string, workSource: Filters["workSource"], draw = "RANDOM()") {
   const { where, binds } = buildWhere({ homeOnly: true, workSource });
   return db.prepare(
     `SELECT ${columns}
      FROM works w
      LEFT JOIN archive_versions av
        ON av.work_id=w.id AND av.status='published' AND av.is_current=1
-     WHERE w.id IN (SELECT w.id FROM works w WHERE ${where} ORDER BY RANDOM() LIMIT 4)
+     WHERE w.id IN (SELECT w.id FROM works w WHERE ${where} ORDER BY ${draw} LIMIT 4)
      GROUP BY w.id
-     ORDER BY RANDOM()`,
+     ORDER BY ${draw}`,
   ).bind(...binds);
 }
 

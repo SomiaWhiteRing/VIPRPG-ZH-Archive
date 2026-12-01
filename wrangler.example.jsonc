@@ -142,6 +142,10 @@
       "durable_objects": {
         "bindings": [
           {
+            "name": "PROFILE_SCAN",
+            "class_name": "ProfileScan"
+          },
+          {
             "name": "VIEW_STATS",
             "class_name": "ViewStats"
           },
@@ -174,6 +178,7 @@
     }
   },
   "exports": {
+    "ProfileScan": { "type": "durable-object", "storage": "sqlite" },
     "NetplayRoom": {
       "type": "durable-object",
       "storage": "sqlite"
@@ -193,6 +198,10 @@
   },
   "durable_objects": {
     "bindings": [
+      {
+        "name": "PROFILE_SCAN",
+        "class_name": "ProfileScan"
+      },
       {
         "name": "VIEW_STATS",
         "class_name": "ViewStats"

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { resolve, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { readConfig, selectDeployment, validateDeployment, validateIsolation, deploymentSummary, confirmProduction } from "./deployment-config.mjs";
 import { buildAndroidPlayer } from "./build-android-player.mjs";
@@ -58,7 +59,29 @@ else if (command === "build" || command === "preview") {
       run("node_modules/wrangler/bin/wrangler.js", ["d1", "migrations", "apply", "DB", "--remote", "--env", "staging", "--config", "wrangler.jsonc"]);
     }
     const secrets = environment === "production" && process.env.NETPLAY_HK_SECRETS_FILE;
-    run("node_modules/wrangler/bin/wrangler.js", ["deploy", "--config", "build/server/wrangler.json",
+    const images = {
+      name: summary.publicImages.worker,
+      main: relative(resolve("build"), resolve("worker/public-images.ts")),
+      compatibility_date: "2026-12-01", workers_dev: false, preview_urls: false,
+      cache: { enabled: true }, observability: target.observability,
+      vars: { APP_ORIGIN: target.vars.APP_ORIGIN, SITE_NOINDEX: target.vars.SITE_NOINDEX },
+      d1_databases: target.d1_databases.map(({ binding, database_name, database_id }) => ({ binding, database_name, database_id })),
+      r2_buckets: target.r2_buckets,
+      services: [{ binding: "SITE", service: target.name }],
+    };
+    const imageConfig = "build/public-images.json";
+    const wrangler = "node_modules/wrangler/bin/wrangler.js";
+    // Provision the purge RPC before the main site can reserve a blob for GC.
+    // The more specific image route is activated only after both versions exist.
+    writeFileSync(imageConfig, JSON.stringify(images));
+    run(wrangler, ["deploy", "--config", imageConfig]);
+    built.services = [...(built.services ?? []), { binding: "PUBLIC_IMAGE_CACHE", service: images.name }];
+    writeFileSync("build/server/wrangler.json", JSON.stringify(built));
+    run(wrangler, ["deploy", "--config", "build/server/wrangler.json",
       ...(secrets ? ["--secrets-file", secrets] : [])]);
+    writeFileSync(imageConfig, JSON.stringify({ ...images, routes: [{
+      pattern: summary.publicImages.route, zone_name: "viprpg.org",
+    }] }));
+    run(wrangler, ["triggers", "deploy", "--config", imageConfig]);
   }
 } else throw new Error(`Unknown app command: ${command}`);
