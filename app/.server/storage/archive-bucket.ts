@@ -1,7 +1,5 @@
 import { getCloudflareEnv } from "@/app/.server/cloudflare/env";
 import type { AppRuntime } from "@/app/.server/runtime";
-import { parseEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
-import { loadManifest } from "./web-play-revision";
 import {
   blobKey,
   corePackKey,
@@ -10,11 +8,6 @@ import {
 
 export function getArchiveBucket(runtime: AppRuntime): R2Bucket {
   return getCloudflareEnv(runtime).ARCHIVE_BUCKET;
-}
-
-export async function readArchiveEasyRpgConfig(runtime: AppRuntime, manifestSha256: string): Promise<EasyRpgConfig | undefined> {
-  const manifest = await loadManifest(getArchiveBucket(runtime), manifestSha256);
-  return manifest.archiveVersion.easyRpg === undefined ? undefined : parseEasyRpgConfig(manifest.archiveVersion.easyRpg);
 }
 
 export async function getBlob(

@@ -53,14 +53,7 @@ export async function registerUserCharacterFaceSheets(
   sheets: CharacterFaceSheetObject[],
   userId: number,
 ): Promise<void> {
-  const values = [
-    ...new Map(
-      sheets.map((sheet) => [
-        normalizeSha256(sheet.sha256),
-        { ...sheet, sha256: normalizeSha256(sheet.sha256) },
-      ]),
-    ).values(),
-  ];
+  const values = [...new Map(sheets.map((sheet) => [sheet.sha256, sheet])).values()];
   if (!values.length) return;
   const database = getD1(runtime);
   await database.batch(
@@ -88,51 +81,30 @@ export async function ensureCharacterFaceSheets(
   userId: number,
 ): Promise<string[]> {
   const hashes = [...new Set(values.map(normalizeSha256))];
-  if (!hashes.length) return [];
-  const rows = await getD1(runtime)
-    .prepare(
-      `SELECT blob_sha256
-       FROM face_sheets
-       WHERE blob_sha256 IN (${hashes.map(() => "?").join(",")})`,
-    )
-    .bind(...hashes)
-    .all<{ blob_sha256: string }>();
-  const registered = new Set(
-    (rows.results ?? []).map((row) => row.blob_sha256),
-  );
-  const uploadedPortraits = hashes.filter((hash) => !registered.has(hash));
-  const sheets = await validateCharacterFaceSheetHashes(
-    runtime,
-    uploadedPortraits,
-  );
+  const sheets = await readNewCharacterFaceSheets(runtime, hashes);
   await registerUserCharacterFaceSheets(runtime, sheets, userId);
   return hashes;
 }
 
-export async function validateCharacterFaceSheetHashes(
+export async function readNewCharacterFaceSheets(
   runtime: AppRuntime,
-  values: string[],
+  hashes: string[],
+  inspectImage?: (body: ArrayBuffer) => unknown,
 ): Promise<CharacterFaceSheetObject[]> {
-  const hashes = [...new Set(values.map(normalizeSha256))];
   if (!hashes.length) return [];
-  const results: CharacterFaceSheetObject[] = [];
-  const rows = await getD1(runtime)
+  const { results: rows } = await getD1(runtime)
     .prepare(
-      `SELECT sha256,size_bytes,content_type_hint
-       FROM blobs
-       WHERE status='active' AND sha256 IN (${hashes.map(() => "?").join(",")})`,
+      `SELECT h.value AS sha256,b.size_bytes,b.content_type_hint FROM json_each(?) h
+       LEFT JOIN blobs b ON b.sha256=h.value AND b.status='active'
+       WHERE NOT EXISTS(SELECT 1 FROM face_sheets f WHERE f.blob_sha256=h.value)`,
     )
-    .bind(...hashes)
-    .all<{
-      sha256: string;
-      size_bytes: number;
-      content_type_hint: string | null;
-    }>();
-  const byHash = new Map((rows.results ?? []).map((row) => [row.sha256, row]));
-  for (const hash of hashes) {
-    const row = byHash.get(hash);
+    .bind(JSON.stringify(hashes))
+    .all<{ sha256: string; size_bytes: number | null; content_type_hint: string | null }>();
+  const results: CharacterFaceSheetObject[] = [];
+  for (const row of rows) {
+    const hash = row.sha256;
     if (
-      !row ||
+      row.size_bytes === null ||
       row.content_type_hint?.toLowerCase() !== "image/png" ||
       row.size_bytes <= 0 ||
       row.size_bytes > MAX_CHARACTER_FACE_SHEET_BYTES
@@ -147,10 +119,13 @@ export async function validateCharacterFaceSheetHashes(
     }
     const object = await getBlob(runtime, hash);
     if (!object) throw new HttpError(409, "脸图素材表文件缺失，请重新上传", undefined, "upload.faces.error.missing");
-    const dimensions = assertCharacterFaceSheetPng(
-      await object.arrayBuffer(),
-      "脸图素材表",
-    );
+    if (object.size > MAX_CHARACTER_FACE_SHEET_BYTES) {
+      await object.body.cancel();
+      throw new HttpError(413, "脸图素材表不能超过 256 KiB", undefined, "upload.faces.error.size", { name: "脸图素材表", kind: "sheet" });
+    }
+    const body = await object.arrayBuffer();
+    const dimensions = assertCharacterFaceSheetPng(body, "脸图素材表");
+    inspectImage?.(body);
     results.push({ sha256: hash, ...dimensions });
   }
   return results;

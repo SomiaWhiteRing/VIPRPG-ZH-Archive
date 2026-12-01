@@ -15,24 +15,19 @@ public class GameInstallSizeTest {
     private static final long SDW_ZIP = 1134611638L;
 
     @Test public void largeArchiveUsesDeviceSpaceRatherThanFixedSizeLimit() throws IOException {
-        long required = GameInstallSize.stagingBytes(SDW_ZIP, 0, true);
-        assertEquals(SDW_ZIP * 2, required);
-        GameInstallSize.requireSpace("下载和安装", required, 3L * 1024 * 1024 * 1024);
-        IOException error = assertThrows(IOException.class, () ->
-            GameInstallSize.requireSpace("下载和安装", required, 2L * 1024 * 1024 * 1024));
-        assertTrue(error.getMessage().contains("需要 2165 MiB，当前可用 2048 MiB"));
-        assertTrue(error.getMessage().contains("再腾出 117 MiB"));
+        long required = GameInstallSize.stagingBytes(SDW_ZIP, 0);
+        assertEquals(SDW_ZIP, required);
+        GameInstallSize.requireSpace("下载和安装", required, 2L * 1024 * 1024 * 1024);
+        assertThrows(IOException.class, () -> GameInstallSize.requireSpace("下载和安装", required, SDW_BYTES));
         long aboveOldDownloadCap = 1300L * 1024 * 1024;
-        GameInstallSize.requireSpace("下载和安装",
-            GameInstallSize.stagingBytes(aboveOldDownloadCap, 0, true), aboveOldDownloadCap * 2);
+        GameInstallSize.requireSpace("下载和安装", GameInstallSize.stagingBytes(aboveOldDownloadCap, 0), aboveOldDownloadCap);
     }
 
-    @Test public void resumeCountsOnlyMissingTemporaryBytes() throws IOException {
-        long staged = 536870912;
-        assertEquals(SDW_ZIP * 2 - staged, GameInstallSize.stagingBytes(SDW_ZIP, staged, true));
-        assertEquals(SDW_ZIP - staged, GameInstallSize.stagingBytes(SDW_ZIP, staged, false));
-        assertEquals(SDW_ZIP, GameInstallSize.stagingBytes(SDW_ZIP, SDW_ZIP, true));
-        assertThrows(IOException.class, () -> GameInstallSize.stagingBytes(Long.MAX_VALUE, 0, true));
+    @Test public void resumeOnlyNeedsRemainingStagingBytes() throws IOException {
+        long staged = 100 * 1024 * 1024;
+        assertEquals(SDW_ZIP - staged, GameInstallSize.stagingBytes(SDW_ZIP, staged));
+        assertEquals(0, GameInstallSize.stagingBytes(SDW_ZIP, SDW_ZIP));
+        assertThrows(IOException.class, () -> GameInstallSize.stagingBytes(SDW_ZIP, SDW_ZIP + 1));
     }
 
     @Test public void validatesFullAndResumedHttpLengths() throws IOException {

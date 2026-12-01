@@ -24,15 +24,15 @@ type RevisionRow = { previous_manifest_sha256: string | null; web_play_revision:
 // The trigger only records in-place edits. Resolve each pending edit from its verified manifests.
 // The archive-scoped primary key also preserves verified identities when a manifest is restored.
 export async function resolveWebPlayRevision(db: D1Database, bucket: R2Bucket, archiveId: number,
-  hash: string, previous: string | null, revision: string | null): Promise<string> {
+  hash: string, previous: string | null, revision: string | null, manifest?: ArchiveManifest): Promise<string> {
   if (revision || !previous) return revision ?? hash;
   const before = await readManifest(bucket, previous);
   let next = hash;
-  if (before && sameWebPlayZip(before, await loadManifest(bucket, hash))) {
+  if (before && sameWebPlayZip(before, manifest ?? await loadManifest(bucket, hash))) {
     const parent = await db.prepare(`SELECT previous_manifest_sha256,web_play_revision FROM archive_web_play_revisions
       WHERE archive_version_id=? AND manifest_sha256=?`).bind(archiveId, previous).first<RevisionRow>();
     next = await resolveWebPlayRevision(db, bucket, archiveId, previous,
-      parent?.previous_manifest_sha256 ?? null, parent?.web_play_revision ?? null);
+      parent?.previous_manifest_sha256 ?? null, parent?.web_play_revision ?? null, before);
   }
   await db.prepare(`UPDATE archive_web_play_revisions SET web_play_revision=?
     WHERE archive_version_id=? AND manifest_sha256=? AND web_play_revision IS NULL`).bind(next, archiveId, hash).run();

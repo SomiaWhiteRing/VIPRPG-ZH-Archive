@@ -30,7 +30,7 @@ export async function requireForumUser(
   locale: UiLocale = DEFAULT_UI_LOCALE,
 ) {
   assertForumOrigin(ctx, request);
-  const auth = await loadRequestSession(ctx.db, request.headers.get("cookie"));
+  const auth = await loadRequestSession(ctx.db, request);
   if (!auth) throw new HttpError(401, translate(locale, "forum.write.login"));
   if (!permissions.some((key) => hasPermission(auth.user, key)))
     throw new HttpError(403, translate(locale, "admin.discussions.permissionDenied"));

@@ -2,7 +2,7 @@ import { timelineStatement } from "@/app/.server/db/timeline";
 import { constrainWorkVisibility, legacyWorkVisibilityInput, parseWorkVisibility, type WorkAudience } from "@/lib/work-visibility";
 import { parseWorkGenre } from "@/app/.server/http/work-genre";
 import { parseWorkReferenceDuration } from "@/app/.server/http/work-reference-duration";
-import { normalizeWorkMedia, normalizeWorkTags, validateWorkMedia, workMediaStatements, workTagStatements } from "@/app/.server/db/work-metadata";
+import { normalizeWorkMedia, normalizeWorkTags, workMediaStatements, workTagStatements } from "@/app/.server/db/work-metadata";
 import { normalizeSha256, sha256Hex } from "@/lib/sha256";
 import {
   parseCharacterCreditSelection,
@@ -24,7 +24,8 @@ import { normalizeHttpUrl } from "@/app/.server/http/safe-url";
 import { parseWorkMoreInfo } from "@/app/.server/http/work-more-info";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getBlob, putManifest } from "@/app/.server/storage/archive-bucket";
-import { ensureCharacterFaceSheets } from "@/app/.server/storage/character-portraits";
+import { inspectWorkImage, readValidatedImage } from "@/app/.server/storage/work-images";
+import { readNewCharacterFaceSheets, registerUserCharacterFaceSheets } from "@/app/.server/storage/character-portraits";
 import { type CorePackMetadata, validateCorePackMetadata, validateCorePackReferences } from "@/app/.server/storage/core-pack-validation";
 
 import { FILE_POLICY_VERSION, PACKER_VERSION } from "@/lib/archive/file-policy";
@@ -106,7 +107,7 @@ export async function commitArchiveImport(
   if (!/^[a-f0-9]{64}$/i.test(input.manifestSha256)) {
     throw new HttpError(400, "Manifest SHA-256 is invalid", undefined, "upload.error.manifestHashFormat");
   }
-  let manifestSha256 = normalizeSha256(input.manifestSha256);
+  let manifestSha256 = input.manifestSha256.toLowerCase();
   let manifestJson = input.manifestJson;
   const actualManifestSha256 = await sha256Hex(
     new TextEncoder().encode(manifestJson).buffer,
@@ -161,18 +162,11 @@ export async function commitArchiveImport(
 
   const blobHashes = unique(
     [...manifest.files, ...(manifest.extras ?? [])]
-      .filter((file) => file.storage.kind === "blob")
-      .map((file) =>
-        normalizeSha256(
-          file.storage.kind === "blob" ? file.storage.blobSha256 : "",
-        ),
-      ),
+      .flatMap((file) => file.storage.kind === "blob" ? [file.storage.blobSha256] : []),
   );
   const metadataBlobHashes = metadataImageBlobHashes(metadata);
   const allBlobHashes = unique([...blobHashes, ...metadataBlobHashes]);
-  const corePackHashes = manifest.corePacks.map((corePack) =>
-    normalizeSha256(corePack.sha256),
-  );
+  const corePackHashes = manifest.corePacks.map((corePack) => corePack.sha256);
   const objectLedger = await loadArchiveObjectLedger(
     runtime,
     allBlobHashes,
@@ -195,13 +189,17 @@ export async function commitArchiveImport(
     );
   }
 
-  await validateWorkMedia(runtime, metadataBlobHashes);
   validateBlobReferences(manifest, objectLedger.blobs);
   const faceSheetHashes = (metadata.characters ?? []).flatMap((credit) => [
     ...credit.faceSheetBlobSha256s,
     ...(credit.portrait ? [credit.portrait.blobSha256] : []),
   ]);
-  await ensureCharacterFaceSheets(runtime, faceSheetHashes, input.user.id);
+  const newSheets = await readNewCharacterFaceSheets(runtime, unique(faceSheetHashes), inspectWorkImage);
+  const checkedImages = new Set(newSheets.map((sheet) => sheet.sha256));
+  for (const hash of metadataBlobHashes) {
+    if (!checkedImages.has(hash)) await readValidatedImage(runtime, hash);
+  }
+  await registerUserCharacterFaceSheets(runtime, newSheets, input.user.id);
   validateCorePackMetadata(manifest, objectLedger.corePacks);
   const workId = await resolveTargetWork(
     runtime,
@@ -317,13 +315,11 @@ export async function verifyArchiveSourceManifest(
   const blobHashes = unique(
     [...manifest.files, ...(manifest.extras ?? [])].flatMap((file) =>
       file.storage.kind === "blob"
-        ? [normalizeSha256(file.storage.blobSha256)]
+        ? [file.storage.blobSha256]
         : [],
     ),
   );
-  const corePackHashes = manifest.corePacks.map((corePack) =>
-    normalizeSha256(corePack.sha256),
-  );
+  const corePackHashes = manifest.corePacks.map((corePack) => corePack.sha256);
   const objectLedger = await loadArchiveObjectLedger(
     runtime,
     blobHashes,
@@ -445,7 +441,7 @@ function validateBlobReferences(
   const expected = new Map<string, number>();
   for (const file of [...manifest.files, ...(manifest.extras ?? [])]) {
     if (file.storage.kind !== "blob") continue;
-    const sha256 = normalizeSha256(file.storage.blobSha256);
+    const sha256 = file.storage.blobSha256;
     const previous = expected.get(sha256);
     if (previous !== undefined && previous !== file.size) {
       throw new HttpError(
@@ -688,7 +684,6 @@ function validateArchiveSourceManifest(manifest: ArchiveSourceManifest): void {
     paths.add(pathKey);
 
     if (file.storage.kind === "blob") {
-      assertCanonicalSha256(file.storage.blobSha256, `blob hash: ${file.path}`);
       if (file.sha256 !== file.storage.blobSha256) {
         throw new Error(
           `Manifest blob hash does not match file hash: ${file.path}`,
@@ -1734,7 +1729,7 @@ function sumUniqueBlobBytes(manifest: ArchiveManifest): number {
       continue;
     }
 
-    const sha256 = normalizeSha256(file.storage.blobSha256);
+    const sha256 = file.storage.blobSha256;
     if (seen.has(sha256)) continue;
     seen.add(sha256);
     total += file.size;

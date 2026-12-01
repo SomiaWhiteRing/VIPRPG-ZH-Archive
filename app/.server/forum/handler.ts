@@ -66,7 +66,7 @@ async function read(runtime: AppRuntime, request: Request) {
           comment: p.has("comment") ? id("comment") : undefined,
           onlyAuthor: p.get("onlyAuthor") === "1",
         },
-        (await loadRequestSession(ctx.db, request.headers.get("cookie")))
+        (await loadRequestSession(ctx.db, request))
           ?.user ?? null,
       );
       return result({
@@ -102,7 +102,7 @@ async function read(runtime: AppRuntime, request: Request) {
     case "comments": {
       const comments = await publicCommentPage(ctx, id("postId"), forumPage(p.get("page")));
       const viewer = forumViewer(
-        (await loadRequestSession(ctx.db, request.headers.get("cookie")))?.user ?? null,
+        (await loadRequestSession(ctx.db, request))?.user ?? null,
       );
       return result({
         comments,

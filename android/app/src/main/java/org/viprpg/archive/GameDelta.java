@@ -10,11 +10,16 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 import org.json.*;
 
 /** Rebuild a runtime ZIP from checked local files and immutable remote byte ranges. */
 final class GameDelta {
+    private static final class InvalidLocalEntry extends IOException {
+        InvalidLocalEntry(String path) { super(path); }
+    }
+
     static boolean install(GameStore store, JSONObject task, JSONObject metadata, File output) throws Exception {
         JSONObject base = store.deltaBase(metadata.getLong("workId"), task.getString("playKey"));
         if (base == null) return false;
@@ -65,7 +70,12 @@ final class GameDelta {
         Files.deleteIfExists(output.toPath());
         store.checkStagingSpace(output, outputBytes, 0);
         try {
-            rebuild(store, task, metadata, output, oldZip, oldFiles, files, zipSize, etag);
+            try {
+                rebuild(store, task, metadata, output, oldZip, oldFiles, files, zipSize, etag, false);
+            } catch (InvalidLocalEntry staleIndex) {
+                // Recheck the old bytes and download damaged entries on the repair pass.
+                rebuild(store, task, metadata, output, oldZip, oldFiles, files, zipSize, etag, true);
+            }
             if (output.length() != outputBytes) throw new IOException("差量更新生成的 ZIP 大小与文件索引不一致。");
         } catch (Exception failure) {
             try { Files.deleteIfExists(output.toPath()); } catch (IOException cleanup) { failure.addSuppressed(cleanup); }
@@ -75,7 +85,7 @@ final class GameDelta {
     }
 
     private static void rebuild(GameStore store, JSONObject task, JSONObject metadata, File output, Uri oldZip,
-        JSONArray oldFiles, JSONArray files, long zipSize, String etag) throws Exception {
+        JSONArray oldFiles, JSONArray files, long zipSize, String etag, boolean verifyOldBytes) throws Exception {
         Map<String, JSONObject> old = new HashMap<>(), reusable = new HashMap<>();
         for (int i = 0; i < oldFiles.length(); i++) {
             JSONObject file = oldFiles.getJSONObject(i); old.put(file.getString("filename").toLowerCase(Locale.ROOT), file);
@@ -91,6 +101,14 @@ final class GameDelta {
                 long size = file.getLong("size");
                 if (previous != null && previous.getLong("start") >= 0 && previous.getLong("end") <= local.getChannel().size()
                     && previous.getLong("end") - previous.getLong("start") == size) {
+                    if (!verifyOldBytes && previous.has("crc32")) {
+                        if (previous.getLong("crc32") == file.getLong("crc32")) {
+                            reusable.put(file.getString("path"), previous);
+                            continue;
+                        }
+                        needed += size;
+                        continue;
+                    }
                     local.getChannel().position(previous.getLong("start"));
                     CRC32 crc = new CRC32(); long left = size;
                     while (left > 0) { store.check(task); int n = local.read(buffer, 0, (int)Math.min(left, buffer.length));
@@ -115,7 +133,7 @@ final class GameDelta {
                         local.getChannel().position(previous.getLong("start"));
                         long left = size;
                         while (left > 0) { store.check(task); int n = local.read(buffer, 0, (int)Math.min(left, buffer.length));
-                            if (n < 0) throw new EOFException("ZIP 不完整。"); zip.write(buffer, 0, n); left -= n; }
+                            if (n < 0) throw new InvalidLocalEntry(file.getString("path")); zip.write(buffer, 0, n); left -= n; }
                         reusedFiles++; reusedBytes += size;
                     } else if (size > 0) {
                         long started = SystemClock.elapsedRealtime(), reported = started;
@@ -149,7 +167,12 @@ final class GameDelta {
                         } finally { download.disconnect(); }
                         downloadMillis += Math.max(1, SystemClock.elapsedRealtime() - started);
                     }
-                    zip.closeEntry(); // ZipOutputStream also verifies the CRC of copied and downloaded bytes.
+                    try {
+                        zip.closeEntry(); // Verify the actual bytes against the new index.
+                    } catch (ZipException mismatch) {
+                        if (previous != null && !verifyOldBytes) throw new InvalidLocalEntry(file.getString("path"));
+                        throw mismatch;
+                    }
                     synchronized (store) {
                         store.check(task);
                         task.put("downloadedBytes", downloaded).put("bytesPerSecond", downloaded * 1000 / Math.max(1, downloadMillis))

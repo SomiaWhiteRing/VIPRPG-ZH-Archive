@@ -137,12 +137,15 @@ export async function findSentDirectMessage(runtime: AppRuntime, senderId: numbe
 
 export async function sendDirectMessage(runtime: AppRuntime, user: ArchiveUser, peerId: number,
   input: { clientId: string } & ({ kind: "text"; body: string } | { kind: "image"; imageId: string })) {
-  const existing = await findSentDirectMessage(runtime, user.id, peerId, input);
-  if (existing) return existing;
-  const peer = await directMessagePeer(runtime, user, peerId);
-  if (!peer.canSend) throw new HttpError(403, translate(runtime.uiLocale, "messages.error.cannotSend"), undefined, "messages.error.cannotSend");
   const db = runtime.db;
-  await assertInteractionAllowed(db, peerId, user.id, "message");
+  // Image uploads already checked the peer and client ID before writing to storage.
+  if (input.kind === "text") {
+    const existing = await findSentDirectMessage(runtime, user.id, peerId, input);
+    if (existing) return existing;
+    const peer = await directMessagePeer(runtime, user, peerId);
+    if (!peer.canSend) throw new HttpError(403, translate(runtime.uiLocale, "messages.error.cannotSend"), undefined, "messages.error.cannotSend");
+    await assertInteractionAllowed(db, peerId, user.id, "message");
+  }
   const ids = input.kind === "text" ? emojiIds(input.body) : [];
   const allowed = `EXISTS(SELECT 1 FROM users recipient WHERE recipient.id=? AND recipient.status='active'
       AND recipient.receive_private_messages=1 AND NOT ${interactionRestrictedSql("recipient.id", String(user.id), "message")})
@@ -173,6 +176,10 @@ export async function sendDirectMessage(runtime: AppRuntime, user: ArchiveUser, 
   ]);
   const sent = await findSentDirectMessage(runtime, user.id, peerId, input);
   if (!sent) {
+    if (input.kind === "image") {
+      const peer = await directMessagePeer(runtime, user, peerId);
+      if (!peer.canSend) throw new HttpError(403, translate(runtime.uiLocale, "messages.error.cannotSend"), undefined, "messages.error.cannotSend");
+    }
     await assertInteractionAllowed(db, peerId, user.id, "message");
     throw new HttpError(429, translate(runtime.uiLocale, "messages.error.sendRetry"), undefined, "messages.error.sendRetry");
   }

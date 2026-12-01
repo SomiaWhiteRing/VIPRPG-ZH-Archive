@@ -1,8 +1,9 @@
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getArchiveNetplayEndpoint, type ArchiveDownloadRecord } from "@/app/.server/db/archive-downloads";
-import { resolveWebPlayRevision } from "../storage/web-play-revision";
+import { loadManifest, resolveWebPlayRevision } from "../storage/web-play-revision";
 import { getD1 } from "../db/d1";
-import { getArchiveBucket, readArchiveEasyRpgConfig } from "@/app/.server/storage/archive-bucket";
+import { getArchiveBucket } from "@/app/.server/storage/archive-bucket";
+import { parseEasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { WebPlayMetadata } from "@/app/play/[workId]/web-play-types";
 import { downloadZipBuilderVersion } from "@/lib/archive/download";
 import {
@@ -11,10 +12,13 @@ import {
 } from "@/lib/archive/web-play";
 
 export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDownloadRecord, revisionAware = true): Promise<WebPlayMetadata> {
-  const easyRpg = await readArchiveEasyRpgConfig(runtime, record.manifestSha256);
+  const bucket = getArchiveBucket(runtime);
+  const manifest = await loadManifest(bucket, record.manifestSha256);
+  const config = manifest.archiveVersion.easyRpg;
+  const easyRpg = config === undefined ? undefined : parseEasyRpgConfig(config);
   const db = getD1(runtime);
-  const revision = await resolveWebPlayRevision(db, getArchiveBucket(runtime), record.id,
-    record.manifestSha256, record.previousManifest, record.webPlayRevision);
+  const revision = await resolveWebPlayRevision(db, bucket, record.id,
+    record.manifestSha256, record.previousManifest, record.webPlayRevision, manifest);
   const aliases = revisionAware && (record.previousManifest || record.webPlayRevision) ? (await db.prepare(
     "SELECT manifest_sha256 FROM archive_web_play_revisions WHERE archive_version_id=? AND web_play_revision=? AND manifest_sha256<>?"
   ).bind(record.id, revision, revision).all<{ manifest_sha256: string }>()).results.map(row => row.manifest_sha256) : [];

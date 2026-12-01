@@ -17,18 +17,6 @@ type RouteContext = {
   };
 };
 
-type PreflightRequest = {
-  blobs?: HashInput[];
-  corePacks?: HashInput[];
-};
-
-type HashInput =
-  | string
-  | {
-      sha256?: string;
-      sizeBytes?: number;
-    };
-
 export async function POST(
   runtime: AppRuntime,
   request: Request,
@@ -58,9 +46,14 @@ export async function POST(
     );
     authorizedForJob = true;
 
-    const payload = await parsePreflightRequest(request);
-    const blobObjects = normalizeHashInputs(payload.blobs ?? []);
-    const corePackObjects = normalizeHashInputs(payload.corePacks ?? []);
+    let payload: Record<string, unknown>;
+    try {
+      payload = await readJsonObject(request, "请求必须为 JSON 对象");
+    } catch {
+      throw new HttpError(400, "Invalid JSON body", undefined, "request.invalidJson");
+    }
+    const blobObjects = normalizeHashInputs(payload.blobs, "blobs");
+    const corePackObjects = normalizeHashInputs(payload.corePacks, "corePacks");
     const blobSha256 = blobObjects.map((item) => item.sha256);
     const corePackSha256 = corePackObjects.map((item) => item.sha256);
     const existing = await findExistingObjects(runtime, {
@@ -99,16 +92,18 @@ export async function POST(
   }
 }
 
-function normalizeHashInputs(values: HashInput[]): Array<{
+function normalizeHashInputs(values: unknown = [], field: string): Array<{
   sha256: string;
   sizeBytes: number;
 }> {
+  if (!Array.isArray(values))
+    throw new HttpError(400, `${field} must be an array`, undefined, "upload.error.expectedArray", { field });
   const result = new Map<string, number>();
 
   for (const value of values) {
-    const rawSha256 = typeof value === "string" ? value : value.sha256;
+    const rawSha256 = typeof value === "string" ? value : value?.sha256;
     if (typeof rawSha256 !== "string") {
-      throw new HttpError(400, "Invalid SHA-256", undefined, "upload.error.invalidHash");
+      throw new HttpError(400, "Invalid object reference", undefined, "upload.error.objectReference");
     }
     let sha256: string;
     try {
@@ -161,43 +156,4 @@ function readNonNegativeInteger(value: unknown): number {
     throw new HttpError(400, "Invalid object size", undefined, "upload.error.objectSize");
   }
   return value;
-}
-
-async function parsePreflightRequest(
-  request: Request,
-): Promise<PreflightRequest> {
-  let value: unknown;
-  try {
-    value = await readJsonObject(request, "请求必须为 JSON 对象");
-  } catch {
-    throw new HttpError(400, "Invalid JSON body", undefined, "request.invalidJson");
-  }
-  if (!isRecord(value)) {
-    throw new HttpError(400, "Invalid preflight body", undefined, "upload.error.preflightBody");
-  }
-  for (const key of ["blobs", "corePacks"] as const) {
-    if (value[key] !== undefined && !Array.isArray(value[key])) {
-      throw new HttpError(400, `${key} must be an array`, undefined, "upload.error.expectedArray", { field: key });
-    }
-    const values = (value[key] ?? []) as unknown[];
-    for (const item of values) {
-      if (typeof item === "string") continue;
-      if (!isRecord(item) || typeof item.sha256 !== "string") {
-        throw new HttpError(400, "Invalid object reference", undefined, "upload.error.objectReference");
-      }
-      if (
-        item.sizeBytes !== undefined &&
-        (typeof item.sizeBytes !== "number" ||
-          !Number.isSafeInteger(item.sizeBytes) ||
-          item.sizeBytes < 0)
-      ) {
-        throw new HttpError(400, "Invalid object size", undefined, "upload.error.objectSize");
-      }
-    }
-  }
-  return value as PreflightRequest;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

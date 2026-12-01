@@ -21,7 +21,6 @@ export async function downloadArtifact(
   if (["cleanup", "cleaned"].includes(row.storage_status))
     throw new HttpError(410, translate(runtime.uiLocale, "admin.resources.error.reclaimed"), undefined, "admin.resources.error.reclaimed");
   if (row.storage_status !== "ready") throw new HttpError(404, translate(runtime.uiLocale, "admin.resources.error.packageUnavailable"), undefined, "admin.resources.error.packageUnavailable");
-  const object = await verifyArtifactObject(runtime, row);
   const etag = `"sha256-${row.sha256}"`;
   const filename = resourceDownloadFilename(row.download_filename_template, row, row.version_label);
   const headers = new Headers({
@@ -37,24 +36,33 @@ export async function downloadArtifact(
     ETag: etag,
     "Cache-Control": "no-store, no-transform",
     "X-Content-Type-Options": "nosniff",
-    "Last-Modified": object.uploaded.toUTCString(),
   });
-  if (request.method === "HEAD") return new Response(null, { headers });
+  if (request.method === "HEAD") {
+    const object = await verifyArtifactObject(runtime, row);
+    headers.set("Last-Modified", object.uploaded.toUTCString());
+    return new Response(null, { headers });
+  }
   let offset = 0,
     length = row.size_bytes,
     status = 200;
   const ifRange = request.headers.get("if-range");
   const range = request.headers.get("range");
-  const dateMatches =
-    ifRange !== null &&
-    !ifRange.startsWith('"') &&
-    !ifRange.startsWith("W/") &&
-    Number.isFinite(Date.parse(ifRange)) &&
-    Math.floor(object.uploaded.getTime() / 1000) <=
-      Math.floor(Date.parse(ifRange) / 1000);
-  if (range && (!ifRange || ifRange === etag || dateMatches)) {
+  let useRange = !ifRange || ifRange === etag;
+  if (range && ifRange && !useRange && !ifRange.startsWith('"') && !ifRange.startsWith("W/")) {
+    const date = Date.parse(ifRange);
+    if (Number.isFinite(date)) {
+      const object = await verifyArtifactObject(runtime, row);
+      headers.set("Last-Modified", object.uploaded.toUTCString());
+      useRange = Math.floor(object.uploaded.getTime() / 1000) <= Math.floor(date / 1000);
+    }
+  }
+  if (range && useRange) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
-    const fail = () => {
+    const fail = async () => {
+      if (!headers.has("Last-Modified")) {
+        const object = await verifyArtifactObject(runtime, row);
+        headers.set("Last-Modified", object.uploaded.toUTCString());
+      }
       headers.set("Content-Range", `bytes */${row.size_bytes}`);
       headers.set("Content-Length", "0");
       return new Response(null, { status: 416, headers });
@@ -92,6 +100,7 @@ export async function downloadArtifact(
   // R2 reports full object size/checksum even when body is a byte range.
   if (!body || !("body" in body))
     throw new HttpError(503, translate(runtime.uiLocale, "admin.resources.error.storageRead"), undefined, "admin.resources.error.storageRead");
+  headers.set("Last-Modified", body.uploaded.toUTCString());
   return new Response(body.body, { status, headers });
 }
 export async function updateManifest(

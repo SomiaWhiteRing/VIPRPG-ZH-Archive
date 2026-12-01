@@ -1,9 +1,9 @@
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import type { AppRuntime } from "../runtime";
 import { memoizeRequest } from "../runtime";
-import { findActiveSessionByHash } from "./request-auth";
+import { getSessionTokenFromCookieHeader } from "./session-token";
+import { loadRequestSession } from "./request-auth";
 import type { SessionIdentity } from "./session";
-import { getSessionTokenFromCookieHeader, hashSessionToken } from "./session-token";
 import { requestUiLocale } from "@/lib/i18n/locale";
 export type AuthContext = {
   session: SessionIdentity;
@@ -19,7 +19,7 @@ export function getAuthContext(
   return memoizeRequest(runtime, "auth", async () => {
     const token = getSessionTokenFromCookieHeader(runtime.request.headers.get("cookie"));
     if (!token) return null;
-    const match = await findActiveSessionByHash(runtime.db, await hashSessionToken(token));
+    const match = await loadRequestSession(runtime.db, runtime.request, token);
     if (!match) return null;
     runtime.sessionCookieRefresh = { token, sessionId: match.sessionId, expiresAt: match.expiresAt };
     const user = match.user;

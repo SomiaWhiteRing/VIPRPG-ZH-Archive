@@ -371,7 +371,7 @@ final class GameStore {
         } catch (ErrnoException failure) {
             throw new IOException("无法检查下载缓存或游戏安装目录的可用空间。", failure);
         }
-        long required = GameInstallSize.stagingBytes(zipBytes, stagedBytes, sameVolume);
+        long required = GameInstallSize.stagingBytes(zipBytes, stagedBytes);
         GameInstallSize.requireSpace(sameVolume ? "下载和安装" : "下载缓存", required, cache.getUsableSpace());
         if (!sameVolume) GameInstallSize.requireSpace("游戏安装目录", zipBytes, installed.getUsableSpace());
     }
@@ -435,22 +435,34 @@ final class GameStore {
         byte[] indexBytes = new JSONObject().put("files", index).toString().getBytes(StandardCharsets.UTF_8);
         Uri folder = folder(task, true);
         requireManaged(folder, task);
-        GameInstallSize.requireSpace("写入游戏", Math.addExact(candidate.length(), indexBytes.length),
+        GameInstallSize.requireSpace("写入游戏", indexBytes.length,
             storage.file(folder).getUsableSpace());
         storage.write(storage.child(folder, ".viprpg-install.json", "application/json", true), new JSONObject()
             .put("archiveVersionId", id).put("playKey", task.getString("playKey")).toString().getBytes(StandardCharsets.UTF_8));
         Uri marker = storage.child(folder, "installation.json", "application/json", false);
         if (marker != null) storage.delete(marker);
-        Uri zip = storage.child(folder, "game.zip", "application/zip", true);
-        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new FileInputStream(candidate); android.os.ParcelFileDescriptor descriptor = storage.open(zip, "rwt");
-            FileOutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
-            byte[] bytes = new byte[262144]; int n;
-            while ((n = in.read(bytes)) != -1) { check(task); out.write(bytes, 0, n); digest.update(bytes, 0, n); } out.getFD().sync();
+        File zip = storage.file(storage.child(folder, "game.zip", "application/zip", true));
+        java.nio.file.Files.delete(zip.toPath());
+        try {
+            // Both paths normally share app-private storage. Keep the verified staging
+            // inode until the installation marker is durable so interrupted tasks can resume.
+            Os.link(candidate.getAbsolutePath(), zip.getAbsolutePath());
+        } catch (ErrnoException linkUnavailable) {
+            GameInstallSize.requireSpace("写入游戏", Math.addExact(candidate.length(), indexBytes.length), zip.getParentFile().getUsableSpace());
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[262144];
+            try (InputStream in = new FileInputStream(candidate); FileOutputStream out = new FileOutputStream(zip)) {
+                int n;
+                while ((n = in.read(buffer)) != -1) { check(task); out.write(buffer, 0, n); digest.update(buffer, 0, n); }
+                out.getFD().sync();
+            }
+            byte[] expected = digest.digest();
+            try (InputStream in = new FileInputStream(zip)) {
+                int n;
+                while ((n = in.read(buffer)) != -1) { check(task); digest.update(buffer, 0, n); }
+            }
+            if (!Arrays.equals(expected, digest.digest())) throw new IOException("目录写入校验失败。");
         }
-        byte[] expected = digest.digest(); digest.reset();
-        try (InputStream in = storage.input(zip)) { byte[] bytes = new byte[262144]; int n; while ((n = in.read(bytes)) != -1) { check(task); digest.update(bytes, 0, n); } }
-        if (!Arrays.equals(expected, digest.digest())) throw new IOException("目录写入校验失败。");
         storage.write(storage.child(folder, "index.json", "application/json", true), indexBytes);
         synchronized (this) {
             check(task); task.put("bytesPerSecond", 0).put("installedBytes", metadata.getLong("installTotalSizeBytes")).put("readyAt", Instant.now().toString()).put("status", "ready");
@@ -472,7 +484,7 @@ final class GameStore {
             int code = download.getResponseCode();
             // Only reached for a partial file matching the current manifest and download URL.
             if (code == 416 && GameInstallSize.completeOnRangeEnd(offset, download.getHeaderField("Content-Range"), contentBytes)) {
-                // The normal ZIP index, CRC and copy checks still run before publishing the install.
+                // The normal ZIP index and CRC checks still run before publishing the install.
                 return;
             }
             if (offset > 0 && (code == 200 || code == 416)) {
@@ -559,6 +571,7 @@ final class GameStore {
     }
     private JSONArray indexZip(File source, JSONObject metadata) throws Exception {
         JSONArray files = new JSONArray(); Set<String> paths = new HashSet<>(); long total = 0;
+        byte[] buffer = new byte[262144];
         try (RandomAccessFile zip = new RandomAccessFile(source, "r")) {
             while (true) {
                 check(metadata); long signature = Integer.toUnsignedLong(Integer.reverseBytes(zip.readInt()));
@@ -572,14 +585,14 @@ final class GameStore {
                 String checkedPath = path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
                 List<String> segments = Arrays.asList(checkedPath.split("/", -1));
                 if (segments.contains("") || segments.contains(".") || segments.contains("..") || path.contains(":") || path.indexOf('\0') >= 0) throw new IOException("游戏路径无效。");
-                long start = zip.getFilePointer(); CRC32 sum = new CRC32(); byte[] buffer = new byte[262144]; long left = size;
+                long start = zip.getFilePointer(); CRC32 sum = new CRC32(); long left = size;
                 while (left > 0) { check(metadata); int n = zip.read(buffer, 0, (int)Math.min(left, buffer.length)); if (n < 0) throw new IOException("ZIP 不完整。"); sum.update(buffer, 0, n); left -= n; }
                 if (sum.getValue() != crc) throw new IOException("游戏文件校验失败：" + path);
                 if (path.endsWith("/")) continue;
                 if (!paths.add(path.toLowerCase(Locale.ROOT))) throw new IOException("游戏文件路径重复。");
                 if (paths.size() > GameInstallSize.MAX_FILES) throw new IOException("ZIP 文件数超过 " + GameInstallSize.MAX_FILES + " 个。");
                 if (shouldSkipLocalInstallFile(path)) continue;
-                files.put(new JSONObject().put("filename", path).put("start", start).put("end", start + size)); total += size;
+                files.put(new JSONObject().put("filename", path).put("start", start).put("end", start + size).put("crc32", crc)); total += size;
             }
         }
         if (files.length() != metadata.getInt("installTotalFiles") || total != metadata.getLong("installTotalSizeBytes")) throw new IOException("游戏文件数量或大小与版本信息不一致。");

@@ -52,15 +52,10 @@ final class GameInstallSize {
         return 76L + 2L * nameBytes + bytes;
     }
 
-    static long stagingBytes(long zipBytes, long stagedBytes, boolean sharedVolume) throws IOException {
+    static long stagingBytes(long zipBytes, long stagedBytes) throws IOException {
         if (zipBytes <= 0 || stagedBytes < 0 || stagedBytes > zipBytes)
             throw new IOException("安装包字节数无效，请重试。");
-        long remaining = zipBytes - stagedBytes;
-        try {
-            return sharedVolume ? Math.addExact(remaining, zipBytes) : remaining;
-        } catch (ArithmeticException invalid) {
-            throw new IOException("服务器返回的安装包大小无效。", invalid);
-        }
+        return zipBytes - stagedBytes;
     }
 
     static void requireSpace(String purpose, long required, long available) throws IOException {

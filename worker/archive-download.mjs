@@ -369,7 +369,7 @@ async function getDownloadRecord(db, archiveVersionId, request) {
 
   const restricted = row.work_status !== "published" || row.audience !== "public";
   if (restricted) {
-    const session = await loadRequestSession(db, request.headers.get("cookie"));
+    const session = await loadRequestSession(db, request);
     const access = workReadCondition(session?.user ?? null);
     if (!await db.prepare(`SELECT 1 FROM works w WHERE w.id=? AND ${access.sql}`)
       .bind(row.work_id, ...access.binds).first()) return null;

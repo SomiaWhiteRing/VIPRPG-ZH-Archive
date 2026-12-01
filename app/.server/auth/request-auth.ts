@@ -7,12 +7,17 @@ import {
 } from "../db/user-access";
 import { getSessionTokenFromCookieHeader, hashSessionToken } from "./session-token";
 
-export async function loadRequestSession(
-  db: D1Database,
-  cookie: string | null,
-) {
-  const token = getSessionTokenFromCookieHeader(cookie);
-  return token ? findActiveSessionByHash(db, await hashSessionToken(token)) : null;
+const sessions = new WeakMap<Request, ReturnType<typeof findActiveSessionByHash>>();
+
+export function loadRequestSession(db: D1Database, request: Request, token?: string) {
+  const cached = sessions.get(request);
+  if (cached) return cached;
+  const cookieToken = token ?? getSessionTokenFromCookieHeader(request.headers.get("cookie"));
+  const session = cookieToken
+    ? hashSessionToken(cookieToken).then((hash) => findActiveSessionByHash(db, hash))
+    : Promise.resolve(null);
+  sessions.set(request, session);
+  return session;
 }
 
 export async function findActiveSessionByHash(db: D1Database, hash: string) {

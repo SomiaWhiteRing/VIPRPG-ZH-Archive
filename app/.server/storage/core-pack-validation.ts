@@ -1,4 +1,4 @@
-import { normalizeSha256, sha256Hex } from "@/lib/sha256";
+import { sha256Hex } from "@/lib/sha256";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getCorePack } from "@/app/.server/storage/archive-bucket";
 import { corePackKey } from "@/lib/archive/object-keys";
@@ -72,7 +72,7 @@ export async function validateCorePackReferences(
   );
 
   for (const pack of manifest.corePacks) {
-    const corePackSha256 = normalizeSha256(pack.sha256);
+    const corePackSha256 = pack.sha256;
     const expected = expectedByPack.get(pack.id)!;
     const verified = verifiedPacks.get(runtime.bucket)?.get(corePackSha256);
     // Reuse only a server-verified ledger for the same immutable stored object.
@@ -140,7 +140,7 @@ function validateCorePackMetadataAndEntries(
     }
     entries.set(file.storage.entry, {
       path: file.storage.entry,
-      sha256: normalizeSha256(file.sha256),
+      sha256: file.sha256,
       size: file.size,
       crc32: file.crc32,
     });
@@ -148,7 +148,7 @@ function validateCorePackMetadataAndEntries(
   }
 
   for (const pack of manifest.corePacks) {
-    const corePackSha256 = normalizeSha256(pack.sha256);
+    const corePackSha256 = pack.sha256;
     const expected =
       expectedByPack.get(pack.id) ?? new Map<string, ExpectedEntry>();
     expectedByPack.set(pack.id, expected);

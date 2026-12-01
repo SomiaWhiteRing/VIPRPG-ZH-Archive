@@ -28,7 +28,7 @@ export async function GET(
     if (!row) throw new HttpError(404, "图片不可用。");
     if (!row.public) {
       const user = (
-        await loadRequestSession(ctx.db, request.headers.get("cookie"))
+        await loadRequestSession(ctx.db, request)
       )?.user;
       if (
         !user ||
