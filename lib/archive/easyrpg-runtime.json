@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.01-kai-map-load.1",
-  "revision": "f59c4e96786090e96252d044d47a435ca763a7af",
-  "build": "nightly-web-46543953627",
+  "version": "2026.12.02-kai-battle-start.1",
+  "revision": "02551ddcc01467e418a7fc0311b6c311640814df",
+  "build": "nightly-web-46823648509",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "cb659615abe61bb9c1e90c55f05ac367d44879e8329e2dcaa75fd640a726f3cc",
+  "archiveSha256": "331aaab05843d49a08b5779e83d2c704ea62b91804c50a0a5369cec09ad62913",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
