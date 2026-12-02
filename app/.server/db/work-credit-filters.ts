@@ -1,6 +1,6 @@
 import { creditFilterKeys, type CreditFacets, type CreditFilters, type CreditMatch, type CreditOption, type CreditSubject } from "@/lib/work-credit-filters";
 
-const staffJob = "CASE WHEN COALESCE(s.role_label,'')<>'' THEN 'custom:' || s.role_label ELSE s.role_key END";
+const staffJob = "CASE WHEN s.role_key='other' AND s.role_label<>'' THEN 'custom:' || s.role_label ELSE s.role_key END";
 
 export type CreditCondition = { sql: string; binds: (string | number)[] };
 

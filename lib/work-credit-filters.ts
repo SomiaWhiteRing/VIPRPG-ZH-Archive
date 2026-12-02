@@ -12,8 +12,6 @@ export type CreditOption = { value: string; label: string; aliases: string; coun
 export type CreditFacets = Partial<Record<CreditFilterKey, CreditOption[]>>;
 export type CreditMatch = { name: string; job: string };
 
-const MAX_JOB_FILTER_LENGTH = 120;
-
 export function creditJobLabel(job: string, locale?: UiLocale): string {
   return job.startsWith("custom:") ? job.slice(7) : creatorRoleLabel(job, locale);
 }
@@ -23,11 +21,7 @@ export function readCreditFilters(params: URLSearchParams, subject: CreditSubjec
   for (const key of creditFilterKeys[subject]) {
     const value = params.get(key);
     if (!value) continue;
-    if (key === "character" || key === "creator") {
-      if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) continue;
-    } else if (value.length > MAX_JOB_FILTER_LENGTH || /\p{Cc}/u.test(value)) {
-      continue;
-    }
+    if (key !== "job" && (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value)))) continue;
     filters[key] = value;
   }
   return filters;
