@@ -223,6 +223,13 @@ export function createPlayerSession(
     await preparePlayerConfig(lifetime.signal, nativeResources);
     const indexPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/rules110/files.ini"));
     const legacyIndex = indexPack?.metadata.files.find(file => file.filename.toLowerCase() === "/rules110/files.ini");
+    const rulesPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/gyokurorules.ini"));
+    const rulesFile = rulesPack?.metadata.files.find(file => file.filename.toLowerCase() === "/gyokurorules.ini");
+    let recordingMaps: Record<number, number> | undefined;
+    if (rulesPack && rulesFile) {
+      const ini = await rulesPack.blob.slice(rulesFile.start, rulesFile.end).text();
+      recordingMaps = Object.fromEntries([...ini.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
+    }
     let switching = false;
     async function launch(legacy: boolean, resumeLobby: boolean) {
       let mounted = packages;
@@ -278,10 +285,15 @@ export function createPlayerSession(
       if (resumeLobby) args.push("--new-game", "--start-map-id", legacy ? "19" : "22", "--start-position", "0", "14");
       else if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
       const netplayEndpoint = legacy ? metadata.gyokuroLegacyEndpoint
-        : legacyIndex && !metadata.gyokuroLegacyEndpoint ? undefined : await metadata.netplayEndpoint;
+        : (legacyIndex || rulesFile) && !metadata.gyokuroLegacyEndpoint ? undefined : await metadata.netplayEndpoint;
       lifetime.signal.throwIfAborted();
       runtimeCreation = playerWindow.createEasyRpgPlayer({
         packages: mounted,
+        ...(rulesFile && metadata.gyokuroLegacyEndpoint ? {
+          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": metadata.gyokuroLegacyEndpoint },
+          recordingMaps,
+        } : {}),
         ...(legacyIndex && metadata.gyokuroLegacyEndpoint ? {
           gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
           onEvent: async (event: { type: string }) => {

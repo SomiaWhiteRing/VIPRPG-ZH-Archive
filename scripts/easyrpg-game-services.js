@@ -1,5 +1,5 @@
 /* Website services offered to EasyRPG game scripts. */
-self.createEasyRpgGameServices = (workId, { endpoint = "/api/account/netplay-replays", token } = {}) => {
+const createReplayService = (workId, { endpoint = "/api/account/netplay-replays", token } = {}) => {
   const lists = new Map(), details = new Map(), recordings = new Map(), pending = new Map();
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
@@ -155,5 +155,14 @@ self.createEasyRpgGameServices = (workId, { endpoint = "/api/account/netplay-rep
     } else data = { error: "unavailable" };
     const players = data.players ?? (data.entries ?? []).flatMap(entry => entry.players);
     return { data, avatars: players.map(player => player.avatar) };
+  };
+};
+
+self.createEasyRpgGameServices = (workId, options) => {
+  const services = new Map();
+  return (name, input) => {
+    const key = input.ruleset === "1.1.0" || input.ruleset === "1.2.0" ? input.ruleset : "";
+    if (!services.has(key)) services.set(key, createReplayService(workId, options));
+    return services.get(key)(name, input);
   };
 };

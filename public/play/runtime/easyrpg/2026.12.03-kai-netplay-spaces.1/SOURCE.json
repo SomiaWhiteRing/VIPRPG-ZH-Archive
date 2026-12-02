@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai",
-  "revision": "9e6691562cacfd29c096612f54bc46512b1de7de",
-  "version": "2026.12.02-kai-normal-attack.1",
-  "build": "nightly-web-46869567250",
-  "artifact": "EasyRPG-Player-Kai-nightly-web.zip",
-  "archiveSha256": "5679cd5a7683d74b2374051cc89ad78195a9cdffd0f86ee2e218846c1e086c22",
-  "source": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/tree/9e6691562cacfd29c096612f54bc46512b1de7de",
-  "license": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/blob/9e6691562cacfd29c096612f54bc46512b1de7de/COPYING",
+  "revision": "5a49927d170cc1b690df6de98ec174a597e313f9",
+  "version": "2026.12.03-kai-netplay-spaces.1",
+  "build": "web-5a49927d1-with-nightly-46869567250-wasm",
+  "artifact": "Kai-web-netplay-spaces.zip",
+  "archiveSha256": "f7c8133a633b0ac2eb2ded73a73fb8606de4c773f09042faf153463923eda777",
+  "source": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/tree/5a49927d170cc1b690df6de98ec174a597e313f9",
+  "license": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/blob/5a49927d170cc1b690df6de98ec174a597e313f9/COPYING",
   "liblcfRevision": "4056dbf533182dd46c0a9b1831da23bc16cc0ae8",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
@@ -33,8 +33,8 @@
   },
   "files": {
     "index.js": {
-      "size": 72147,
-      "sha256": "6d42c984c6665cfc1cef9176656cc9fe9fb85f03acdf52e0dc165a4ca63c0460"
+      "size": 72223,
+      "sha256": "d0b87d5b639519465dc1983c73c2d9847d667313e0b07b49bb3065a517d7865b"
     },
     "easyrpg-player.js": {
       "size": 131624,
@@ -57,8 +57,8 @@
       "sha256": "1d80b95ecb44b9735fd978e5aec50ba8f30a95df55d5271659b0610e7f6f32e8"
     },
     "player-worker.js": {
-      "size": 80334,
-      "sha256": "0c3c95b317c9e3752aa521b179f269cff6e62f9c91173e60f56c1ab83fbcf8a1"
+      "size": 80974,
+      "sha256": "ab203548bdcf7df28c92ab37c07641379b48ae217d27fef8bb8253ded329e281"
     },
     "player-audio.js": {
       "size": 1956,
@@ -125,8 +125,8 @@
       "sha256": "75c54aae7ef6ad652f684f9dd3b71e4dcef86ccebd88cf441ceed7f5eec037c5"
     },
     "game-services.js": {
-      "size": 7732,
-      "sha256": "709670fded6e2893756dde9933906d7cdcbb2ef780bdea6e4cd73b613efd5bdc"
+      "size": 8179,
+      "sha256": "d6422fe22adff43b463ade8beedd14ba4ed238b1180ce1f1ef771b864a910fa2"
     },
     "easyrpg-player.wasm.br": {
       "size": 4068618,
