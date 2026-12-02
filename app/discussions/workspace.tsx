@@ -204,6 +204,10 @@ export function DiscussionWorkspace({
       if (sequence !== restoreSequence.current) {
         return;
       }
+      // An untouched edit draft must not replace the current server version.
+      if (saved && next.target && draftValue(saved) === draftValue(saved.original)) {
+        saved = null;
+      }
       if (onlyCached && !saved) return;
       setDraft({
         ...(saved ? restoreForumDraft(saved) : next),
