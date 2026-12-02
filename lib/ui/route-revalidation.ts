@@ -7,6 +7,7 @@ export function rootSearchParams(pathname: string, search: string) {
   if (pathname === gyokuroStatsPath) {
     params.delete("from");
     params.delete("to");
+    params.delete("version");
   }
   return params;
 }

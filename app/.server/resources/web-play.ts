@@ -39,7 +39,16 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
   const aliases = revisionAware && (record.previousManifest || record.webPlayRevision) ? (await db.prepare(
     "SELECT manifest_sha256 FROM archive_web_play_revisions WHERE archive_version_id=? AND web_play_revision=? AND manifest_sha256<>?"
   ).bind(record.id, revision, revision).all<{ manifest_sha256: string }>()).results.map(row => row.manifest_sha256) : [];
+  let gyokuroLegacyEndpoint: string | undefined;
+  if (easyRpg?.netplay && record.netplaySpaceId === Number(runtime.env.GYOKURO_V12_SPACE_ID)) {
+    const space = await db.prepare("SELECT id,external_endpoint FROM netplay_spaces WHERE id=? AND id<>?")
+      .bind(Number(runtime.env.GYOKURO_V11_SPACE_ID) || 0, record.netplaySpaceId)
+      .first<{ id: number; external_endpoint: string | null }>();
+    if (space?.external_endpoint) gyokuroLegacyEndpoint = await getArchiveNetplayEndpoint(runtime,
+      { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint });
+  }
   return {
+    ...(gyokuroLegacyEndpoint ? { gyokuroLegacyEndpoint } : {}),
     ok: true, archiveVersionId: record.id, workId: record.workId,
     title: record.workChineseTitle || record.workOriginalTitle,
     originalTitle: record.workOriginalTitle, chineseTitle: record.workChineseTitle,

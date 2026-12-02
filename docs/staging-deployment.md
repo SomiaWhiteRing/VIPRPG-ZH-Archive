@@ -28,6 +28,14 @@ staging 使用 custom domain，关闭 `workers_dev` 与 `preview_urls`。旧 Wor
 
 预生产玉露弹（作品 18）的联机空间使用 `netplay-hk-staging.viprpg.org`，Cloudflare 仅解析香港服务器的公网 IP。[香港联机服务](../scripts/netplay-hk-relay.mjs) 以 Debian 的 Node.js 和 `node-ws` 运行。`NETPLAY_SPACE_PATH` 对应中继地址的固定数字路径，兼容既有配置中的 `NETPLAY_ARCHIVE_VERSION`。Caddy 将 HTTPS 和 WebSocket 转发到本机 8787 端口。预生产 Worker 和香港服务使用同一份 `NETPLAY_HK_IDENTITY_KEY` 签发及验证昵称和头像，访客使用默认头像。
 
+### 玉露弹日语版 1.2 候选
+
+1. 从独立仓库用 1.2 和 1.1 两份日文原版生成 `Gyokurodama-Netplay-ja-1.2.0.zip`，上传根目录为工程根的整包，保留 `Rules110/files.ini` 和目录内所有差异文件。
+2. 为 1.2 分配未使用的香港数字路径。中继原有的两个路径保持不变，增加 `NETPLAY_GYOKURO_V12_PATH`，在可重启时更新中继。检查 `/healthz` 包含新旧路径。新路径录制的对局携带规则版本，历史录像沿用 1.1.0。
+3. 在控制台新建 1.2 空间，外部地址指向新路径的 `auto/` 房间池。在对应 Environment 的 Worker 配置中设置 `GYOKURO_V12_SPACE_ID` 和 `GYOKURO_V11_SPACE_ID`，填控制台的两个空间 ID。先发布支持双规则的站点。预生产使用日语候选作品。作品 18 可作为旧中文客户端保留。
+4. 确认上传和绑定期间日语作品不会把旧归档和新空间或新归档和旧空间配对提供给玩家。可以先在非公开候选作品上同时准备归档与绑定，再开放验收。正式操作前预览实际作品、当前归档、原空间、新空间和切换窗口。日语作品 286 上线时中文版 282 继续留在原空间。回退时将日语归档和绑定一起恢复。
+5. 验收日语 1.2 双端对战、Shift 切到 1.1 与旧中文互通、退房再切回、新旧大厅隔离、各自版本的录像列表和播放。胜率页检查两种版本的总场数、个人筛选和导出图。正式发布另行确认。
+
 ### 玉露弹 Bilibili Toy
 
 Toy 与网页版共用玉露弹联机空间、香港中继及回放索引。预生产 Worker 的 `vars` 设置 `TOY_NETPLAY_WORK_ID=18`，香港服务设置 `NETPLAY_TOY_SPACE_PATH` 为作品现有外部中继地址里的路径编号。两端需要部署包含 Toy 接口与中继来源配置的同一版本。来源目前为 `https://www.bilibilitoy.com`，以实际 Toy 内容帧为准。Worker 通过独立 API 处理 Toy 会话、个人回放和带录制授权的上传。

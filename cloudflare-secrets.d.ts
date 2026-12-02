@@ -1,6 +1,8 @@
 interface CloudflareEnv {
   AUTH_SECRET?: string;
   NETPLAY_HK_IDENTITY_KEY?: string;
+  GYOKURO_V12_SPACE_ID?: string;
+  GYOKURO_V11_SPACE_ID?: string;
   TOY_NETPLAY_WORK_ID?: string;
   BOOTSTRAP_ADMIN_EMAIL?: string;
   WEB_PUSH_ENABLED?: string;

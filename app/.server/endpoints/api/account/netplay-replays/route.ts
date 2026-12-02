@@ -36,6 +36,11 @@ export async function readNetplayReplayResponse(
     .bind(workId, ...access.binds).first<{ netplay_space_id: number; language: string }>();
   if (!row) return new Response(null, { status: 404 });
   const space = administrator && scope === undefined ? null : row.netplay_space_id;
+  const classicSpace = Number(runtime.env.GYOKURO_V11_SPACE_ID);
+  const newSpace = Number(runtime.env.GYOKURO_V12_SPACE_ID);
+  const relatedSpace = row.netplay_space_id === newSpace ? classicSpace || null
+    : row.netplay_space_id === classicSpace ? newSpace || null : null;
+  const ruleset = relatedSpace ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined;
   if (operation === "available") return json({ available: true, accountId });
   if (operation === "list") {
     if (typeof page !== "number" || !Number.isInteger(page) || page < 0 || page > 100000) return new Response(null, { status: 400 });
@@ -48,12 +53,12 @@ export async function readNetplayReplayResponse(
     // Older games retain their administrator/member defaults; guests browse the shared space.
     const listScope = scope ?? (administrator || accountId === null ? "all" : "mine");
     return json({ ...await listNetplayReplays(runtime, accountId, space, page, favorites === true, listScope,
-      row.language, pageCount ?? 1, snapshot ?? null),
+      row.language, pageCount ?? 1, snapshot ?? null, ruleset, relatedSpace),
       accountId });
   }
   if (operation === "favorite" && accountId === null) return new Response(null, { status: 401 });
   if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
-  const replay = await getNetplayReplay(runtime, accountId, space, id, row.language);
+  const replay = await getNetplayReplay(runtime, accountId, space, id, row.language, ruleset, relatedSpace);
   if (!replay) return new Response(null, { status: 404 });
   if (operation === "favorite" && typeof favorite === "boolean" && accountId !== null) {
     await setNetplayReplayFavorite(runtime, accountId, id, favorite);

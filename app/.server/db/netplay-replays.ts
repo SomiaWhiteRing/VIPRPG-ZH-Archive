@@ -1,5 +1,6 @@
 import { getRecordedReplayStart, netplayRecordingKey } from "@/app/.server/db/netplay-recordings";
 import { indexNetplayReplay } from "@/app/.server/db/netplay-replay-index";
+import type { GyokuroRuleset } from "@/app/special/gyokuro/model";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 import type { RecordingBatch } from "../../../scripts/netplay-recording.mjs";
@@ -53,7 +54,7 @@ function replaySummary(row: ReplayRow, language: string) {
 
 export async function listNetplayReplays(
   runtime: AppRuntime, userId: number | null, space: number | null, page: number, favorites: boolean, scope: "mine" | "all",
-  language: string, pageCount = 1, snapshot: number | null = null,
+  language: string, pageCount = 1, snapshot: number | null = null, ruleset?: GyokuroRuleset, relatedSpace: number | null = null,
 ) {
   const selection = favorites
     ? "JOIN netplay_replay_favorites fav ON fav.user_id=?1 AND fav.match_id=m.match_id"
@@ -62,11 +63,13 @@ export async function listNetplayReplays(
       : "";
   const snapshotSql = "COALESCE(?3,(SELECT MAX(serial) FROM netplay_replay_catalog))";
   const { results } = await runtime.db.prepare(`WITH
-    editions AS MATERIALIZED (SELECT id FROM works WHERE netplay_space_id=?2),
+    editions AS MATERIALIZED (SELECT id FROM works WHERE netplay_space_id IN (?2,?6)),
     eligible AS MATERIALIZED (
       SELECT m.match_id AS id,m.started_at FROM netplay_replay_catalog m
       ${replaySeats} ${selection}
+      ${ruleset ? "JOIN netplay_matches recorded ON recorded.id=m.match_id" : ""}
       WHERE m.serial<=${snapshotSql} AND ${availableReplay}
+        ${ruleset ? "AND COALESCE(json_extract(recorded.room_json, '$.ruleset'),'1.1.0')=?7" : ""}
         ${space === null ? "" : "AND (a.work_id IN editions OR b.work_id IN editions)"}
     ),
     page AS MATERIALIZED (
@@ -76,7 +79,7 @@ export async function listNetplayReplays(
     FROM page JOIN netplay_replay_catalog m ON m.match_id=page.id
     ${replaySeats} ${replayViewerJoins}
     ORDER BY page.started_at DESC,page.id DESC`)
-    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE)
+    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE, relatedSpace, ...(ruleset ? [ruleset] : []))
     .all<ReplayRow & { total: number; snapshot: number }>();
   const pages = Math.ceil((results[0]?.total ?? 0) / REPLAY_PAGE_SIZE);
   const entries = await Promise.all(results.map(async row => {
@@ -93,13 +96,14 @@ export async function listNetplayReplays(
   return { entries: entries.filter(Boolean), more: page + 1 < pages, pages, snapshot: results[0]?.snapshot ?? snapshot ?? 0 };
 }
 
-export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string) {
+export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string, ruleset?: GyokuroRuleset, relatedSpace: number | null = null) {
   const row = await runtime.db.prepare(`SELECT ${replayColumns} FROM netplay_replay_catalog m
     ${replaySeats} ${replayViewerJoins}
-    WHERE m.match_id=?3 AND ${availableReplay}
+    ${ruleset ? "JOIN netplay_matches recorded ON recorded.id=m.match_id" : ""}
+    WHERE m.match_id=?3 ${ruleset ? "AND COALESCE(json_extract(recorded.room_json, '$.ruleset'),'1.1.0')=?5" : ""} AND ${availableReplay}
       AND (?2 IS NULL OR EXISTS (SELECT 1 FROM netplay_match_seats seat JOIN works w ON w.id=seat.work_id
-        WHERE seat.match_id=m.match_id AND w.netplay_space_id=?2))`)
-    .bind(userId, space, id).first<ReplayRow>();
+        WHERE seat.match_id=m.match_id AND w.netplay_space_id IN (?2,?4)))`)
+    .bind(userId, space, id, relatedSpace, ...(ruleset ? [ruleset] : [])).first<ReplayRow>();
   return row ? replaySummary(row, language) : null;
 }
 

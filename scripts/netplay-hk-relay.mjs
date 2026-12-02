@@ -19,6 +19,8 @@ const defaultAvatar = "/icon/alex.png";
 const spacePathId = Number(process.env.NETPLAY_SPACE_PATH ?? process.env.NETPLAY_ARCHIVE_VERSION);
 const spacePathIds = [spacePathId];
 if (process.env.NETPLAY_NEXT_SPACE_PATH) spacePathIds.push(Number(process.env.NETPLAY_NEXT_SPACE_PATH));
+const gyokuroV12Path = Number(process.env.NETPLAY_GYOKURO_V12_PATH);
+if (process.env.NETPLAY_GYOKURO_V12_PATH) spacePathIds.push(gyokuroV12Path);
 const identityKey = process.env.NETPLAY_HK_IDENTITY_KEY;
 const turnKey = process.env.NETPLAY_HK_TURN_SECRET;
 const port = Number(process.env.NETPLAY_PORT ?? 8787);
@@ -272,6 +274,7 @@ function receiveText(room, seat, data) {
   }
   if (seat.recording && data.startsWith("room:record:")) {
     const details = {
+      ...(room.pool.id === gyokuroV12Path ? { ruleset: "1.2.0" } : {}),
       roomId: room.id, netplaySpaceId: seat.account?.spaceId, route: room.activeSelection?.path ?? room.route,
       backup: room.activeSelection?.backup,
     };

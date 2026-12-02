@@ -16,7 +16,7 @@ import { loadGyokuroFont, type BitmapFont } from "./bitmap-font";
 import { chartHeight, chartPercent, chartWidth, colors, drawGyokuroChart, layoutChartHeader, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutPage, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
 import { GyokuroDrawer } from "./drawer";
-import { defaultStatsStart, fighters, type Scope } from "./model";
+import { defaultStatsStart, fighters as classicFighters, fightersV12, type GyokuroRuleset, type Scope } from "./model";
 
 const DAY = 86_400_000;
 const SITE_UTC_OFFSET = 8 * 60 * 60 * 1000;
@@ -40,14 +40,15 @@ export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
   const user = await getCurrentUser(runtime);
   const params = new URL(args.request.url).searchParams;
+  const ruleset: GyokuroRuleset = params.get("version") === "1.1.0" ? "1.1.0" : "1.2.0";
   let from = parseDay(params.get("from"));
   let to = parseDay(params.get("to"));
   if (from && to && from.milliseconds > to.milliseconds) [from, to] = [to, from];
   from ??= defaultFrom;
   return data({
-    filter: { from: from.value, to: to?.value ?? "" },
+    ruleset, filter: { from: from.value, to: to?.value ?? "" },
     viewer: user ? { displayName: user.displayName, avatarSrc: getUserAvatarSrc(user.avatarBlobSha256) } : null,
-    ...await readGyokuroStats(runtime, user?.id ?? null, from.milliseconds, to ? to.milliseconds + DAY : null),
+    ...await readGyokuroStats(runtime, user?.id ?? null, from.milliseconds, to ? to.milliseconds + DAY : null, ruleset),
   }, { headers: headers() });
 }
 
@@ -57,7 +58,8 @@ export const meta: MetaFunction = ({ location, matches, error }) => {
 };
 
 export default function GyokuroStatsPage() {
-  const { filter, all, personal, viewer } = useLoaderData<typeof loader>();
+  const { ruleset, filter, all, personal, viewer } = useLoaderData<typeof loader>();
+  const fighters = ruleset === "1.2.0" ? fightersV12 : classicFighters;
   const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
   const t = useMessages();
@@ -75,7 +77,7 @@ export default function GyokuroStatsPage() {
   useEffect(() => {
     const image = new Image();
     image.onload = () => setAtlas(image);
-    image.src = "/assets/gyokuro-stats/atlas-v1.png";
+    image.src = "/assets/gyokuro-stats/atlas-v2.png";
     let mounted = true;
     void loadGyokuroFont().then(loaded => {
       if (mounted) setFont(() => loaded);
@@ -132,7 +134,7 @@ export default function GyokuroStatsPage() {
   const lastDay = filter.to || (stats.latest === null ? "" : formatDateKey(new Date(stats.latest)));
   const sharedYear = firstDay.slice(0, 4) === lastDay.slice(0, 4);
   const labels = {
-    title: t("gyokuro.chart"),
+    title: t("gyokuro.chart"), version: `v${ruleset}`,
     sort: t(sort === "usage" ? "gyokuro.usageOrder" : "gyokuro.winOrder"),
     matches: t("gyokuro.matches", { count: stats.matches.toLocaleString(locale) }),
     dates: [firstDay, lastDay].filter(Boolean).map(day => day.slice(sharedYear ? 5 : 0).replaceAll("-", "/")).join("-"),
@@ -142,7 +144,7 @@ export default function GyokuroStatsPage() {
   };
   const header = font ? layoutChartHeader(labels, scopeLabel, font) : null;
   const { hits, height } = header ? layoutPage(t, {
-    personal: !!(personal && viewer), sort: labels.sort, dates: labels.dates, scope: scopeText, header,
+    version: labels.version, personal: !!(personal && viewer), sort: labels.sort, dates: labels.dates, scope: scopeText, header,
     rows: rows.length, canExport: !!atlas && (!scopeLabel.avatar || !!avatar),
   }) : { hits: [], height: chartHeight(rows.length) + 42 };
 
@@ -177,6 +179,13 @@ export default function GyokuroStatsPage() {
       case "scope": case "dates":
         setDrawer({ kind: id, keyboard });
         break;
+      case "version": {
+        const params = new URLSearchParams(searchParams);
+        if (ruleset === "1.2.0") params.set("version", "1.1.0");
+        else params.delete("version");
+        setSearchParams(params, { preventScrollReset: true });
+        break;
+      }
       case "sort":
         setSort(sort === "usage" ? "win" : "usage");
         break;
@@ -196,7 +205,7 @@ export default function GyokuroStatsPage() {
         if (!ctx) break;
         drawGyokuroChart(ctx, atlas, labels, rows, usageMax, header, avatar, font);
         png.toBlob(blob => {
-          if (blob) void saveGeneratedFile(blob, `gyokuro-${sort}-${firstDay}-${lastDay}.png`).catch(console.error);
+          if (blob) void saveGeneratedFile(blob, `gyokuro-${ruleset}-${sort}-${firstDay}-${lastDay}.png`).catch(console.error);
         }, "image/png");
         break;
       }
@@ -229,7 +238,7 @@ export default function GyokuroStatsPage() {
       <div className="sr-only" id="gyokuro-canvas-description">
         <p>{t("gyokuro.board")}</p>
         <p aria-live="polite">{hits.find(hit => hit.id === focus)?.label}</p>
-        <p>{[labels.matches, scopeText, firstDay, lastDay, labels.sort].filter(Boolean).join(" / ")}</p>
+        <p>{[labels.version, labels.matches, scopeText, firstDay, lastDay, labels.sort].filter(Boolean).join(" / ")}</p>
         <ul>{rows.map(row => <li key={row.icon}>{t("gyokuro.row", {
           id: fighters[row.icon], usage: chartPercent(row.usage), win: chartPercent(row.win), record: row.record,
         })}</li>)}</ul>

@@ -20,6 +20,7 @@ export type WebPlayMetadata = {
   runtimeBasePath: string;
   runtimeAssetBasePath?: string;
   netplayEndpoint?: string;
+  gyokuroLegacyEndpoint?: string;
   playKey: string;
   downloadUrl: string;
   totalFiles: number;

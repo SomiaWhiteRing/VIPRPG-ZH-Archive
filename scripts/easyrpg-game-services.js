@@ -3,7 +3,7 @@ self.createEasyRpgGameServices = (workId, { endpoint = "/api/account/netplay-rep
   const lists = new Map(), details = new Map(), recordings = new Map(), pending = new Map();
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
-  let accountId, listSequence = 0;
+  let accountId, ruleset, listSequence = 0;
   const groupKey = input => input.favorites ? "favorites" : input.scope ?? "legacy";
   const clear = () => {
     for (const cache of lists.values()) cache.invalid = true;
@@ -13,7 +13,7 @@ self.createEasyRpgGameServices = (workId, { endpoint = "/api/account/netplay-rep
     const response = await fetch(endpoint, {
       method: "POST", credentials: token ? "omit" : "same-origin",
       headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
-      body: JSON.stringify({ ...input, workId }), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ ...input, workId, ruleset }), signal: AbortSignal.timeout(10000),
       priority: input.priority ?? "auto",
     });
     if (!response.ok) {
@@ -112,6 +112,11 @@ self.createEasyRpgGameServices = (workId, { endpoint = "/api/account/netplay-rep
     });
   }
   return async (name, input) => {
+    if (name === "gyokuro.switch") {
+      self.postMessage({ type: "player-event", event: { type: "gyokuro-switch" } });
+      return { data: {} };
+    }
+    if (input.ruleset === "1.1.0" || input.ruleset === "1.2.0") ruleset = input.ruleset;
     if (name !== "netplay.replays") return { data: { error: "unavailable" } };
     let data;
     if (input.operation === "available") {

@@ -17,7 +17,7 @@ export type Hit = {
 type Messages = ReturnType<typeof useMessages>;
 
 export function layoutPage(t: Messages, options: {
-  personal: boolean; sort: string; dates: string; scope: string; rows: number; canExport: boolean;
+  version: string; personal: boolean; sort: string; dates: string; scope: string; rows: number; canExport: boolean;
   header: ReturnType<typeof layoutChartHeader>;
 }) {
   const { personal, sort, dates, scope, rows, canExport, header } = options;
@@ -25,6 +25,7 @@ export function layoutPage(t: Messages, options: {
   const dateHit = { id: "dates", text: dates, label: t("gyokuro.dates"), ...header.dates };
   const scopeHit = { id: "scope", text: scope, label: scope, disabled: !personal, ...header.scope };
   const hits: Hit[] = [
+    { id: "version", text: options.version, label: options.version, x: 12, y: 46, w: 76, h: 20 },
     { id: "sort", text: sort, label: sort, x: 223, y: 17, w: 85, h: 21 },
     ...(header.extra ? [dateHit, scopeHit] : [scopeHit, dateHit]),
   ];

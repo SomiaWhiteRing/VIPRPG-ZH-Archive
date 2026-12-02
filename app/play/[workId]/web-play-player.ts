@@ -18,6 +18,7 @@ import { gameResourceExpiresAt, renewGameBucket } from "./web-play-storage";
 import { readGameRetentionDays } from "./web-play-retention";
 import { notifyGameResourcesChanged } from "./web-play-events";
 import { keyboardKeys } from "./web-play-keyboard-keys";
+import gyokuroServicesUrl from "../../../scripts/easyrpg-game-services.js?url&no-inline";
 import playerStyles from "../player.css?inline";
 
 type PlayerWindow = Window & {
@@ -78,7 +79,7 @@ export type PlayerScreenshot = {
 };
 
 type PlayerMetadata = Pick<WebPlayMetadata,
-  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "engineFamily" | "easyRpg"
+  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "gyokuroLegacyEndpoint" | "engineFamily" | "easyRpg"
 > & { runtimeBasePath?: string; netplayEndpoint?: string | Promise<string | undefined> };
 
 /** EasyRPG owns document-wide input, audio and timers. Destroy that document on exit. */
@@ -220,94 +221,140 @@ export function createPlayerSession(
     const runtimeBasePath = nativeResources?.runtimeBasePath ?? metadata.runtimeBasePath;
     if (!runtimeBasePath) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
     await preparePlayerConfig(lifetime.signal, nativeResources);
-    await load(frame, lifetime.signal, () => {
-      // Preserve the runtime's existing URL options (e.g. load-game-id).
-      frame.src = `/play/player.html${window.location.search}`;
-      host.appendChild(frame);
-    });
-    const playerWindow = frame.contentWindow as PlayerWindow | null;
-    const playerDocument = frame.contentDocument;
-    const canvas = playerDocument?.getElementById("canvas");
-    if (!playerWindow || !playerDocument || !canvas)
-      throw new UiFeedbackError("play.diagnostic.canvasCreate");
+    const indexPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/rules110/files.ini"));
+    const legacyIndex = indexPack?.metadata.files.find(file => file.filename.toLowerCase() === "/rules110/files.ini");
+    let switching = false;
+    async function launch(legacy: boolean, resumeLobby: boolean) {
+      let mounted = packages;
+      if (legacy && indexPack && legacyIndex) {
+        const index = await indexPack.blob.slice(legacyIndex.start, legacyIndex.end).text();
+        const paths = new Map(packages.flatMap(pack => pack.metadata.files.map(file => [file.filename.toLowerCase(), { pack, file }] as const)));
+        mounted = packages.map(pack => ({ blob: pack.blob, metadata: { files: [] } }));
+        const mounts = new Map(packages.map((pack, index) => [pack, mounted[index]]));
+        for (const name of index.trimEnd().split("\n")) {
+          const path = "/" + name.toLowerCase();
+          const replacement = path === "/rpg_rt.ldb" ? "/database.ldb" : path;
+          const entry = paths.get("/rules110" + replacement) ?? paths.get(path);
+          // The installer omits platform files that aren't used by Web.
+          if (entry) mounts.get(entry.pack)!.metadata.files.push({ ...entry.file, filename: "/" + name });
+        }
+      }
+      await load(frame, lifetime.signal, () => {
+        // Preserve the runtime's existing URL options (e.g. load-game-id).
+        frame.src = `/play/player.html${window.location.search}`;
+        if (!frame.isConnected) host.appendChild(frame);
+      });
+      const playerWindow = frame.contentWindow as PlayerWindow | null;
+      const playerDocument = frame.contentDocument;
+      const canvas = playerDocument?.getElementById("canvas");
+      if (!playerWindow || !playerDocument || !canvas)
+        throw new UiFeedbackError("play.diagnostic.canvasCreate");
 
-    // The isolated document needs its own compiled Tailwind utilities.
-    const styles = playerDocument.createElement("style");
-    styles.textContent = playerStyles;
-    playerDocument.head.appendChild(styles);
+      // The isolated document needs its own compiled Tailwind utilities.
+      const styles = playerDocument.createElement("style");
+      styles.textContent = playerStyles;
+      playerDocument.head.appendChild(styles);
 
-    // Keep right-button input available to the game; cancel only the browser UI.
-    playerDocument.addEventListener("contextmenu", (event) => event.preventDefault(), {
-      signal: lifetime.signal,
-    });
+      // Keep right-button input available to the game; cancel only the browser UI.
+      playerDocument.addEventListener("contextmenu", (event) => event.preventDefault(), {
+        signal: lifetime.signal,
+      });
 
-    // Capture Worker diagnostics forwarded by its iframe and keep DevTools output.
-    disconnectLogs = connectPlayerLogs(playerWindow, lifetime.signal, onLog);
+      // Capture Worker diagnostics forwarded by its iframe and keep DevTools output.
+      disconnectLogs = connectPlayerLogs(playerWindow, lifetime.signal, onLog);
 
-    const script = playerDocument.createElement("script");
-    await load(script, lifetime.signal, () => {
-      script.src = `${runtimeBasePath}/index.js`;
-      playerDocument.head.appendChild(script);
-    });
-    if (!playerWindow.createEasyRpgPlayer)
-      throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
+      const script = playerDocument.createElement("script");
+      await load(script, lifetime.signal, () => {
+        script.src = `${runtimeBasePath}/index.js`;
+        playerDocument.head.appendChild(script);
+      });
+      if (!playerWindow.createEasyRpgPlayer)
+        throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
 
-    const args = metadata.easyRpg ? easyRpgConfigArguments(metadata.easyRpg) : [];
-    if (!metadata.easyRpg && metadata.engineFamily === "rpg_maker_2003_maniac") args.push("--patch-maniac");
-    args.push("--skip-logo", "--config-path", playerConfigDirectory);
-    const loadId = new URLSearchParams(window.location.search).get("load-game-id");
-    if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
-    const netplayEndpoint = await metadata.netplayEndpoint;
-    lifetime.signal.throwIfAborted();
-    runtimeCreation = playerWindow.createEasyRpgPlayer({
-      packages,
-      nativeResources,
-      audioProfile: nativeResources?.audioProfile,
-      onSize: (width: number, height: number) => canvas.style.setProperty("--player-aspect", String(width / height)),
-      onScreenshotFile: (_filename: string, bytes: Uint8Array) => {
-        if (lifetime.signal.aborted) return;
-        try {
-          if (!ArrayBuffer.isView(bytes) || bytes.byteLength > MAX_IMAGE_BYTES) throw new UiFeedbackError("play.diagnostic.invalidScreenshot");
-          const content = new Uint8Array(bytes);
-          const image = inspectImage(content.buffer);
-          if (image.format !== "png") throw new UiFeedbackError("play.diagnostic.invalidScreenshot");
-          onScreenshot({ blob: new Blob([content], { type: "image/png" }), width: image.width, height: image.height });
-        } catch (error) { onLog("error", formatPlayerError(error)); }
-      },
-      onSaveFile: async (filename: string, bytes: Uint8Array) => {
-        if (exporting || lifetime.signal.aborted) return;
-        exporting = true;
-        try {
-          if (!ArrayBuffer.isView(bytes) || bytes.byteLength > 16 * 1024 * 1024) throw new UiFeedbackError("play.diagnostic.saveDownloadInvalid");
-          const content = new Uint8Array(bytes);
-          const saves = await parseSaveImports([new File([content], filename)], lifetime.signal);
-          lifetime.signal.throwIfAborted();
-          if (nativeResources?.url) {
-            let binary = "";
-            for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-              binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+      const args = metadata.easyRpg ? easyRpgConfigArguments(metadata.easyRpg) : [];
+      if (!metadata.easyRpg && metadata.engineFamily === "rpg_maker_2003_maniac") args.push("--patch-maniac");
+      args.push("--skip-logo", "--config-path", playerConfigDirectory);
+      const loadId = new URLSearchParams(window.location.search).get("load-game-id");
+      if (resumeLobby) args.push("--new-game", "--start-map-id", legacy ? "19" : "22", "--start-position", "0", "14");
+      else if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
+      const netplayEndpoint = legacy ? metadata.gyokuroLegacyEndpoint
+        : legacyIndex && !metadata.gyokuroLegacyEndpoint ? undefined : await metadata.netplayEndpoint;
+      lifetime.signal.throwIfAborted();
+      runtimeCreation = playerWindow.createEasyRpgPlayer({
+        packages: mounted,
+        ...(legacyIndex && metadata.gyokuroLegacyEndpoint ? {
+          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          onEvent: async (event: { type: string }) => {
+            if (event.type !== "gyokuro-switch" || switching || lifetime.signal.aborted) return;
+            switching = true;
+            try {
+              for (const button of heldButtons.keys()) setButtonPressed(button, false);
+              await runtime!.stop();
+              runtime = undefined;
+              runtimeCreation = undefined;
+              disconnectLogs?.();
+              lifetime.signal.throwIfAborted();
+              await launch(!legacy, true);
+              frame.contentDocument?.querySelector("canvas")?.focus();
+            } catch (error) {
+              if (!lifetime.signal.aborted) {
+                onLog("error", formatPlayerError(error));
+                void dispose().then(onExit);
+              }
+            } finally {
+              switching = false;
             }
-            // This runs in the host/main frame, where the origin-scoped native bridge lives.
-            await localRequest("exportSave", { url: nativeResources.url, name: saves[0].name, bytes: btoa(binary) });
-            return;
-          }
-          await saveGeneratedFile(saveArchiveBlob(saves), saveArchiveFilename(metadata.title, metadata.workId), lifetime.signal);
-        } catch (error) {
-          if (!lifetime.signal.aborted) onLog("error", formatPlayerError(error));
-        } finally { exporting = false; }
-      },
-      saveNative: (files: Record<string, string>) => localRequest("save", { url: nativeResources?.url, files }),
-      workId: metadata.workId,
-      runtimeBase: `${runtimeBasePath}/`,
-      assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
-      arguments: args,
-      netplayEndpoint,
-      signal: lifetime.signal,
-      onError: (error: unknown) => onLog("error", formatPlayerError(error)),
-      onFullscreen,
-      onExit: () => { void dispose().then(onExit).catch(() => {}); },
-    });
-    runtime = await untilAborted(runtimeCreation, lifetime.signal);
+          },
+        } : {}),
+        nativeResources,
+        audioProfile: nativeResources?.audioProfile,
+        onSize: (width: number, height: number) => canvas.style.setProperty("--player-aspect", String(width / height)),
+        onScreenshotFile: (_filename: string, bytes: Uint8Array) => {
+          if (lifetime.signal.aborted) return;
+          try {
+            if (!ArrayBuffer.isView(bytes) || bytes.byteLength > MAX_IMAGE_BYTES) throw new UiFeedbackError("play.diagnostic.invalidScreenshot");
+            const content = new Uint8Array(bytes);
+            const image = inspectImage(content.buffer);
+            if (image.format !== "png") throw new UiFeedbackError("play.diagnostic.invalidScreenshot");
+            onScreenshot({ blob: new Blob([content], { type: "image/png" }), width: image.width, height: image.height });
+          } catch (error) { onLog("error", formatPlayerError(error)); }
+        },
+        onSaveFile: async (filename: string, bytes: Uint8Array) => {
+          if (exporting || lifetime.signal.aborted) return;
+          exporting = true;
+          try {
+            if (!ArrayBuffer.isView(bytes) || bytes.byteLength > 16 * 1024 * 1024) throw new UiFeedbackError("play.diagnostic.saveDownloadInvalid");
+            const content = new Uint8Array(bytes);
+            const saves = await parseSaveImports([new File([content], filename)], lifetime.signal);
+            lifetime.signal.throwIfAborted();
+            if (nativeResources?.url) {
+              let binary = "";
+              for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+                binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+              }
+              // This runs in the host/main frame, where the origin-scoped native bridge lives.
+              await localRequest("exportSave", { url: nativeResources.url, name: saves[0].name, bytes: btoa(binary) });
+              return;
+            }
+            await saveGeneratedFile(saveArchiveBlob(saves), saveArchiveFilename(metadata.title, metadata.workId), lifetime.signal);
+          } catch (error) {
+            if (!lifetime.signal.aborted) onLog("error", formatPlayerError(error));
+          } finally { exporting = false; }
+        },
+        saveNative: (files: Record<string, string>) => localRequest("save", { url: nativeResources?.url, files }),
+        workId: metadata.workId,
+        runtimeBase: `${runtimeBasePath}/`,
+        assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
+        arguments: args,
+        netplayEndpoint,
+        signal: lifetime.signal,
+        onError: (error: unknown) => onLog("error", formatPlayerError(error)),
+        onFullscreen,
+        onExit: () => { void dispose().then(onExit).catch(() => {}); },
+      });
+      runtime = await untilAborted(runtimeCreation, lifetime.signal);
+    }
+    await launch(false, false);
     lifetime.signal.throwIfAborted();
     await touchResources(true);
     lifetime.signal.throwIfAborted();
