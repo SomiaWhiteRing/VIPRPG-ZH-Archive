@@ -1,4 +1,6 @@
 import { getD1 } from "@/app/.server/db/d1";
+import { getCreditWorkFilters, type CreditCondition } from "@/app/.server/db/work-credit-filters";
+import type { CreditFilters } from "@/lib/work-credit-filters";
 import { workCreditOrder } from "@/app/.server/db/work-credit-order";
 import type { WorkCreditSort } from "@/lib/params";
 import { auditedEntityBatch, creatorAuditSnapshot } from "@/app/.server/db/entity-audit";
@@ -170,21 +172,22 @@ export async function getPublicCreatorDetail(
 export async function browsePublicCreatorWorks(
   runtime: AppRuntime,
   id: number,
-  input: { page: number; pageSize: number; sort?: WorkCreditSort },
+  input: { page: number; pageSize: number; sort?: WorkCreditSort; filters?: CreditFilters },
 ) {
   const creator = await getPublicCreatorDetail(runtime, id, false);
   if (!creator) return null;
-  const total = creator.workCreditCount;
+  const index = input.filters && await getCreditWorkFilters(getD1(runtime), "creator", id, input.filters, creator.workCreditCount);
+  const total = index?.total ?? creator.workCreditCount;
   const pageSize = limitValue(input.pageSize, 50);
   const page = limitValue(input.page, Math.max(1, Math.ceil(total / pageSize)));
-  const credits = await listCredits(runtime, id, false, { page, pageSize, sort: input.sort ?? "upload" });
+  const credits = await listCredits(runtime, id, false, { page, pageSize, sort: input.sort ?? "upload", condition: index?.condition });
   const grouped = new Map<number, CreatorWorkCredit & { credits: CreatorWorkCredit[] }>();
   for (const credit of credits) {
     const current = grouped.get(credit.workId);
     if (current) current.credits.push(credit);
     else grouped.set(credit.workId, { ...credit, credits: [credit] });
   }
-  return { creator, items: [...grouped.values()], total, page, pageSize };
+  return { creator, items: [...grouped.values()], facets: index?.facets ?? {}, total, page, pageSize };
 }
 export async function listCreatorSuggestions(
   runtime: AppRuntime,
@@ -428,7 +431,7 @@ async function listCredits(
   runtime: AppRuntime,
   id: number,
   includeNonPublic: boolean,
-  pagination?: { page: number; pageSize: number; sort: WorkCreditSort },
+  pagination?: { page: number; pageSize: number; sort: WorkCreditSort; condition?: CreditCondition },
 ): Promise<CreatorWorkCredit[]> {
   const order = workCreditOrder[pagination?.sort ?? "release"];
   const status = includeNonPublic ? "1=1" : "w.id IN (SELECT id FROM member_works)";
@@ -468,12 +471,13 @@ async function listCredits(
            WHERE ${status} AND EXISTS (
              SELECT 1 FROM work_staff staff WHERE staff.work_id=w.id AND staff.creator_id=?
            )
+           ${pagination.condition?.sql ?? ""}
            ORDER BY ${order}
            LIMIT ? OFFSET ?
          )` : ""}
        ORDER BY ${order},ws.sort_order ASC,ws.role_key ASC`,
     )
-    .bind(id, ...(pagination ? [id, pagination.pageSize, (pagination.page - 1) * pagination.pageSize] : []))
+    .bind(id, ...(pagination ? [id, ...(pagination.condition?.binds ?? []), pagination.pageSize, (pagination.page - 1) * pagination.pageSize] : []))
     .all<CreditRow>();
   return (rows.results ?? []).map((row) => ({
     workId: row.work_id,

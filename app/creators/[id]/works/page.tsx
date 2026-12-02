@@ -1,15 +1,14 @@
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { readCreditFilters } from "@/lib/work-credit-filters";
+import { getMatchingStaff } from "@/app/.server/db/work-credit-filters";
+import { getD1 } from "@/app/.server/db/d1";
 import { parseWorkCreditSort } from "@/lib/params";
-import { WorkCreditSortTabs } from "@/app/components/work/work-credit-sort-tabs";
+import { CreditWorkBrowser } from "@/app/components/work/credit-work-browser";
+import { CreatorPortrait } from "@/app/components/ui/creator-portrait";
 import { browsePublicCreatorWorks } from "@/app/.server/db/creator-library";
 import { throwNotFound } from "@/app/.server/http/page-response";
 import { parsePositiveId } from "@/app/.server/http/request";
 import { runtimeContext } from "@/app/.server/router-context";
-import { PaginationLinks } from "@/app/components/library/pagination-links";
-import { BackLink } from "@/app/components/ui/back-link";
-import { EmptyState } from "@/app/components/ui/empty-state";
-import { PageHeader } from "@/app/components/ui/page-header";
 import { CreatorWorkList } from "@/app/creators/creator-work-list";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
@@ -20,13 +19,15 @@ export async function loader(args: LoaderFunctionArgs) {
   const id = parsePositiveId(args.params.id ?? "", "creator id");
   const { searchParams } = new URL(args.request.url);
   const sort = parseWorkCreditSort(searchParams.get("sort"));
+  const filters = readCreditFilters(searchParams, "creator");
   const result = await browsePublicCreatorWorks(runtime, id, {
     page: Number(searchParams.get("page") || "1"),
     pageSize: 20,
-    sort,
+    sort, filters,
   });
   if (!result) throwNotFound();
-  return { ...result, sort, locale: runtime.uiLocale };
+  const matchingStaff = await getMatchingStaff(getD1(runtime), result.items.map(work => work.workId), filters.creator);
+  return { ...result, sort, filters, matchingStaff, locale: runtime.uiLocale };
 }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
@@ -35,27 +36,11 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 };
 
 export default function CreatorWorksPage() {
-  const t = useMessages();
-  const { creator, items, page, pageSize, sort, total } = useLoaderData<typeof loader>();
-  const basePath = `/creators/${creator.id}/works`;
+  const { creator, items, matchingStaff, ...data } = useLoaderData<typeof loader>();
   return (
-    <main className="mx-auto w-[min(1180px,calc(100vw-2rem))] py-5 sm:py-8">
-      <PageHeader
-        actions={<BackLink href={`/creators/${creator.id}#sec-works`} label={t("creator.back")} />}
-        subtitle={creator.name}
-        title={t("creator.credits")}
-      />
-      <WorkCreditSortTabs basePath={basePath} sort={sort} />
-      {items.length ? (
-        <CreatorWorkList works={items} creatorName={creator.name} standalone />
-      ) : <EmptyState title={t("creator.emptyCredits")} />}
-      <PaginationLinks
-        basePath={basePath}
-        params={{ sort: sort === "release" ? sort : undefined }}
-        page={page}
-        pageSize={pageSize}
-        total={total}
-      />
-    </main>
+    <CreditWorkBrowser key={creator.id} {...data} items={items} subject="creator" id={creator.id} name={creator.name} overall={creator.workCreditCount}
+      portrait={<CreatorPortrait avatarBlobSha256={creator.avatarBlobSha256} name={creator.name} size={48} decorative className="size-12 text-2xl" />}>
+      <CreatorWorkList works={items} creatorName={creator.name} matchingStaff={matchingStaff} standalone />
+    </CreditWorkBrowser>
   );
 }

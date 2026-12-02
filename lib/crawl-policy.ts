@@ -8,6 +8,7 @@ const gameFilterParams = [
   "engine", "duration", "genre", "language", "original", "uploader",
   "character", "release", "tag", "tag_source", "sort", "order",
 ];
+const creditWorkFilterParams = ["job", "character", "creator", "sort"];
 
 export function isFilteredGameList(params: URLSearchParams): boolean {
   return [...params].some(([key, value]) => {
@@ -15,6 +16,14 @@ export function isFilteredGameList(params: URLSearchParams): boolean {
     if (key === "engine" && value === "all") return false;
     if (key === "sort" && value === "id") return false;
     return Boolean(value) || !gameFilterParams.includes(key);
+  });
+}
+
+export function isFilteredCreditWorkList(params: URLSearchParams): boolean {
+  return [...params].some(([key, value]) => {
+    if (key === "page" || key === "_routes" || key === UI_LOCALE_PARAM) return false;
+    if (key === "sort" && value === "upload") return false;
+    return Boolean(value) || !creditWorkFilterParams.includes(key);
   });
 }
 
@@ -34,9 +43,11 @@ export function crawlerResponse(request: Request): Response | null {
   if (!metaCrawler && !bulkCrawler && !metaWebIndexer) return null;
   const url = new URL(request.url);
   const games = /^\/games(?:\.data)?\/?$/.test(url.pathname);
+  const creditWorks = /^\/(?:creators|characters)\/[1-9]\d*\/works(?:\.data)?\/?$/.test(url.pathname);
   if ((metaCrawler && url.pathname !== "/robots.txt") ||
       (bulkCrawler && /^\/api\/archive-versions\/\d+\/(?:download|kai-import)\/?$/.test(url.pathname)) ||
-      (games && isFilteredGameList(url.searchParams))) {
+      (games && isFilteredGameList(url.searchParams)) ||
+      (creditWorks && isFilteredCreditWorkList(url.searchParams))) {
     return new Response(request.method === "HEAD" ? null : "This endpoint is not available for automated crawling.", {
       status: 403,
       headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" },

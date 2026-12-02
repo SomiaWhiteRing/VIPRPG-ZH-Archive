@@ -17,6 +17,7 @@ export function WorkListRow({
   index,
   action,
   children,
+  creditsFirst = false,
 }: {
   href: string;
   title: string;
@@ -30,6 +31,7 @@ export function WorkListRow({
   index?: number;
   action?: ReactNode;
   children?: ReactNode;
+  creditsFirst?: boolean;
 }) {
   const t = useMessages();
   const locale = useUiLocale();
@@ -72,12 +74,13 @@ export function WorkListRow({
         {originalTitle && originalTitle !== title ? (
           <p className="mt-0.5 text-[12.5px] text-muted">{originalTitle}</p>
         ) : null}
+        {creditsFirst && children}
         {metadata.length ? (
           <p className="mt-1 font-mono text-xs text-muted">
             {metadata.join(" / ")}
           </p>
         ) : null}
-        {children}
+        {!creditsFirst && children}
       </div>
       {action ? <div className="shrink-0 self-center">{action}</div> : null}
     </article>

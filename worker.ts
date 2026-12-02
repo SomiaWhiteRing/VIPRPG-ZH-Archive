@@ -24,7 +24,7 @@ import { runScheduledAuditReports } from "./app/.server/db/audit-reports";
 import { DAILY_AUDIT_CRON } from "./lib/audit-report-config.mjs";
 import { enqueueWebPush } from "./app/.server/push/outbox";
 import { consumeWebPush } from "./app/.server/push/service";
-import { crawlerResponse, publicRobots, isFilteredGameList } from "./lib/crawl-policy";
+import { crawlerResponse, publicRobots, isFilteredGameList, isFilteredCreditWorkList } from "./lib/crawl-policy";
 
 export { ProfileScan } from "./worker/profile-scan";
 export { ViewStats } from "./app/.server/views/durable-object";
@@ -173,8 +173,12 @@ app.use("*", async (c, next) => {
   }
   if (c.env.SITE_NOINDEX === "true") {
     c.header("X-Robots-Tag", "noindex, nofollow");
-  } else if (/^\/games(?:\.data)?\/?$/.test(c.req.path) &&
-      isFilteredGameList(new URL(c.req.url).searchParams)) {
+  } else if (
+    (/^\/games(?:\.data)?\/?$/.test(c.req.path) &&
+      isFilteredGameList(new URL(c.req.url).searchParams)) ||
+    (/^\/(?:creators|characters)\/[1-9]\d*\/works(?:\.data)?\/?$/.test(c.req.path) &&
+      isFilteredCreditWorkList(new URL(c.req.url).searchParams))
+  ) {
     c.header("X-Robots-Tag", "noindex, follow");
   }
 });

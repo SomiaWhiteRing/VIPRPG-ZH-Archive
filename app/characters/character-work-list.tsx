@@ -24,6 +24,7 @@ export function CharacterWorkList({
       {visibleWorks.map((work) => (
         <li key={work.id}>
           <WorkListRow
+            creditsFirst={standalone}
             href={`/games/${work.id}`}
             title={work.title}
             originalTitle={work.originalTitle}

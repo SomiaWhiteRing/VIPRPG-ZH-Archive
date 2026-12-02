@@ -6,6 +6,8 @@ import {
   mapCharacterPortrait,
 } from "@/app/.server/db/character-portrait-library";
 import { getD1 } from "@/app/.server/db/d1";
+import { getCreditWorkFilters, type CreditCondition } from "@/app/.server/db/work-credit-filters";
+import type { CreditFilters } from "@/lib/work-credit-filters";
 import { workCreditOrder } from "@/app/.server/db/work-credit-order";
 import type { WorkCreditSort } from "@/lib/params";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -126,11 +128,11 @@ export async function getPublicCharacterDetail(
 export async function browsePublicCharacterWorks(
   runtime: AppRuntime,
   id: number,
-  input: { page: number; pageSize: number; sort: WorkCreditSort },
+  input: { page: number; pageSize: number; sort: WorkCreditSort; filters: CreditFilters },
 ) {
   const character = await readPublicCharacter(runtime, id);
   if (!character) return null;
-  const total = character.workCount;
+  const { condition, facets, total } = await getCreditWorkFilters(getD1(runtime), "character", id, input.filters, character.workCount);
   const pageSize = Number.isFinite(input.pageSize)
     ? Math.max(1, Math.min(50, Math.floor(input.pageSize)))
     : 1;
@@ -138,9 +140,9 @@ export async function browsePublicCharacterWorks(
     ? Math.max(1, Math.min(Math.max(1, Math.ceil(total / pageSize)), Math.floor(input.page)))
     : 1;
   const credits = await characterWorksStatement(
-    getD1(runtime), id, pageSize, (page - 1) * pageSize, input.sort,
+    getD1(runtime), id, pageSize, (page - 1) * pageSize, input.sort, condition,
   ).all<CharacterWorkCredit>();
-  return { character, items: groupCharacterWorks(credits.results), total, page, pageSize };
+  return { character, items: groupCharacterWorks(credits.results), facets, total, page, pageSize };
 }
 
 function characterWorksStatement(
@@ -149,6 +151,7 @@ function characterWorksStatement(
   pageSize: number,
   offset: number,
   sort: WorkCreditSort = "upload",
+  condition?: CreditCondition,
 ) {
   const order = workCreditOrder[sort];
   return db.prepare(
@@ -169,11 +172,12 @@ function characterWorksStatement(
         WHERE w.id IN (SELECT id FROM member_works) AND EXISTS (
           SELECT 1 FROM work_characters credit WHERE credit.work_id=w.id AND credit.character_id=?
         )
+        ${condition?.sql ?? ""}
         ORDER BY ${order}
         LIMIT ? OFFSET ?
       )
       ORDER BY ${order},wc.sort_order,wc.id`,
-  ).bind(id, id, pageSize, offset);
+  ).bind(id, id, ...(condition?.binds ?? []), pageSize, offset);
 }
 
 function groupCharacterWorks(credits: CharacterWorkCredit[]): CharacterWork[] {
