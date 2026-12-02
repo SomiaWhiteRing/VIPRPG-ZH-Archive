@@ -40,7 +40,8 @@ export async function readNetplayReplayResponse(
   const newSpace = Number(runtime.env.GYOKURO_V12_SPACE_ID);
   const relatedSpace = row.netplay_space_id === newSpace ? classicSpace || null
     : row.netplay_space_id === classicSpace ? newSpace || null : null;
-  const ruleset = relatedSpace ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined;
+  const mixed = input.ruleset === "all" && row.netplay_space_id === newSpace;
+  const ruleset = relatedSpace && !mixed ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined;
   if (operation === "available") return json({ available: true, accountId });
   if (operation === "list") {
     if (typeof page !== "number" || !Number.isInteger(page) || page < 0 || page > 100000) return new Response(null, { status: 400 });

@@ -226,8 +226,10 @@ export function createPlayerSession(
     const rulesPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/gyokurorules.ini"));
     const rulesFile = rulesPack?.metadata.files.find(file => file.filename.toLowerCase() === "/gyokurorules.ini");
     let recordingMaps: Record<number, number> | undefined;
+    let mainRuleset: string | undefined;
     if (rulesPack && rulesFile) {
       const ini = await rulesPack.blob.slice(rulesFile.start, rulesFile.end).text();
+      mainRuleset = ini.match(/^Main=(1\.1\.0|1\.2\.0)\r?$/m)?.[1];
       recordingMaps = Object.fromEntries([...ini.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
     }
     let switching = false;
@@ -358,7 +360,7 @@ export function createPlayerSession(
         runtimeBase: `${runtimeBasePath}/`,
         assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
         arguments: args,
-        netplayEndpoint,
+        netplayEndpoint: mainRuleset === "1.1.0" ? metadata.gyokuroLegacyEndpoint : netplayEndpoint,
         signal: lifetime.signal,
         onError: (error: unknown) => onLog("error", formatPlayerError(error)),
         onFullscreen,

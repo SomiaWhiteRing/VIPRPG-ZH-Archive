@@ -13,7 +13,7 @@ type ReplayRow = {
   first_name: string; first_avatar: string | null; first_archive: number | null;
   second_name: string; second_avatar: string | null; second_archive: number | null;
   viewer_seat: 1 | 2 | null;
-  terminal: string; start_json: string | null; revision: string;
+  terminal: string; start_json: string | null; revision: string; ruleset: GyokuroRuleset | null;
 };
 
 const replayColumns = `m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.start_json,m.revision,
@@ -30,6 +30,8 @@ const replayViewerJoins = `LEFT JOIN users ua ON ua.id=a.user_id
 const availableReplay = `NOT EXISTS (
   SELECT 1 FROM netplay_replay_recovery r WHERE r.match_id=m.match_id AND r.variables_json IS NULL
 )`;
+const recordedRuleset = "CASE WHEN json_extract(recorded.room_json, '$.ruleset')='1.2.0' THEN '1.2.0' ELSE '1.1.0' END";
+const recordedMatch = "JOIN netplay_matches recorded ON recorded.id=m.match_id";
 
 function replaySummary(row: ReplayRow, language: string) {
   const terminal = JSON.parse(row.terminal) as unknown;
@@ -48,6 +50,7 @@ function replaySummary(row: ReplayRow, language: string) {
     viewerSeat: row.viewer_seat,
     fighters: start?.fighters ?? null,
     start, revision: row.revision,
+    ...(row.ruleset ? { ruleset: row.ruleset } : {}),
     archives: [row.first_archive, row.second_archive],
   };
 }
@@ -65,17 +68,18 @@ export async function listNetplayReplays(
   const { results } = await runtime.db.prepare(`WITH
     editions AS MATERIALIZED (SELECT id FROM works WHERE netplay_space_id IN (?2,?6)),
     eligible AS MATERIALIZED (
-      SELECT m.match_id AS id,m.started_at FROM netplay_replay_catalog m
+      SELECT m.match_id AS id,m.started_at,${relatedSpace !== null ? recordedRuleset : "NULL"} AS ruleset
+      FROM netplay_replay_catalog m
       ${replaySeats} ${selection}
-      ${ruleset ? "JOIN netplay_matches recorded ON recorded.id=m.match_id" : ""}
+      ${relatedSpace !== null ? recordedMatch : ""}
       WHERE m.serial<=${snapshotSql} AND ${availableReplay}
-        ${ruleset ? "AND COALESCE(json_extract(recorded.room_json, '$.ruleset'),'1.1.0')=?7" : ""}
+        ${ruleset ? `AND (${recordedRuleset})=?7` : ""}
         ${space === null ? "" : "AND (a.work_id IN editions OR b.work_id IN editions)"}
     ),
     page AS MATERIALIZED (
-      SELECT id,started_at FROM eligible ORDER BY started_at DESC,id DESC LIMIT ?4 OFFSET ?5
+      SELECT id,started_at,ruleset FROM eligible ORDER BY started_at DESC,id DESC LIMIT ?4 OFFSET ?5
     )
-    SELECT ${replayColumns},(SELECT COUNT(*) FROM eligible) AS total,${snapshotSql} AS snapshot
+    SELECT ${replayColumns},page.ruleset,(SELECT COUNT(*) FROM eligible) AS total,${snapshotSql} AS snapshot
     FROM page JOIN netplay_replay_catalog m ON m.match_id=page.id
     ${replaySeats} ${replayViewerJoins}
     ORDER BY page.started_at DESC,page.id DESC`)
@@ -97,10 +101,10 @@ export async function listNetplayReplays(
 }
 
 export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string, ruleset?: GyokuroRuleset, relatedSpace: number | null = null) {
-  const row = await runtime.db.prepare(`SELECT ${replayColumns} FROM netplay_replay_catalog m
+  const row = await runtime.db.prepare(`SELECT ${replayColumns},${relatedSpace !== null ? recordedRuleset : "NULL"} AS ruleset FROM netplay_replay_catalog m
     ${replaySeats} ${replayViewerJoins}
-    ${ruleset ? "JOIN netplay_matches recorded ON recorded.id=m.match_id" : ""}
-    WHERE m.match_id=?3 ${ruleset ? "AND COALESCE(json_extract(recorded.room_json, '$.ruleset'),'1.1.0')=?5" : ""} AND ${availableReplay}
+    ${relatedSpace !== null ? recordedMatch : ""}
+    WHERE m.match_id=?3 ${ruleset ? `AND (${recordedRuleset})=?5` : ""} AND ${availableReplay}
       AND (?2 IS NULL OR EXISTS (SELECT 1 FROM netplay_match_seats seat JOIN works w ON w.id=seat.work_id
         WHERE seat.match_id=m.match_id AND w.netplay_space_id IN (?2,?4)))`)
     .bind(userId, space, id, relatedSpace, ...(ruleset ? [ruleset] : [])).first<ReplayRow>();
