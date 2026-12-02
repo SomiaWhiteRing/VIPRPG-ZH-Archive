@@ -211,10 +211,9 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
     let prefetchedHead;
     let prefetchedAt = 0;
     try {
-      const rawHead = await readBucket.head(slot.objectKey);
-      prefetchedHead = rawHead;
+      prefetchedHead = await bucket.head(slot.objectKey);
       prefetchedAt = Date.now();
-      object = rawHead;
+      object = prefetchedHead;
       const interval = cachedInterval(object, cache, slot.maxBytes);
       if (!interval || interval.size !== zipSize || interval.start > part.start || interval.end < part.end) object = null;
     } catch (error) {
@@ -247,7 +246,8 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
           built = build(part);
           // Attach a rejection handler before awaiting storage metadata.
           built.completion.catch(() => undefined);
-          const freshHead = bucket === readBucket && prefetchedAt > 0 && Date.now() - prefetchedAt < 500
+          // A failed conditional read can mean the slot changed after planning.
+          const freshHead = !object && Date.now() - prefetchedAt < 500
             ? prefetchedHead : undefined;
           response = await cacheDownloadResponse(bucket, { digest: cache.digest, slots: [slot] },
             new Response(built.readable, { headers: { "Content-Length": String(part.end - part.start + 1) } }),

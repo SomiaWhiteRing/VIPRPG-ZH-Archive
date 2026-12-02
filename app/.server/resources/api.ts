@@ -1,8 +1,10 @@
 import { translate } from "@/lib/i18n/core";
+import { parseUiLocale, UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { readJsonObject } from "@/app/.server/http/request";
 import { json as jsonResponse, HttpError, jsonError } from "@/lib/http";
 import { Hono } from "hono";
 import { requireBootstrapAdmin } from "@/app/.server/auth/authorize";
+import { getCurrentUser } from "@/app/.server/auth/current-user";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { blobKey } from "@/lib/archive/object-keys";
 
@@ -46,7 +48,15 @@ function route(path: string, methods: string[], admin: boolean, run: Endpoint) {
       }
       return await run(runtime, c.req.raw, c.req.param(), actor);
     } catch (error) {
-      return jsonError(translate(runtime.uiLocale, "admin.resources.error.failed"), error);
+      if (!admin && !parseUiLocale(c.req.query(UI_LOCALE_PARAM) ?? null)) {
+        // A session lookup failure must not replace the original download error.
+        await getCurrentUser(runtime).catch(() => null);
+      }
+      const locale = runtime.uiLocale;
+      const detail = error instanceof HttpError
+        ? (error.messageKey ? translate(locale, error.messageKey, error.messageValues) : error.message)
+        : translate(locale, "core.request.internal");
+      return jsonError(translate(locale, "admin.resources.error.failed"), error, undefined, detail);
     }
   });
 }

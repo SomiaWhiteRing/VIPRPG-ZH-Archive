@@ -26,7 +26,7 @@ export function json(body: unknown, init?: ResponseInit): Response {
   });
 }
 
-export function jsonError(message: string, error: unknown, fallbackMessageKey?: MessageKey): Response {
+export function jsonError(message: string, error: unknown, fallbackMessageKey?: MessageKey, detail = publicErrorDetail(error)): Response {
   const expected = error instanceof HttpError;
   const messageKey = expected ? error.messageKey : fallbackMessageKey;
   if (!expected) console.error(message, error);
@@ -37,7 +37,7 @@ export function jsonError(message: string, error: unknown, fallbackMessageKey?: 
       ok: false,
       error: message,
       code: expected ? error.code : "internal_error",
-      detail: publicErrorDetail(error),
+      detail,
       ...(messageKey ? { messageKey } : {}),
       ...(expected && error.messageKey && error.messageValues ? { messageValues: error.messageValues } : {}),
       timestamp: new Date().toISOString(),

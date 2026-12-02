@@ -83,7 +83,7 @@ EXE 上传完成／恢复确认时，服务器额外流式计算 CRC32，保存�
 
 当前客户端请求 `/api/tools/windy-translator/updates/stable/windows-x64`，可附加 `applicationBuildId`。接口匹配现有 [Windy 协议](https://github.com/SomiaWhiteRing/WindyTranslator/blob/main/docs/website-updates.md)，使用 `schemaVersion: 1`。
 
-`available` 响应包括本站 version、releaseId、releaseSequence、selectionRevision、publishedAt、notes、同源 notesUrl（指向链接卡片）、文件固定地址／长度／摘要／格式及 artifact.applicationBuildId。版本和更新说明由后台填写，客户端读取 `notes`；文件地址从本站 origin 配置生成。已配置但暂停返回 `paused`；未配置返回 404，存储缺失或校验异常返回错误，不能冒充“已是最新版”。JSON 不缓存。
+`available` 响应包括本站 version、releaseId、releaseSequence、selectionRevision、publishedAt、notes、同源 notesUrl（指向链接卡片）、文件固定地址／长度／摘要／格式及 artifact.applicationBuildId。版本和更新说明由后台填写，客户端读取 `notes`；文件地址从本站 origin 配置生成。`available` 表示频道当前推荐已发布且登记为 ready 的安装包。已配置但暂停返回 `paused`，未配置返回 404，推荐记录与发布状态不一致返回 503。检查更新只读 D1。实际下载校验 R2 对象，缺失或校验失败返回 503。JSON 不缓存。
 
 WindyTranslator 浏览器上传自动读取 `WindyTranslator/_internal/build-info.json` 用于填表；服务器以 R2 范围读取 ZIP 索引及元数据，独立校验登记身份，上传完成、恢复确认及发布均需通过。无需完整解包或把安装包载入 Worker 内存。重复构建定位原记录；同名版本自动增加日期及必要编号。网站不抓取 GitHub 清单。它只识别安装包，不控制本站版本。当工具、渠道、平台下的构建标识只对应一个已发布过的版本，返回其 `installedRelease`。撤回仍保留这项历史身份；未知或多义映射返回 null。缺失构建映射时客户端仍可手动下载，但不能正确自动提示本机是否已有新版。
 
