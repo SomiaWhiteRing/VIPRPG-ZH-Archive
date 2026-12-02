@@ -19,15 +19,11 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
   const db = getD1(runtime);
   const hash = record.manifestSha256;
   const key = manifestKey(hash);
-  const [stored, head] = await Promise.all([
-    db.prepare("SELECT object_version,config_json FROM verified_web_configs WHERE manifest_sha256=?")
-      .bind(hash).first<{ object_version: string; config_json: string }>(),
-    bucket.head(key),
-  ]);
-  if (!head) throw new Error(`Missing manifest object: ${hash}`);
+  const stored = await db.prepare("SELECT config_json FROM verified_web_configs WHERE manifest_sha256=?")
+    .bind(hash).first<{ config_json: string }>();
   let manifest: ArchiveManifest | undefined;
   let easyRpg;
-  if (stored && stored.object_version === head.version) {
+  if (stored) {
     const config = JSON.parse(stored.config_json);
     easyRpg = config === null ? undefined : parseEasyRpgConfig(config);
   } else {

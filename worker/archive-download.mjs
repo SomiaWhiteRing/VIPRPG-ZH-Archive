@@ -131,8 +131,6 @@ async function handleArchiveDownload(request, env, ctx, access) {
     }
     if (record.usesSharedPlayer && !profile) {
       player = await getSharedArchivePlayer(env.DB, url.searchParams.get("player"));
-      // Recheck publication and storage before a cache hit as well as a cold build.
-      assertSharedPlayerObject(player, await env.ARCHIVE_BUCKET.head(player.object_key));
       if (!url.searchParams.has("player")) {
         // A floating URL without a validator cannot safely resume across a recommendation change.
         if (request.headers.has("Range") && !request.headers.has("If-Range")) {

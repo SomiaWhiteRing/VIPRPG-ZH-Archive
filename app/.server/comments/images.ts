@@ -138,9 +138,9 @@ export async function uploadCommentImage(runtime: AppRuntime, request: Request) 
       if (existing.status === "ready") return respond(existing);
       if (existing.status === "cleanup" || existing.status === "cleaned") throw new UiHttpError(409, "image.error.expired");
     }
-    const imageId = existing?.id ?? crypto.randomUUID(), stamp = new Date().toISOString();
+    const imageId = existing?.id ?? crypto.randomUUID(), stamp = new Date().toISOString().replace("T", " ").replace("Z", "");
     const gate = `EXISTS(SELECT 1 FROM users WHERE id=? AND status='active' AND ${permissionGate}) AND
-      (SELECT COUNT(*) FROM comment_images WHERE user_id=? AND datetime(updated_at)>=datetime('now','-1 minute'))<12`;
+      (SELECT COUNT(*) FROM comment_images WHERE user_id=? AND updated_at>=datetime('now','-1 minute') AND datetime(updated_at)>=datetime('now','-1 minute'))<12`;
     const row = existing
       ? await db.prepare(`UPDATE comment_images SET status='uploading',updated_at=? WHERE id=?
           AND status IN('uploading','uncertain') AND updated_at=? AND datetime(updated_at)<=datetime('now','-1 minute')

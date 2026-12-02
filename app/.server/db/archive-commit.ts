@@ -151,7 +151,7 @@ export async function commitArchiveImport(
     throw new HttpError(403, "没有编辑作品归档内容/外链的权限", undefined, "upload.error.editArchivePermission");
   }
   const sourceManifest = sourceManifestFromArchive(manifest);
-  await verifySharedPlayerAvailability(runtime, sourceManifest);
+  await verifySharedPlayerAvailability(runtime, sourceManifest, false);
   const sourceManifestSha256 =
     await archiveSourceManifestSha256(sourceManifest);
   if (
@@ -197,6 +197,16 @@ export async function commitArchiveImport(
   ]);
   const newSheets = await readNewCharacterFaceSheets(runtime, unique(faceSheetHashes), inspectWorkImage);
   const checkedImages = new Set(newSheets.map((sheet) => sheet.sha256));
+  const unverifiedMetadataImages = metadataBlobHashes.filter((hash) => !checkedImages.has(hash));
+  if (unverifiedMetadataImages.length > 0) {
+    const existingMedia = await getD1(runtime)
+      .prepare(
+        `SELECT blob_sha256 FROM media_assets WHERE blob_sha256 IN (SELECT value FROM json_each(?))`,
+      )
+      .bind(JSON.stringify(unverifiedMetadataImages))
+      .all<{ blob_sha256: string }>();
+    for (const row of existingMedia.results ?? []) checkedImages.add(row.blob_sha256);
+  }
   for (const hash of metadataBlobHashes) {
     if (!checkedImages.has(hash)) await readValidatedImage(runtime, hash);
   }
@@ -367,8 +377,12 @@ export async function verifyArchiveSourceManifest(
         }
         const object = await getBlob(runtime, file.sha256);
         if (!object || object.size !== file.size) throw new HttpError(400, `引擎检测文件缺失：${file.path}`, undefined, "upload.error.engineFileMissing", { path: file.path });
+        const storedSha = object.checksums?.sha256
+          ? Array.from(new Uint8Array(object.checksums.sha256), (byte) => byte.toString(16).padStart(2, "0")).join("")
+          : null;
+        if (storedSha !== null && storedSha !== file.sha256) throw new HttpError(400, `引擎检测文件校验失败：${file.path}`, undefined, "upload.error.engineFileInvalid", { path: file.path });
         const bytes = new Uint8Array(await object.arrayBuffer());
-        if (await sha256Hex(bytes.buffer) !== file.sha256) throw new HttpError(400, `引擎检测文件校验失败：${file.path}`, undefined, "upload.error.engineFileInvalid", { path: file.path });
+        if (storedSha === null && await sha256Hex(bytes.buffer) !== file.sha256) throw new HttpError(400, `引擎检测文件校验失败：${file.path}`, undefined, "upload.error.engineFileInvalid", { path: file.path });
         if (file.path.toLowerCase() === "easyrpg.ini") scan?.consume(file.path, bytes);
         return bytes;
       },
@@ -594,10 +608,10 @@ function validateManifest(
   }
 }
 
-async function verifySharedPlayerAvailability(runtime: AppRuntime, manifest: ArchiveSourceManifest): Promise<void> {
+async function verifySharedPlayerAvailability(runtime: AppRuntime, manifest: ArchiveSourceManifest, verifyStorage = true): Promise<void> {
   if (!manifest.archiveVersion.sharedPlayer) return;
   const player = await getSharedArchivePlayer(runtime.db);
-  assertSharedPlayerObject(player, await runtime.bucket.head(player.object_key));
+  if (verifyStorage) assertSharedPlayerObject(player, await runtime.bucket.head(player.object_key));
 }
 
 function validateArchiveSourceManifest(manifest: ArchiveSourceManifest): void {

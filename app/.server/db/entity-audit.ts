@@ -44,6 +44,48 @@ export async function auditedEntityBatch(
       WHEN 'forum_post' THEN (SELECT t.title || ' #' || p.post_number FROM forum_posts p JOIN forum_topics t ON t.id=p.topic_id WHERE p.id=json_extract(value,'$.id'))
       WHEN 'forum_comment' THEN (SELECT t.title || ' #' || p.post_number || ' 回复 #' || c.comment_number FROM forum_post_comments c JOIN forum_posts p ON p.id=c.post_id JOIN forum_topics t ON t.id=p.topic_id WHERE c.id=json_extract(value,'$.id'))
       WHEN 'tag' THEN json_extract(value,'$.id') END)) FROM json_each(?)))`;
+  const auditRowLookup = `SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1`;
+  const isWorkTarget = Array.isArray(input.targets) && input.targets.some((target) => target.type === "work");
+  const afterStatement = input.targets === "character"
+    ? database.prepare(`WITH target(id) AS (${auditRowLookup}),
+        next_snap(v) AS (SELECT json((${snapshot.sql})))
+        UPDATE auth_audit_logs SET detail_json=json_set(detail_json,
+          '$.after',json((SELECT v FROM next_snap)),
+          '$.targets',json_array(json_object('type','character','id',json_extract((SELECT v FROM next_snap),'$.id'),'name',json_extract((SELECT v FROM next_snap),'$.primaryName'))))
+        WHERE id=(SELECT id FROM target)`)
+        .bind(input.eventType, editId, ...snapshot.binds)
+    : isWorkTarget
+      // Keep complete before/after evidence for changed global characters, but
+      // avoid repeating every unchanged sheet/material binding on a work save.
+      ? database.prepare(`WITH target(id, d) AS (
+          SELECT id, json_set(detail_json,'$.after',json((${snapshot.sql})))
+          FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1
+        ), diffed(id, d) AS (
+          SELECT id, CASE
+            WHEN json_type(d,'$.before.relatedCharacters')='array' AND json_type(d,'$.after.relatedCharacters')='array'
+            THEN json_set(d,
+              '$.before.relatedCharacters',json((SELECT json_group_array(json(b.value)) FROM json_each(d,'$.before.relatedCharacters') b
+                WHERE NOT EXISTS(SELECT 1 FROM json_each(d,'$.after.relatedCharacters') a
+                  WHERE json_extract(a.value,'$.id')=json_extract(b.value,'$.id') AND a.value=b.value))),
+              '$.after.relatedCharacters',json((SELECT json_group_array(json(a.value)) FROM json_each(d,'$.after.relatedCharacters') a
+                WHERE NOT EXISTS(SELECT 1 FROM json_each(d,'$.before.relatedCharacters') b
+                  WHERE json_extract(b.value,'$.id')=json_extract(a.value,'$.id') AND b.value=a.value))))
+            ELSE d END
+          FROM target
+        )
+        UPDATE auth_audit_logs SET detail_json=json_set((SELECT d FROM diffed),'$.targets',
+          json((SELECT json_group_array(json(target)) FROM (
+            SELECT value AS target FROM json_each((SELECT d FROM diffed),'$.targets')
+            UNION ALL SELECT json_object('type','character','id',json_extract(c.value,'$.id'),'name',json_extract(c.value,'$.primaryName'))
+            FROM (SELECT value FROM json_each((SELECT d FROM diffed),'$.before.relatedCharacters')
+              UNION ALL SELECT value FROM json_each((SELECT d FROM diffed),'$.after.relatedCharacters')) c
+            WHERE NOT EXISTS(SELECT 1 FROM json_each((SELECT d FROM diffed),'$.targets') t WHERE json_extract(t.value,'$.type')='character' AND json_extract(t.value,'$.id')=json_extract(c.value,'$.id'))
+            GROUP BY json_extract(c.value,'$.id')))))
+        WHERE id=(SELECT id FROM diffed)`)
+        .bind(...snapshot.binds, input.eventType, editId)
+      : database.prepare(`UPDATE auth_audit_logs SET detail_json=json_set(detail_json,'$.after',json((${snapshot.sql})))
+          WHERE id=(${auditRowLookup})`)
+          .bind(...snapshot.binds, input.eventType, editId);
   const batch = [
     database.prepare(`INSERT INTO auth_audit_logs(user_id,email,event_type,detail_json)
       VALUES(?,?,?,json_object('auditVersion',1,'editId',?,'targets',${targetsSql},
@@ -57,39 +99,10 @@ export async function auditedEntityBatch(
           permissionKeys: actor.permissionKeys, isBootstrapAdmin: actor.isBootstrapAdmin }),
         ...snapshot.binds),
     ...statements,
-    database.prepare(`UPDATE auth_audit_logs SET detail_json=json_set(detail_json,'$.after',json((${snapshot.sql})))
-      WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)`)
-      .bind(...snapshot.binds, input.eventType, editId),
-    ...(input.targets === "character" ? [database.prepare(`UPDATE auth_audit_logs SET detail_json=json_set(detail_json,'$.targets',
-      json_array(json_object('type','character','id',json_extract(detail_json,'$.after.id'),'name',json_extract(detail_json,'$.after.primaryName'))))
-      WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)`)
-      .bind(input.eventType, editId)] : []),
-    ...(Array.isArray(input.targets) && input.targets.some((target) => target.type === "work") ? [
-      // Keep complete before/after evidence for changed global characters, but
-      // avoid repeating every unchanged sheet/material binding on a work save.
-      database.prepare(`UPDATE auth_audit_logs SET detail_json=json_set(detail_json,
-        '$.before.relatedCharacters',json((SELECT json_group_array(json(b.value)) FROM json_each(detail_json,'$.before.relatedCharacters') b
-          WHERE NOT EXISTS(SELECT 1 FROM json_each(detail_json,'$.after.relatedCharacters') a
-            WHERE json_extract(a.value,'$.id')=json_extract(b.value,'$.id') AND a.value=b.value))),
-        '$.after.relatedCharacters',json((SELECT json_group_array(json(a.value)) FROM json_each(detail_json,'$.after.relatedCharacters') a
-          WHERE NOT EXISTS(SELECT 1 FROM json_each(detail_json,'$.before.relatedCharacters') b
-            WHERE json_extract(b.value,'$.id')=json_extract(a.value,'$.id') AND b.value=a.value))))
-        WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)
-          AND json_type(detail_json,'$.before.relatedCharacters')='array' AND json_type(detail_json,'$.after.relatedCharacters')='array'`)
-        .bind(input.eventType, editId),
-      database.prepare(`UPDATE auth_audit_logs SET detail_json=json_set(detail_json,'$.targets',
-      json((SELECT json_group_array(json(target)) FROM (
-        SELECT value AS target FROM json_each(detail_json,'$.targets')
-        UNION ALL SELECT json_object('type','character','id',json_extract(c.value,'$.id'),'name',json_extract(c.value,'$.primaryName'))
-        FROM (SELECT value FROM json_each(detail_json,'$.before.relatedCharacters')
-          UNION ALL SELECT value FROM json_each(detail_json,'$.after.relatedCharacters')) c
-        WHERE NOT EXISTS(SELECT 1 FROM json_each(detail_json,'$.targets') t WHERE json_extract(t.value,'$.type')='character' AND json_extract(t.value,'$.id')=json_extract(c.value,'$.id'))
-        GROUP BY json_extract(c.value,'$.id')))))
-      WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)`)
-      .bind(input.eventType, editId)] : []),
+    afterStatement,
     // Saving identical business values is not evidence of an edit. Ignore
     // timestamps and regenerated internal row IDs in the snapshot definitions.
-    database.prepare(`DELETE FROM auth_audit_logs WHERE id=(SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1)
+    database.prepare(`DELETE FROM auth_audit_logs WHERE id=(${auditRowLookup})
       AND json_extract(detail_json,'$.before') IS json_extract(detail_json,'$.after')`)
       .bind(input.eventType, editId),
   ];

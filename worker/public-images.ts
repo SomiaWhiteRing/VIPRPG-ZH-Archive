@@ -29,7 +29,7 @@ export default class PublicImages extends WorkerEntrypoint<ImageEnv> {
           "Content-Type": image.contentType, "Content-Length": String(image.size),
           "X-Content-Type-Options": "nosniff", ETag: `"blob-${hash}"`,
           ...(this.env.SITE_NOINDEX === "true" ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
-          "Cache-Control": "public, max-age=0, s-maxage=604800, must-revalidate", "Cache-Tag": `image-${hash}`,
+          "Cache-Control": "public, max-age=3600, s-maxage=604800", "Cache-Tag": `image-${hash}`,
         } });
       }
     }

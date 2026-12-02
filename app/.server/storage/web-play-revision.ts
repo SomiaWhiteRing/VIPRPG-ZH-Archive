@@ -8,9 +8,19 @@ async function readManifest(bucket: R2Bucket, hash: string): Promise<ArchiveMani
   return object ? parseVerifiedManifest(object, hash) : null;
 }
 
+function r2Sha256Hex(object: R2Object): string | null {
+  const checksum = object.checksums?.sha256;
+  return checksum
+    ? Array.from(new Uint8Array(checksum), (byte) => byte.toString(16).padStart(2, "0")).join("")
+    : null;
+}
+
 export async function parseVerifiedManifest(object: R2ObjectBody, hash: string): Promise<ArchiveManifest> {
+  const storedSha = r2Sha256Hex(object);
+  if (storedSha !== null && storedSha !== hash) throw new Error("Manifest SHA-256 mismatch");
   const text = await object.text();
-  if (await sha256Hex(new TextEncoder().encode(text).buffer) !== hash) throw new Error("Manifest SHA-256 mismatch");
+  if (storedSha === null && await sha256Hex(new TextEncoder().encode(text).buffer) !== hash)
+    throw new Error("Manifest SHA-256 mismatch");
   const manifest = JSON.parse(text);
   if (manifest?.schema !== "viprpg-archive.manifest.v1" || !manifest.archiveVersion) throw new Error("Invalid archive manifest");
   return manifest;

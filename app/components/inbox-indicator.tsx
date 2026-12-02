@@ -59,7 +59,7 @@ export function InboxIndicator({
         queued ||= force;
         return;
       }
-      if (!force && Date.now() - lastSuccess.current < 1000) return;
+      if (!force && Date.now() - lastSuccess.current < 30_000) return;
       inFlight = true;
       try {
         const result = await requestJsonValue<{ unread: number; messagesUnread: number }>("/api/inbox/unread", {

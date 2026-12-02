@@ -88,12 +88,10 @@ export async function POST(ctx: ForumRequestRuntime, request: Request, locale: U
       throw new HttpError(400, translate(locale, "forum.image.typeMismatch"));
     const fingerprint = await sha256Hex(buffer),
       db = ctx.db;
-    // Recheck target capability even when returning an earlier successful upload.
-    const allowed = await db
+    const checkAllowed = () => db
       .prepare(`SELECT 1 AS ok WHERE ${forumActorSql()} AND ${capabilitySql}`)
       .bind(auth.user.id, ...capabilityArgs)
       .first();
-    if (!allowed) throw new HttpError(403, translate(locale, "forum.image.cannotUpload"));
     const existing = await db
       .prepare(
         `SELECT ${storedImageColumns} FROM forum_images WHERE user_id=? AND client_id=?`,
@@ -120,12 +118,16 @@ export async function POST(ctx: ForumRequestRuntime, request: Request, locale: U
     if (existing) {
       if (existing.fingerprint !== fingerprint)
         throw new HttpError(409, translate(locale, "forum.image.changed"));
-      if (existing.status === "ready") return respond(existing);
+      if (existing.status === "ready") {
+        // Recheck target capability even when returning an earlier successful upload.
+        if (!await checkAllowed()) throw new HttpError(403, translate(locale, "forum.image.cannotUpload"));
+        return respond(existing);
+      }
       if (existing.status === "cleanup" || existing.status === "cleaned")
         throw new HttpError(409, translate(locale, "forum.image.cleaning"));
     }
     const id = existing?.id ?? crypto.randomUUID();
-    const stamp = new Date().toISOString();
+    const stamp = new Date().toISOString().replace("T", " ").replace("Z", "");
     const gate = `${forumActorSql()} AND ${capabilitySql} AND
       (SELECT COUNT(*) FROM forum_images WHERE user_id=? AND datetime(updated_at)>=datetime('now','-1 minute'))<12`;
     const args = [auth.user.id, ...capabilityArgs, auth.user.id];
@@ -159,12 +161,14 @@ export async function POST(ctx: ForumRequestRuntime, request: Request, locale: U
             ...args,
           )
           .first<StoredForumImage>();
-    if (!claimed)
+    if (!claimed) {
+      if (!await checkAllowed()) throw new HttpError(403, translate(locale, "forum.image.cannotUpload"));
       throw new HttpError(
         429,
         translate(locale, "forum.image.retryMinute"),
         "forum_image_rate_limit",
       );
+    }
     return respond(await writeForumImage(ctx, claimed, buffer, locale));
   } catch (e) {
     return jsonError(

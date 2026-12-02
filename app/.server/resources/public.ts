@@ -146,7 +146,6 @@ export async function updateManifest(
         >
     >();
   if (!row) throw new HttpError(503, translate(runtime.uiLocale, "admin.resources.error.recommendationMismatch"), undefined, "admin.resources.error.recommendationMismatch");
-  await verifyArtifactObject(runtime, row);
   let installedRelease: null | {
     applicationBuildId: string;
     releaseId: string;

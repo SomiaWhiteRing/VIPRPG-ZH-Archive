@@ -13,6 +13,7 @@ import { MAX_RESOURCE_ICON_BYTES, type ToolArtifact } from "@/lib/resources";
 import { getArtifact, getResource } from "./data";
 import { batchMutation, type Actor } from "./mutations";
 import { verifyPackageArtifact } from "./packages";
+import { Crc32 } from "@/lib/archive/crc32";
 import { artifactCrc32 } from "./archive-player";
 
 function checksumHex(value: ArrayBuffer | undefined) {
@@ -124,6 +125,7 @@ async function finishUpload(
   actor: Actor,
   id: string,
   token: string,
+  verified: { objectVerified?: boolean; crc32?: number | null } = {},
 ) {
   const row = await getArtifact(runtime, id);
   if (row.storage_status === "cleanup" || row.storage_status === "cleaned") {
@@ -133,9 +135,9 @@ async function finishUpload(
   if (row.storage_status === "ready") return;
   if (row.upload_token !== token)
     throw new HttpError(409, translate(runtime.uiLocale, "admin.package.error.recheck"), undefined, "admin.package.error.recheck");
-  await verifyArtifactObject(runtime, row);
+  if (!verified.objectVerified) await verifyArtifactObject(runtime, row);
   await verifyPackageArtifact(runtime, row);
-  const crc = row.format === "exe" ? row.crc32 ?? await artifactCrc32(runtime.bucket, row) : null;
+  const crc = row.format === "exe" ? row.crc32 ?? verified.crc32 ?? await artifactCrc32(runtime.bucket, row) : null;
   await batchMutation(
     runtime,
     actor,
@@ -194,10 +196,22 @@ export async function uploadArtifact(
   );
   try {
     let object = await runtime.bucket.head(row.object_key);
+    let computedCrc32: number | null = null;
     if (!object) {
       const stream = new FixedLengthStream(row.size_bytes),
         abort = new AbortController();
-      const pumping = request.body.pipeTo(stream.writable, {
+      const crc = row.format === "exe" && row.crc32 === null ? new Crc32() : null;
+      const source = crc
+        ? request.body.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+              transform(chunk, controller) {
+                crc.update(chunk);
+                controller.enqueue(chunk);
+              },
+            }),
+          )
+        : request.body;
+      const pumping = source.pipeTo(stream.writable, {
         signal: abort.signal,
       });
       const writing = runtime.bucket
@@ -222,10 +236,11 @@ export async function uploadArtifact(
       const [pump, write] = await Promise.allSettled([pumping, writing]);
       if (write.status === "rejected") throw write.reason;
       if (write.value && pump.status === "rejected") throw pump.reason;
+      if (write.value && crc) computedCrc32 = crc.digest();
       object = write.value ?? (await runtime.bucket.head(row.object_key));
     } else await request.body.cancel();
     assertArtifactObject(row, object, runtime.uiLocale);
-    await finishUpload(runtime, actor, id, token);
+    await finishUpload(runtime, actor, id, token, { objectVerified: true, crc32: computedCrc32 });
   } catch (error) {
     await runtime.db
       .prepare(

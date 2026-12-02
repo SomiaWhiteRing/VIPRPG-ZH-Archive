@@ -2,7 +2,7 @@ import { notificationBatch } from "../push/outbox";
 import { translate } from "@/lib/i18n/core";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { readDirectMessageReport } from "./message-reports";
-import { readUserBlockSettings, setUserBlockSettings } from "./user-blocks";
+import { setUserBlockSettings } from "./user-blocks";
 import { assertInteractionAllowed, interactionRestrictedSql } from "./interaction-restrictions";
 import { bodyEmojis } from "@/app/.server/emojis/service";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -30,20 +30,40 @@ function mapMessage(row: MessageRow): DirectMessage {
 export async function directMessagePeer(runtime: AppRuntime, user: ArchiveUser, peerId: number): Promise<MessagePeer> {
   if (peerId === user.id) throw new HttpError(404, translate(runtime.uiLocale, "messages.threadMissing"), undefined, "messages.threadMissing");
   const row = await runtime.db.prepare(`SELECT u.id,u.display_name,u.avatar_blob_sha256,u.status,u.receive_private_messages,
-    NOT EXISTS(SELECT 1 FROM user_block_settings b WHERE b.user_id=? AND b.blocked_user_id=u.id AND b.block_private_messages=1) AS receive_messages,
-    NOT EXISTS(SELECT 1 FROM user_block_settings b WHERE b.user_id=u.id AND b.blocked_user_id=? AND b.block_private_messages=1) AS accepts_messages,
+    COALESCE(mb.block_private_messages,0) AS block_private_messages,
+    COALESCE(mb.mute_comments,0) AS mute_comments,
+    COALESCE(mb.mute_replies,0) AS mute_replies,
+    COALESCE(mb.mute_mentions,0) AS mute_mentions,
+    COALESCE(mb.mute_likes,0) AS mute_likes,
+    COALESCE(mb.mute_friends,0) AS mute_friends,
+    COALESCE(pb.block_private_messages,0) AS peer_blocks_private_messages,
     EXISTS(SELECT 1 FROM direct_conversations c JOIN direct_messages m ON m.conversation_id=c.id
       WHERE c.lower_user_id=MIN(?,u.id) AND c.upper_user_id=MAX(?,u.id)) AS has_history
-    FROM users u WHERE u.id=?`).bind(user.id, user.id, user.id, user.id, peerId)
-    .first<{ id: number; display_name: string; avatar_blob_sha256: string | null; status: string; receive_private_messages: number; has_history: number; receive_messages: number; accepts_messages: number }>();
+    FROM users u
+    LEFT JOIN user_block_settings mb ON mb.user_id=? AND mb.blocked_user_id=u.id
+    LEFT JOIN user_block_settings pb ON pb.user_id=u.id AND pb.blocked_user_id=?
+    WHERE u.id=?`).bind(user.id, user.id, user.id, user.id, peerId)
+    .first<{
+      id: number; display_name: string; avatar_blob_sha256: string | null; status: string; receive_private_messages: number;
+      block_private_messages: number; mute_comments: number; mute_replies: number; mute_mentions: number; mute_likes: number; mute_friends: number;
+      peer_blocks_private_messages: number; has_history: number;
+    }>();
   if (!row || (!row.has_history && (row.status !== "active" || row.receive_private_messages !== 1)))
     throw new HttpError(404, translate(runtime.uiLocale, "messages.threadMissing"), undefined, "messages.threadMissing");
-  const { hidePosts, ...blockSettings } = await readUserBlockSettings(runtime, user.id, peerId);
-  void hidePosts;
-  return { id: row.id, displayName: row.display_name, avatarBlobSha256: row.avatar_blob_sha256,
+  return {
+    id: row.id, displayName: row.display_name, avatarBlobSha256: row.avatar_blob_sha256,
     canSend: row.status === "active" && row.receive_private_messages === 1 && hasPermission(user, "message.send"),
-    receiveMessages: row.receive_messages === 1, acceptsMessages: row.accepts_messages === 1,
-    blockSettings };
+    receiveMessages: row.block_private_messages !== 1,
+    acceptsMessages: row.peer_blocks_private_messages !== 1,
+    blockSettings: {
+      blockPrivateMessages: row.block_private_messages === 1,
+      muteComments: row.mute_comments === 1,
+      muteReplies: row.mute_replies === 1,
+      muteMentions: row.mute_mentions === 1,
+      muteLikes: row.mute_likes === 1,
+      muteFriends: row.mute_friends === 1,
+    },
+  };
 }
 
 export async function listDirectConversations(runtime: AppRuntime, user: ArchiveUser, before = Number.MAX_SAFE_INTEGER) {

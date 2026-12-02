@@ -145,15 +145,15 @@ export async function setWorkFavorite(
     database
       .prepare(
         `INSERT INTO user_work_entries(work_id, user_id, favorited_at, favorite_note, updated_at)
-         SELECT id,?,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END,?,CURRENT_TIMESTAMP
+         SELECT id,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP
          FROM works w WHERE w.id=? AND ${access.sql}
          ON CONFLICT(work_id, user_id) DO UPDATE SET
-           favorited_at = CASE WHEN excluded.favorited_at IS NULL THEN NULL ELSE COALESCE(user_work_entries.favorited_at,excluded.favorited_at) END,
-           favorite_note = CASE WHEN excluded.favorited_at IS NULL THEN '' WHEN ?=1 THEN excluded.favorite_note ELSE user_work_entries.favorite_note END,
+           favorited_at = COALESCE(user_work_entries.favorited_at,excluded.favorited_at),
+           favorite_note = CASE WHEN ?=1 THEN excluded.favorite_note ELSE user_work_entries.favorite_note END,
            updated_at = CURRENT_TIMESTAMP`,
       )
-      .bind(userId, favorited ? 1 : 0, favorited ? note ?? "" : "", workId, ...access.binds, note !== undefined ? 1 : 0),
-    ...(favorited && tags !== undefined ? [
+      .bind(userId, note ?? "", workId, ...access.binds, note !== undefined ? 1 : 0),
+    ...(tags !== undefined ? [
       database.prepare(`DELETE FROM user_work_tags WHERE work_id=? AND user_id=?
         AND EXISTS(SELECT 1 FROM works w WHERE w.id=? AND ${access.sql}) AND name NOT IN (SELECT value FROM json_each(?))`)
         .bind(workId, userId, workId, ...access.binds, JSON.stringify(tags)),
@@ -167,14 +167,6 @@ export async function setWorkFavorite(
          WHERE user_work_tags.sort_order IS NOT excluded.sort_order`,
       ).bind(JSON.stringify(tags), workId, userId, workId, ...access.binds),
     ] : []),
-    database
-      .prepare(
-        `DELETE FROM user_work_entries
-         WHERE work_id = ? AND user_id = ?
-           AND last_played_at IS NULL AND favorited_at IS NULL
-           AND EXISTS(SELECT 1 FROM works w WHERE w.id=? AND ${access.sql})`,
-      )
-      .bind(workId, userId, workId, ...access.binds),
   ]);
   if ((results[1].meta.changes ?? 0) < 1)
     throw new UiHttpError(404, "comment.error.workMissing");
@@ -736,9 +728,10 @@ export async function updateComment(
 ): Promise<CommentDto> {
   const body = normalizeCommentBody(bodyInput);
   const db = getD1(runtime);
-  const actor = await findUserById(runtime, userId);
+  const currentUser = await getCurrentUser(runtime);
+  const actor = currentUser?.id === userId ? currentUser : await findUserById(runtime, userId);
   if (!actor || actor.status !== "active") throw new UiHttpError(403, "comment.error.accountUnavailable");
-  const access = commentTargetReadCondition(await getCurrentUser(runtime), "comments");
+  const access = commentTargetReadCondition(currentUser, "comments");
   const previous = await db
     .prepare(
       `SELECT body FROM comments WHERE id=? AND user_id=? AND status IN('published','hidden') AND ${access.sql}`,

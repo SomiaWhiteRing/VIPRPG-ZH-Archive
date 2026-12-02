@@ -29,10 +29,20 @@ export function normalizeWorkMedia(cover: string, previews: string[], requireCov
 }
 
 export async function validateWorkMedia(runtime: AppRuntime, hashes: string[]) {
-  for (const hash of new Set(hashes)) {
-    const active = await getD1(runtime).prepare("SELECT 1 FROM blobs WHERE sha256=? AND status='active'").bind(hash).first();
-    if (!active) throw new HttpError(400, "图片对象不存在或不可用");
-    await readValidatedImage(runtime, hash);
+  const uniqueHashes = [...new Set(hashes)];
+  if (!uniqueHashes.length) return;
+  const { results } = await getD1(runtime)
+    .prepare(
+      `SELECT h.value AS sha256,
+         EXISTS(SELECT 1 FROM blobs b WHERE b.sha256=h.value AND b.status='active') AS active,
+         EXISTS(SELECT 1 FROM media_assets ma WHERE ma.blob_sha256=h.value) AS verified
+       FROM json_each(?) h`,
+    )
+    .bind(JSON.stringify(uniqueHashes))
+    .all<{ sha256: string; active: number; verified: number }>();
+  for (const row of results ?? []) {
+    if (!row.active) throw new HttpError(400, "图片对象不存在或不可用");
+    if (!row.verified) await readValidatedImage(runtime, row.sha256);
   }
 }
 

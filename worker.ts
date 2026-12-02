@@ -45,7 +45,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   // Production builds are immutable for the lifetime of this Worker isolate.
   const url = new URL(request.url);
   if (request.method === "GET" && url.origin === runtime.origin && !url.search &&
-      !request.headers.has("Cookie") && !request.headers.has("Authorization") &&
+      !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
       request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
       /^(?:\/|\/explore|\/games\/[1-9]\d*|\/creators\/[1-9]\d*|\/characters\/[1-9]\d*(?:\/works)?)$/.test(url.pathname)) {
     runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
@@ -93,8 +93,21 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   }
   return response;
 }
-// Repeated requests from a blocked scan can finish before the next actor RPC.
-let recentProfileBlock: { source: string; until: number } | undefined;
+// Repeated requests from blocked scans can finish before the next actor RPC.
+const recentProfileBlocks = new Map<string, number>();
+const MAX_RECENT_PROFILE_BLOCKS = 256;
+
+function needsEagerSessionLocale(method: string, path: string): boolean {
+  if (method === "OPTIONS") return false;
+  if (/^\/(?:assets\/|icon\/|notification-sw\.js$|play\/runtime\/|play\/sw\.js$|play\/player(?:\.html)?$|robots\.txt$|__manifest$|sitemap\.xml$|sitemaps\/|discussions\/sitemap(?:s\/|\.xml$))/.test(path))
+    return false;
+  if (method === "GET" || method === "HEAD") {
+    if (/^\/api\/(?:health(?:\/|$)|media\/blobs\/|comments\/images\/|discussions\/images\/|toy\/gyokuro-netplay\/avatar\/|archive-versions\/[^/]+\/(?:download|file-index|kai-import)$|tool-artifacts\/[^/]+\/download$|tools\/[^/]+\/updates\/)/.test(path))
+      return false;
+  }
+  return true;
+}
+
 const app = new Hono<{
   Bindings: CloudflareEnv;
   Variables: { runtime: AppRuntime };
@@ -125,13 +138,25 @@ app.use("*", async (c, next) => {
     const source = user ? `user:${user.id}` : `ip:${ip}`;
     const key = `${runtime.origin}/${c.req.raw.cf?.colo ?? "local"}/${source}`;
     const now = Date.now();
-    let retry = recentProfileBlock?.source === key ? Math.ceil((recentProfileBlock.until - now) / 1000) : 0;
+    const blockedUntil = recentProfileBlocks.get(key) ?? 0;
+    let retry = blockedUntil > now ? Math.ceil((blockedUntil - now) / 1000) : 0;
     if (retry <= 0) {
+      if (blockedUntil) recentProfileBlocks.delete(key);
       retry = await c.env.PROFILE_SCAN.getByName(key).visit(profile[1].replace(/^0+(?=\d)/, ""));
-      if (retry) recentProfileBlock = { source: key, until: now + retry * 1000 };
+      if (retry) {
+        if (recentProfileBlocks.size >= MAX_RECENT_PROFILE_BLOCKS) {
+          for (const [entryKey, until] of recentProfileBlocks) {
+            if (until <= now || recentProfileBlocks.size >= MAX_RECENT_PROFILE_BLOCKS) {
+              recentProfileBlocks.delete(entryKey);
+              if (recentProfileBlocks.size < MAX_RECENT_PROFILE_BLOCKS) break;
+            }
+          }
+        }
+        recentProfileBlocks.set(key, now + retry * 1000);
+      }
     }
     if (retry) return new Response(null, { status: 429, headers: { "Retry-After": String(retry), "Cache-Control": "no-store" } });
-  } else {
+  } else if (needsEagerSessionLocale(c.req.method, c.req.path)) {
     await getCurrentUser(runtime);
   }
   await next();

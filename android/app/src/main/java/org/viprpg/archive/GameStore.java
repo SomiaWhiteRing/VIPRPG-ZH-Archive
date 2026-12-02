@@ -448,20 +448,16 @@ final class GameStore {
             // inode until the installation marker is durable so interrupted tasks can resume.
             Os.link(candidate.getAbsolutePath(), zip.getAbsolutePath());
         } catch (ErrnoException linkUnavailable) {
-            GameInstallSize.requireSpace("写入游戏", Math.addExact(candidate.length(), indexBytes.length), zip.getParentFile().getUsableSpace());
-            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            long expectedLength = candidate.length();
+            GameInstallSize.requireSpace("写入游戏", Math.addExact(expectedLength, indexBytes.length), zip.getParentFile().getUsableSpace());
             byte[] buffer = new byte[262144];
+            long copied = 0;
             try (InputStream in = new FileInputStream(candidate); FileOutputStream out = new FileOutputStream(zip)) {
                 int n;
-                while ((n = in.read(buffer)) != -1) { check(task); out.write(buffer, 0, n); digest.update(buffer, 0, n); }
+                while ((n = in.read(buffer)) != -1) { check(task); out.write(buffer, 0, n); copied += n; }
                 out.getFD().sync();
             }
-            byte[] expected = digest.digest();
-            try (InputStream in = new FileInputStream(zip)) {
-                int n;
-                while ((n = in.read(buffer)) != -1) { check(task); digest.update(buffer, 0, n); }
-            }
-            if (!Arrays.equals(expected, digest.digest())) throw new IOException("目录写入校验失败。");
+            if (copied != expectedLength || zip.length() != expectedLength) throw new IOException("目录写入校验失败。");
         }
         storage.write(storage.child(folder, "index.json", "application/json", true), indexBytes);
         synchronized (this) {

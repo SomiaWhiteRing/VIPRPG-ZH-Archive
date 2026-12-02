@@ -329,9 +329,13 @@ function inboxNotificationFilter(categories: PushCategory[]) {
 export async function isUnreadInboxItem(runtime: AppRuntime, user: ArchiveUser, id: number, categories: PushCategory[]): Promise<boolean> {
   const filter = inboxNotificationFilter(categories);
   if (!filter) return false;
-  const query = inboxQuery(user, false);
-  const row = await getD1(runtime).prepare(`${query.sql} SELECT 1 FROM actionable WHERE id=? AND ${filter}`)
-    .bind(...query.binds, id).first();
+  const visibility = buildInboxVisibilityClause(user);
+  const query = inboxQuery(user, false, {
+    sql: `SELECT i.id FROM inbox_items i WHERE i.id=? AND (${visibility.sql})`,
+    binds: [id, user.id, ...visibility.audienceBinds],
+  });
+  const row = await getD1(runtime).prepare(`${query.sql} SELECT 1 FROM actionable WHERE ${filter}`)
+    .bind(...query.binds).first();
   return row !== null;
 }
 

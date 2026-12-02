@@ -3,6 +3,7 @@ export { webPushConfiguration } from "./outbox";
 import { parseTimestamp } from "@/lib/format";
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import type { AppRuntime } from "@/app/.server/runtime";
+import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import { findUserById } from "@/app/.server/db/users";
 import { isUnreadInboxItem } from "@/app/.server/db/inbox";
 import { isUnreadDirectMessage } from "@/app/.server/db/messages";
@@ -15,14 +16,32 @@ type SubscriptionRow = {
   categories_json: string; inbox_after_id: number; message_after_id: number;
 };
 
-async function eligibleRecipient(runtime: AppRuntime, subscription: SubscriptionRow, kind: "inbox" | "messages", id: number) {
-  const user = await findUserById(runtime, subscription.user_id);
+type FanoutCache = {
+  users: Map<number, Promise<ArchiveUser | null>>;
+  eligibility: Map<string, Promise<ArchiveUser | null>>;
+};
+
+async function eligibleRecipient(runtime: AppRuntime, subscription: SubscriptionRow, kind: "inbox" | "messages", id: number, cache?: FanoutCache) {
+  let userPromise = cache?.users.get(subscription.user_id);
+  if (!userPromise) {
+    userPromise = findUserById(runtime, subscription.user_id);
+    cache?.users.set(subscription.user_id, userPromise);
+  }
+  const user = await userPromise;
   if (!user || user.status !== "active") return null;
   const available = availablePushCategories(user.preferences);
   const categories = (JSON.parse(subscription.categories_json) as PushCategory[]).filter(category => available.includes(category));
-  const unread = kind === "inbox" ? await isUnreadInboxItem(runtime, user, id, categories)
-    : categories.includes("messages") && await isUnreadDirectMessage(runtime, user.id, id);
-  return unread ? user : null;
+  if (!categories.length) return null;
+  const key = `${subscription.user_id}:${[...categories].sort().join(",")}`;
+  const cached = cache?.eligibility.get(key);
+  if (cached) return cached;
+  const check = (async () => {
+    const unread = kind === "inbox" ? await isUnreadInboxItem(runtime, user, id, categories)
+      : categories.includes("messages") && await isUnreadDirectMessage(runtime, user.id, id);
+    return unread ? user : null;
+  })();
+  cache?.eligibility.set(key, check);
+  return check;
 }
 
 export async function consumeWebPush(batch: MessageBatch<unknown>, runtime: AppRuntime, now = Date.now()) {
@@ -79,8 +98,9 @@ export async function consumeWebPush(batch: MessageBatch<unknown>, runtime: AppR
             .bind(...(broadcast ? [] : [source.recipient_user_id]), job.afterSubscriptionId ?? 0, job.id).all<SubscriptionRow>();
           const selected = candidates.results.slice(0, 10);
           const tasks: MessageSendRequest<WebPushJob>[] = [];
+          const cache: FanoutCache = { users: new Map(), eligibility: new Map() };
           for (const subscription of selected) {
-            if (await eligibleRecipient(runtime, subscription, kind, job.id)) tasks.push({ body: { kind: "deliver", eventKind: kind,
+            if (await eligibleRecipient(runtime, subscription, kind, job.id, cache)) tasks.push({ body: { kind: "deliver", eventKind: kind,
               id: job.id, subscriptionId: subscription.id, sessionId: subscription.session_id, userId: subscription.user_id } });
           }
           if (candidates.results.length > selected.length) tasks.push({ body: { ...job, afterSubscriptionId: selected[selected.length - 1].id } });

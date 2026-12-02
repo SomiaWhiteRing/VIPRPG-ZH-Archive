@@ -25,6 +25,7 @@ export async function putBlob(
   contentTypeHint = "application/octet-stream",
 ): Promise<R2Object> {
   return getArchiveBucket(runtime).put(blobKey(sha256), body, {
+    sha256,
     httpMetadata: {
       contentType: contentTypeHint,
     },
@@ -49,6 +50,7 @@ export async function putCorePack(
   sizeBytes: number,
 ): Promise<R2Object> {
   return getArchiveBucket(runtime).put(corePackKey(sha256), body, {
+    sha256,
     httpMetadata: {
       contentType: "application/zip",
     },
@@ -72,6 +74,7 @@ export async function putManifest(
     manifestKey(manifestSha256),
     manifestJson,
     {
+      sha256: manifestSha256,
       httpMetadata: {
         contentType: "application/json; charset=utf-8",
       },

@@ -62,19 +62,17 @@ export async function refreshSessionCookie(
   const now = Math.floor(Date.now() / 1000);
   if (expiresAt <= now) return;
   const renewBefore = now + SESSION_TTL_SECONDS - SESSION_RENEWAL_SECONDS;
-  if (expiresAt <= renewBefore) {
-    const renewed = await runtime.db.prepare(`
-      UPDATE user_sessions SET expires_at = ?
-      WHERE id = ? AND revoked_at IS NULL AND datetime(expires_at) > CURRENT_TIMESTAMP
-        AND unixepoch(expires_at) <= ?
-      RETURNING id
-    `).bind(new Date((now + SESSION_TTL_SECONDS) * 1000).toISOString(), sessionId, renewBefore)
-      .first<{ id: number }>();
-    if (!renewed) return;
-    expiresAt = now + SESSION_TTL_SECONDS;
-  }
+  if (expiresAt > renewBefore) return;
+  const renewed = await runtime.db.prepare(`
+    UPDATE user_sessions SET expires_at = ?
+    WHERE id = ? AND revoked_at IS NULL AND datetime(expires_at) > CURRENT_TIMESTAMP
+      AND unixepoch(expires_at) <= ?
+    RETURNING id
+  `).bind(new Date((now + SESSION_TTL_SECONDS) * 1000).toISOString(), sessionId, renewBefore)
+    .first<{ id: number }>();
+  if (!renewed) return;
   return serializeCookie(SESSION_COOKIE_NAME, token, {
-    maxAge: expiresAt - now,
+    maxAge: SESSION_TTL_SECONDS,
     requestUrl: runtime.request.url,
   });
 }

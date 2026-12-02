@@ -46,17 +46,32 @@ export async function hashRequestFingerprint(
   return hmacSha256(runtime, ["request-fingerprint", value].join(":"));
 }
 
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
+
+function getHmacKey(secret: string): Promise<CryptoKey> {
+  let cached = hmacKeyCache.get(secret);
+  if (!cached) {
+    if (hmacKeyCache.size >= 8) hmacKeyCache.clear();
+    cached = crypto.subtle.importKey(
+      "raw",
+      toArrayBuffer(utf8Encode(secret)),
+      {
+        name: "HMAC",
+        hash: "SHA-256",
+      },
+      false,
+      ["sign"],
+    );
+    hmacKeyCache.set(secret, cached);
+    cached.catch(() => {
+      if (hmacKeyCache.get(secret) === cached) hmacKeyCache.delete(secret);
+    });
+  }
+  return cached;
+}
+
 async function hmacSha256(runtime: AppRuntime, value: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    toArrayBuffer(utf8Encode(getAuthSecret(runtime))),
-    {
-      name: "HMAC",
-      hash: "SHA-256",
-    },
-    false,
-    ["sign"],
-  );
+  const key = await getHmacKey(getAuthSecret(runtime));
   const signature = await crypto.subtle.sign(
     "HMAC",
     key,

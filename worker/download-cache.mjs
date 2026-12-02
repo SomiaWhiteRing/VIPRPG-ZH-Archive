@@ -62,10 +62,7 @@ async function readSlot(bucket, cache, method, rangeHeader, parseRange, prepared
       });
     }
   } else {
-    const metadata = await bucket.head(cache.objectKey);
-    const interval = cachedInterval(metadata, cache, cache.maxBytes);
-    if (!interval || interval.start !== 0 || interval.end !== interval.size - 1) return null;
-    object = await bucket.get(cache.objectKey, { onlyIf: { etagMatches: metadata.etag } });
+    object = await bucket.get(cache.objectKey);
   }
   const interval = cachedInterval(object, cache, cache.maxBytes);
   if (!interval || (range && (interval.start !== originalStart || range.end > interval.end)) ||
@@ -211,21 +208,26 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
     const part = { start: offset, end: Math.min(end, (Math.floor(offset / downloadCacheMaxBytes) + 1) * downloadCacheMaxBytes - 1) };
     const slot = downloadCacheSegment(cache, offset);
     let object;
+    let prefetchedHead;
+    let prefetchedAt = 0;
     try {
-      object = await readBucket.head(slot.objectKey);
+      const rawHead = await readBucket.head(slot.objectKey);
+      prefetchedHead = rawHead;
+      prefetchedAt = Date.now();
+      object = rawHead;
       const interval = cachedInterval(object, cache, slot.maxBytes);
       if (!interval || interval.size !== zipSize || interval.start > part.start || interval.end < part.end) object = null;
     } catch (error) {
       console.warn("Shared download segment metadata failed", error?.message ?? error);
     }
-    parts.push({ part, slot, object });
+    parts.push({ part, slot, object, prefetchedHead, prefetchedAt });
     offset = part.end + 1;
   }
   const { readable, writable } = new FixedLengthStream(end - start + 1);
   const writer = writable.getWriter();
   const completion = (async () => {
     try {
-      for (const { part, slot, object } of parts) {
+      for (const { part, slot, object, prefetchedHead, prefetchedAt } of parts) {
         let cached;
         try {
           cached = object && await readSlot(readBucket, { digest: cache.digest, ...slot }, "GET",
@@ -245,9 +247,11 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
           built = build(part);
           // Attach a rejection handler before awaiting storage metadata.
           built.completion.catch(() => undefined);
+          const freshHead = bucket === readBucket && prefetchedAt > 0 && Date.now() - prefetchedAt < 500
+            ? prefetchedHead : undefined;
           response = await cacheDownloadResponse(bucket, { digest: cache.digest, slots: [slot] },
             new Response(built.readable, { headers: { "Content-Length": String(part.end - part.start + 1) } }),
-            estimatedR2GetCount, zipSize, part, ctx);
+            estimatedR2GetCount, zipSize, part, ctx, freshHead);
         }
         const reader = response.body.getReader();
         let delivered = 0;
@@ -296,7 +300,7 @@ export async function writeDownloadCache(bucket, cache, response, estimatedR2Get
   }
 }
 
-export async function cacheDownloadResponse(bucket, cache, response, estimatedR2GetCount, zipSize, range, ctx) {
+export async function cacheDownloadResponse(bucket, cache, response, estimatedR2GetCount, zipSize, range, ctx, prefetchedHead) {
   const size = Number(response.headers.get("Content-Length"));
   const slot = cache.slots.find((candidate) => size > 0 && size <= candidate.maxBytes);
   if (!slot) return response;
@@ -307,7 +311,7 @@ export async function cacheDownloadResponse(bucket, cache, response, estimatedR2
   try {
     // Avoid replacing a freshly completed object across isolates. Also preserve
     // wider intervals of this immutable variant when a concurrent build ends.
-    const object = await bucket.head(slot.objectKey);
+    const object = prefetchedHead !== undefined ? prefetchedHead : await bucket.head(slot.objectKey);
     const age = object ? Date.now() - new Date(object.uploaded).getTime() : Infinity;
     const interval = cachedInterval(object, cache, slot.maxBytes);
     if (age < 1000 || (object?.customMetadata?.cacheDigest !== cache.digest && age < 60_000) ||
