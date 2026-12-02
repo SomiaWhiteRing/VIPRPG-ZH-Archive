@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.02-kai-battle-start.1",
-  "revision": "02551ddcc01467e418a7fc0311b6c311640814df",
-  "build": "nightly-web-46823648509",
+  "version": "2026.12.02-kai-normal-attack.1",
+  "revision": "9e6691562cacfd29c096612f54bc46512b1de7de",
+  "build": "nightly-web-46869567250",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "331aaab05843d49a08b5779e83d2c704ea62b91804c50a0a5369cec09ad62913",
+  "archiveSha256": "5679cd5a7683d74b2374051cc89ad78195a9cdffd0f86ee2e218846c1e086c22",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
