@@ -1,3 +1,4 @@
+import { publicDocumentRoute } from "./worker/public-document-route";
 import { productionDocumentHandler } from "./app/.server/document-handler";
 export { PublicReadModels } from "./worker/public-read-models";
 import { Hono } from "hono";
@@ -44,13 +45,13 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   // A function build asks React Router to derive its route matcher on every call.
   // Production builds are immutable for the lifetime of this Worker isolate.
   const url = new URL(request.url);
-  if (request.method === "GET" && url.origin === runtime.origin && !url.search &&
+  if (request.method === "GET" && url.origin === runtime.origin &&
       !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
       request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
-      /^(?:\/|\/explore|\/games\/[1-9]\d*|\/creators\/[1-9]\d*|\/characters\/[1-9]\d*(?:\/works)?)$/.test(url.pathname)) {
+      publicDocumentRoute(url)) {
     runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
     const response = runtime.env.PUBLIC_READ_MODELS
-      ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}`)
+      ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}${url.search}`)
         .fetch(new Request(url, { headers: { "Accept-Language": runtime.uiLocale } }))
       : await (await productionDocumentHandler()).handler(request, context);
     const analytics = getSiteAnalyticsConfig(runtime);

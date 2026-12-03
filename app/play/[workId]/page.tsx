@@ -55,7 +55,7 @@ export async function loader(args: LoaderFunctionArgs) {
     throwNotFound();
   }
 
-  const work = await getGameWorkDetail(runtime, workId);
+  const work = await getGameWorkDetail(runtime, workId, "play");
   if (!work) throwNotFound();
 
   const current = work.archiveVersions.find((archive) => archive.isCurrent);
@@ -81,11 +81,17 @@ export async function loader(args: LoaderFunctionArgs) {
 
   const metadata = await readWebPlayMetadata(runtime, record);
 
+  if (runtime.publicDocumentVersion) {
+    runtime.temporaryPlayIdentity = [metadata.netplayEndpoint, metadata.gyokuroLegacyEndpoint, ...Object.values(metadata.netplaySpaces ?? {})]
+      .some(endpoint => endpoint?.includes("/identity/"));
+  }
   return {
-    record,
+    archiveId: record.id,
     locale: runtime.uiLocale,
     currentUser: pickPageFields(currentUser, ["id"]),
-    work,
+    work: pickPageFields(work, ["id", "originalTitle", "chineseTitle", "coverBlobSha256", "engineFamily", "language",
+      "usesUnsupportedManiac", "aliases", "creators", "genre", "referenceDuration", "moreInfo", "maintainers",
+      "originalReleaseDate", "originalReleasePrecision", "downloadSizeBytes"]),
     community,
     comments,
     canPinComments,
@@ -106,7 +112,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 
 export default function WebPlayPage() {
   const t = useMessages();
-  const { record, currentUser, work, community: initialCommunity, comments, canPinComments, collections: initialCollections, current, metadata } =
+  const { archiveId, currentUser, work, community: initialCommunity, comments, canPinComments, collections: initialCollections, current, metadata } =
     useLoaderData<typeof loader>();
   const favorite = useWorkFavorite(initialCommunity);
   const { community } = favorite;
@@ -121,7 +127,7 @@ export default function WebPlayPage() {
       coverBlobSha256={work.coverBlobSha256} engineFamily={work.engineFamily} language={work.language}
       tabs={[{ href: `/games/${work.id}`, label: t("work.overview") }]} />
     <div className="mx-auto max-w-md py-8">
-      <LocalInstallButton id={record.id} bytes={metadata.installTotalSizeBytes} title={metadata.title} workId={work.id} coverBlobSha256={work.coverBlobSha256} />
+      <LocalInstallButton id={archiveId} bytes={metadata.installTotalSizeBytes} title={metadata.title} workId={work.id} coverBlobSha256={work.coverBlobSha256} />
     </div>
   </DetailPageShell>;
   return (

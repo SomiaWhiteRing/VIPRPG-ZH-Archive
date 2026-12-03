@@ -542,6 +542,7 @@ export async function searchGameWorks(
 export async function getGameWorkDetail(
   runtime: AppRuntime,
   id: number,
+  purpose: "detail" | "play" = "detail",
 ): Promise<GameWorkDetail | null> {
   const access = workReadCondition(await getCurrentUser(runtime));
   const row = await getD1(runtime)
@@ -553,7 +554,7 @@ export async function getGameWorkDetail(
   if (!row) return null;
   if (row.status === "published" && row.audience === "public") runtime.memo.set(`public-target:work:${row.id}`, true);
   const [collections, playerSize, counts, plays] = await Promise.all([
-    loadWorkCollections(runtime, row.id),
+    loadWorkCollections(runtime, row.id, purpose),
     sharedPlayerSize(runtime, [row]),
     viewCounts(runtime, "work", [row.id]),
     viewCounts(runtime, "play", [row.id], { [row.id]: row.legacy_player_count }),
@@ -2114,9 +2115,10 @@ type WorkCollections = {
 async function loadWorkCollections(
   runtime: AppRuntime,
   workId: number,
+  purpose: "detail" | "play" = "detail",
 ): Promise<WorkCollections> {
   const database = getD1(runtime);
-  const results = await database.batch([
+  const statements = [
     database
       .prepare(`SELECT title FROM work_titles WHERE work_id=? ORDER BY id`)
       .bind(workId),
@@ -2183,7 +2185,11 @@ async function loadWorkCollections(
           ORDER BY CASE tr.target_role WHEN 'original' THEN 0 ELSE 1 END,title,w.id,tr.id`,
       )
       .bind(workId),
-  ]);
+  ];
+  // The player sidebar displays aliases, staff and the current archive. Do not load other detail-page collections.
+  const selected = purpose === "play" ? [0, 3, 6] : statements.map((_, index) => index);
+  const batch = await database.batch(selected.map(index => statements[index]));
+  const results = Object.fromEntries(selected.map((index, position) => [index, batch[position]]));
   const characters = batchRows<
     CharacterPortraitRow & {
       id: number;
@@ -2322,8 +2328,8 @@ async function loadWorkCollections(
   };
 }
 
-function batchRows<T>(result: D1Result): T[] {
-  return (result.results ?? []) as T[];
+function batchRows<T>(result: D1Result | undefined): T[] {
+  return (result?.results ?? []) as T[];
 }
 const RELATED_COVER_SQL = `(
   SELECT ma.blob_sha256

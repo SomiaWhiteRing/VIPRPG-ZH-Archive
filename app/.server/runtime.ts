@@ -12,6 +12,7 @@ export type AppRuntime = {
   uiLocale: UiLocale;
   memo: Map<string, unknown>;
   publicDocumentVersion?: string;
+  temporaryPlayIdentity?: boolean;
   publicCounts?: Map<string, { kind: import("@/lib/view-stats").StatKind; id: number; fallback: number; count: number }>;
   sessionCookieRefresh?: SessionCookieRefresh;
 };

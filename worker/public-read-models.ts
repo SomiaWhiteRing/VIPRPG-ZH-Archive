@@ -1,9 +1,11 @@
+import { publicDocumentRoute } from "./public-document-route";
 import { DurableObject } from "cloudflare:workers";
 import { RouterContextProvider } from "react-router";
 import { productionDocumentHandler } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
 import { runtimeContext } from "../app/.server/router-context";
 import { buildPublicFilterSnapshot, type PublicFilterSnapshot } from "../app/.server/db/public-game-filter-index";
+import { loadCharacterIndex } from "../app/.server/db/character-index";
 import { viewCounts } from "../app/.server/views/service";
 import type { StatKind } from "../lib/view-stats";
 
@@ -13,6 +15,30 @@ type Rendered = { bytes: ArrayBuffer; status: number; headers: [string, string][
 export class PublicReadModels extends DurableObject<CloudflareEnv> {
   private catalog?: { revision: number; task: Promise<PublicFilterSnapshot> };
   private rendering?: { stamp: string; task: Promise<Rendered> };
+
+  private characters?: { stamp: string; task: ReturnType<typeof loadCharacterIndex> };
+
+  async characterIndex(stamp: string) {
+    if (this.characters?.stamp === stamp) return this.characters.task;
+    const task = this.readCharacters(stamp);
+    this.characters = { stamp, task };
+    try { return await task; }
+    catch (error) {
+      if (this.characters?.task === task) this.characters = undefined;
+      throw error;
+    }
+  }
+
+  private async readCharacters(stamp: string) {
+    const key = "public-index/v1/characters.json";
+    const stored = await this.env.ARCHIVE_BUCKET.get(key).catch(() => null);
+    if (stored?.customMetadata?.stamp === stamp) return stored.json<Awaited<ReturnType<typeof loadCharacterIndex>>>();
+    await stored?.body.cancel();
+    const data = await loadCharacterIndex(createRuntime(new Request(this.env.APP_ORIGIN), this.env, this.ctx));
+    await this.env.ARCHIVE_BUCKET.put(key, JSON.stringify(data), { customMetadata: { stamp } })
+      .catch(error => console.error("Character index store failed", error));
+    return data;
+  }
 
   async filterIndex(revision: number) {
     if (this.catalog?.revision === revision) return this.catalog.task;
@@ -38,20 +64,24 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
 
   async fetch(request: Request) {
     const url = new URL(request.url);
-    const route = /^\/(games|creators|characters)\/([1-9]\d*)(\/works)?$/.exec(url.pathname);
-    if (url.origin !== this.env.APP_ORIGIN || url.search || request.method !== "GET" ||
-        request.headers.has("Cookie") || request.headers.has("Authorization") ||
-        (route ? route[3] && route[1] !== "characters" : !["/", "/explore"].includes(url.pathname)))
+    const route = publicDocumentRoute(url);
+    if (!route || url.origin !== this.env.APP_ORIGIN || request.method !== "GET" ||
+        request.headers.has("Cookie") || request.headers.has("Authorization"))
       return new Response(null, { status: 404 });
     const runtime = createRuntime(request, this.env, this.ctx);
     runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
-    const source = route?.[1] === "games" ? "public_works" : route?.[1] === "creators" ? "creators" : "characters";
-    const visible = route ? ` AND EXISTS(SELECT 1 FROM ${source} WHERE id=?${source === "creators" ? " AND public_at IS NOT NULL" : ""})` : "";
+    const { section, id } = route;
+    const table = section === "games" || section === "play" ? "public_works" : section === "discussions" ? "forum_public_topics"
+      : section === "creators" ? "creators" : "characters";
+    const visible = id ? ` AND EXISTS(SELECT 1 FROM ${table} WHERE id=?1${section === "creators" ? " AND public_at IS NOT NULL" : ""})` : "";
+    const forumStamp = section === "discussions" ? "COALESCE((SELECT revision FROM forum_document_revisions WHERE topic_id=?1),0)" :
+      !section || section === "explore" ? "d.forum_revision" : "0";
     const started = Date.now();
-    const state = await this.env.DB.prepare(`SELECT d.revision,c.revision AS catalog,t.revision AS taxonomy,d.forum_revision AS forum
+    const revision = section === "discussions" || (section === "characters" && !id) ? "d.shared_display_revision" : "d.revision";
+    const state = await this.env.DB.prepare(`SELECT ${revision} AS revision,c.revision AS catalog,t.revision AS taxonomy,${forumStamp} AS forum
       FROM public_document_revision d,public_catalog_revision c,character_index_revision t
       WHERE d.id=1 AND c.id=1 AND t.id=1${visible}`)
-      .bind(...(route ? [Number(route[2])] : [])).first<{ revision: number; catalog: number; taxonomy: number; forum: number }>();
+      .bind(...(id ? [id] : [])).first<{ revision: number; catalog: number; taxonomy: number; forum: number }>();
     const gateMs = Date.now() - started;
     const render = async () => {
       const context = new RouterContextProvider();
@@ -62,8 +92,8 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     if (!state) return render();
 
     // Anonymous homepage draws also change at UTC midnight.
-    const stamp = [runtime.publicDocumentVersion, state.revision, state.catalog, state.taxonomy, route ? 0 : state.forum, route ? 0 : Math.floor(Date.now() / 86400000)].join("/");
-    const key = `public-html/v1/${runtime.uiLocale}${url.pathname.replace(/\/$/, "")}/index.html`;
+    const stamp = [runtime.publicDocumentVersion, state.revision, section === "discussions" ? 0 : state.catalog, state.taxonomy, state.forum, !section || section === "explore" ? Math.floor(Date.now() / 86400000) : 0].join("/");
+    const key = `public-html/v1/${runtime.uiLocale}${url.pathname.replace(/\/$/, "")}${url.search ? "/variants/" + encodeURIComponent(url.search.slice(1)) : ""}/index.html`;
     const saved = await this.ctx.storage.get<DocumentState>("document");
     if (saved?.stamp === stamp && await this.countsMatch(runtime, saved)) {
       const readStarted = Date.now();
@@ -107,7 +137,7 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     const response = await render();
     const bytes = await response.arrayBuffer(), headers = Array.from(response.headers.entries());
     const renderMs = Date.now() - renderStarted;
-    if (response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html") &&
+    if (!runtime.temporaryPlayIdentity && response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html") &&
         !response.headers.has("Set-Cookie") && !response.headers.has("Vary")) {
       try {
         const object = await runtime.bucket.put(key, bytes, { httpMetadata: { contentType: "text/html; charset=utf-8" } });

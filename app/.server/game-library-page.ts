@@ -1,8 +1,7 @@
 import { getCurrentUser } from "./auth/current-user";
 import { publicGameFilterMatches } from "./db/public-game-filter-index";
 import { countGameWorks, listGameWorks, searchUserWorks } from "@/app/.server/db/game-library";
-import { findPublicUserById } from "@/app/.server/db/users";
-import { getPublicCharacterSummary, getPublicTagSummary } from "@/app/.server/db/taxonomy-library";
+import { getPublicTagSummary } from "@/app/.server/db/taxonomy-library";
 import { parsePositiveId } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { stringParam } from "@/lib/params";
@@ -83,10 +82,10 @@ export async function loadGameLibrary(
         : getPublicTagSummary(runtime, tag)
         : Promise.resolve(null),
       character
-        ? getPublicCharacterSummary(runtime, character)
+        ? runtime.db.prepare("SELECT primary_name AS primaryName FROM characters WHERE id=?").bind(character).first<{ primaryName: string }>()
         : Promise.resolve(null),
       userList?.kind === "favorite" ? listUserTags(runtime, { userId: userList.userId, publicOnly: userList.publicOnly, limit: 60 }) : Promise.resolve([]),
-      uploader ? findPublicUserById(runtime, uploader) : Promise.resolve(null),
+      uploader ? runtime.db.prepare("SELECT display_name AS displayName FROM users WHERE id=? AND status IN ('active','deleted')").bind(uploader).first<{ displayName: string }>() : Promise.resolve(null),
     ]);
   const activeParams = {
     genre: genre || undefined,

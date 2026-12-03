@@ -32,10 +32,24 @@ function structureStatements(database: D1Database) {
   ];
 }
 
+const settledIndexes = new WeakMap<D1Database, { stamp: string; data: CharacterIndexData }>();
+
 export function readCharacterIndex(
   runtime: AppRuntime,
 ): Promise<CharacterIndexData> {
-  return memoizeRequest(runtime, "character-index", () => loadCharacterIndex(runtime));
+  return memoizeRequest(runtime, "character-index", async () => {
+    const shared = runtime.env.PUBLIC_READ_MODELS;
+    if (!shared) return loadCharacterIndex(runtime);
+    const stamp = await runtime.db.prepare(`SELECT d.shared_display_revision || '/' || t.revision || '/' || c.revision AS stamp
+      FROM public_document_revision d,character_index_revision t,public_catalog_revision c
+      WHERE d.id=1 AND t.id=1 AND c.id=1`).first<string>("stamp");
+    const cached = settledIndexes.get(runtime.db);
+    if (stamp === null) return loadCharacterIndex(runtime);
+    if (cached?.stamp === stamp) return cached.data;
+    const data = await shared.getByName("character-index").characterIndex(stamp);
+    settledIndexes.set(runtime.db, { stamp, data });
+    return data;
+  });
 }
 
 export function readCharacterIndexStructure(
@@ -52,7 +66,7 @@ export function readCharacterIndexStructure(
   });
 }
 
-async function loadCharacterIndex(
+export async function loadCharacterIndex(
   runtime: AppRuntime,
 ): Promise<CharacterIndexData> {
   const [{ categories, memberships, sources }, { commentCounts, materialCounts }, characters] = await Promise.all([

@@ -65,30 +65,43 @@ export async function listNetplayReplays(
       ? "JOIN (SELECT DISTINCT match_id FROM netplay_match_seats WHERE user_id=?1) mine ON mine.match_id=m.match_id"
       : "";
   const snapshotSql = "COALESCE(?3,(SELECT MAX(serial) FROM netplay_replay_catalog))";
+  const key = JSON.stringify([space, relatedSpaces, workId, ruleset, favorites, scope, favorites || scope === "mine" ? userId : null]);
   const { results } = await runtime.db.prepare(`WITH
+    clock AS MATERIALIZED (SELECT replay_revision AS generation,${snapshotSql} AS snapshot FROM public_document_revision WHERE id=1),
+    cached AS MATERIALIZED (SELECT total FROM netplay_replay_page_counts n,clock
+      WHERE n.filter_key=?9 AND n.generation=clock.generation AND n.snapshot=clock.snapshot),
     editions AS MATERIALIZED (
       SELECT id FROM works WHERE netplay_space_id=?2 OR netplay_space_id IN (SELECT value FROM json_each(?6))
       UNION SELECT work_id FROM work_netplay_slot_bindings WHERE space_id=?2 OR space_id IN (SELECT value FROM json_each(?6))
       UNION SELECT ?7
     ),
-    eligible AS MATERIALIZED (
+    eligible AS NOT MATERIALIZED (
       SELECT m.match_id AS id,m.started_at,${relatedSpaces !== null ? recordedRuleset : "NULL"} AS ruleset
-      FROM netplay_replay_catalog m
+      FROM netplay_replay_catalog m ${!favorites && scope === "all" ? "INDEXED BY netplay_replay_catalog_by_date" : ""}
       ${replaySeats} ${selection}
       ${relatedSpaces !== null ? recordedMatch : ""}
-      WHERE m.serial<=${snapshotSql} AND ${availableReplay}
+      WHERE m.serial<=(SELECT snapshot FROM clock) AND ${availableReplay}
         ${ruleset ? `AND (${recordedRuleset})=?8` : ""}
         AND (?2 IS NULL AND ?7 IS NULL OR a.work_id IN editions OR b.work_id IN editions)
     ),
     page AS MATERIALIZED (
       SELECT id,started_at,ruleset FROM eligible ORDER BY started_at DESC,id DESC LIMIT ?4 OFFSET ?5
     )
-    SELECT ${replayColumns},page.ruleset,(SELECT COUNT(*) FROM eligible) AS total,${snapshotSql} AS snapshot
-    FROM page JOIN netplay_replay_catalog m ON m.match_id=page.id
+    SELECT ${replayColumns},page.ruleset,clock.generation,clock.snapshot,
+      EXISTS(SELECT 1 FROM cached) AS reused, COALESCE((SELECT total FROM cached),(SELECT COUNT(*) FROM eligible)) AS total
+    FROM page CROSS JOIN clock JOIN netplay_replay_catalog m ON m.match_id=page.id
     ${replaySeats} ${replayViewerJoins}
     ORDER BY page.started_at DESC,page.id DESC`)
-    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE, JSON.stringify(relatedSpaces), workId, ...(ruleset ? [ruleset] : []))
-    .all<ReplayRow & { total: number; snapshot: number }>();
+    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE, JSON.stringify(relatedSpaces), workId, ruleset ?? null, key)
+    .all<ReplayRow & { total: number; snapshot: number; generation: number; reused: number }>();
+  const first = results[0];
+  if (first && !first.reused) {
+    // The generation is checked inside every read, including reads from another isolate.
+    runtime.execution.waitUntil(runtime.db.prepare(`INSERT INTO netplay_replay_page_counts(filter_key,generation,snapshot,total)
+      VALUES(?,?,?,?) ON CONFLICT(filter_key) DO UPDATE SET generation=excluded.generation,snapshot=excluded.snapshot,total=excluded.total
+      WHERE (excluded.generation,excluded.snapshot) >= (netplay_replay_page_counts.generation,netplay_replay_page_counts.snapshot)`)
+      .bind(key, first.generation, first.snapshot, first.total).run().catch(error => console.error("Replay count store failed", error)));
+  }
   const pages = Math.ceil((results[0]?.total ?? 0) / REPLAY_PAGE_SIZE);
   const entries = await Promise.all(results.map(async row => {
     const entry = replaySummary(row, language);
