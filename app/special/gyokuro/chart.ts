@@ -1,7 +1,7 @@
 import type { BitmapFont } from "./bitmap-font";
 
 export const chartWidth = 320;
-export const chartHeight = (rows: number, extra = 0) => 125 + 34 * rows + extra;
+export const chartHeight = (rows: number, extra = 0) => 105 + 34 * rows + extra;
 const pixelTextWidth = (font: BitmapFont, text: string) => [...text].reduce((width, char) => width + font(char).advance, 0);
 
 export type ChartText = {
@@ -45,13 +45,13 @@ export function layoutChartHeader(labels: ChartText, scope: ScopeLabel, font: Bi
   const caption = fitScopeLabel(scope, 280, font);
   const scopeWidth = caption.width + 16;
   const dateWidth = pixelTextWidth(font, labels.dates) + 16;
-  const dates = { x: 308 - dateWidth, y: 67, w: dateWidth, h: 24 };
+  const dates = { x: 308 - dateWidth, y: 47, w: dateWidth, h: 24 };
   const available = dates.x - 6 - (15 + Math.min(80, pixelTextWidth(font, labels.matches)) + 6);
   const extra = scopeWidth > available ? 28 : 0;
   return {
     dates, sort, extra, titleTextWidth,
     title: { x: titleX, y: 10, w: 22 + titleTextWidth + versionWidth, h: 34 },
-    scope: { x: (extra ? 308 : dates.x - 6) - scopeWidth, y: 67 + extra, w: scopeWidth, h: 24, caption },
+    scope: { x: (extra ? 308 : dates.x - 6) - scopeWidth, y: dates.y + extra, w: scopeWidth, h: 24, caption },
   };
 }
 
@@ -165,15 +165,15 @@ export function drawGyokuroChart(
   text(labels.version, title.x + 17 + titleTextWidth, title.y + 16, colors.blue);
   frame(sort.x, sort.y, sort.w, sort.h, focus === "sort" ? colors.white : colors.blue, colors.ink);
   text(labels.sort, sort.x + Math.floor(sort.w / 2), sort.y + 4, colors.white, { align: "center", maxWidth: sort.w - 8 });
-  text(labels.matches, 15, 73, colors.white, { maxWidth: 80 });
+  text(labels.matches, 15, dates.y + 6, colors.white, { maxWidth: 80 });
   frame(dates.x, dates.y, dates.w, dates.h, focus === "dates" ? colors.white : colors.blue, colors.ink);
   text(labels.dates, dates.x + Math.floor(dates.w / 2), dates.y + 6, colors.white, { align: "center", maxWidth: dates.w - 16 });
   frame(scope.x, scope.y, scope.w, scope.h, focus === "scope" ? colors.white : colors.blue, colors.ink);
   drawScopeLabel(ctx, painter, scope.caption, avatar, scope.x, scope.y, scope.w, scope.h);
-  rect(12, 92 + extra, 296, 1, colors.border);
+  rect(12, 72 + extra, 296, 1, colors.border);
 
   ctx.save();
-  ctx.translate(0, 20 + extra);
+  ctx.translate(0, extra);
   text(labels.fighter, 17, 79, colors.white, { maxWidth: 42 });
   text(labels.usage, 64, 79, colors.blue, { maxWidth: 64 });
   text(`0-${usageMax}%`, 172, 79, colors.dim, { align: "right", maxWidth: 42 });
