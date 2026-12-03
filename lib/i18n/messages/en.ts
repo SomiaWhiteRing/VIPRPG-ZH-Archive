@@ -1,6 +1,7 @@
 export const en = {
   "gyokuro.title": "Gyokuro Match Stats",
   "gyokuro.chart": "Match Stats",
+  "gyokuro.version": "Select version",
   "gyokuro.all": "All",
   "gyokuro.exclusionSuffix": " excluded",
   "gyokuro.scope": "Scope",

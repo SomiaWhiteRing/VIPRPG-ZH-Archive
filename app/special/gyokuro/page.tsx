@@ -16,7 +16,7 @@ import { loadGyokuroFont, type BitmapFont } from "./bitmap-font";
 import { chartHeight, chartPercent, chartWidth, colors, drawGyokuroChart, layoutChartHeader, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutPage, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
 import { GyokuroDrawer } from "./drawer";
-import { defaultStatsStart, fighters as classicFighters, fightersV12, type GyokuroRuleset, type Scope } from "./model";
+import { defaultStatsStart, fighters as classicFighters, fightersV12, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
 
 const DAY = 86_400_000;
 const SITE_UTC_OFFSET = 8 * 60 * 60 * 1000;
@@ -40,7 +40,8 @@ export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
   const user = await getCurrentUser(runtime);
   const params = new URL(args.request.url).searchParams;
-  const ruleset: GyokuroRuleset = params.get("version") === "1.1.0" ? "1.1.0" : "1.2.0";
+  const version = params.get("version");
+  const ruleset = gyokuroRulesets.find(ruleset => ruleset === version) ?? mainGyokuroRuleset;
   let from = parseDay(params.get("from"));
   let to = parseDay(params.get("to"));
   if (from && to && from.milliseconds > to.milliseconds) [from, to] = [to, from];
@@ -134,7 +135,7 @@ export default function GyokuroStatsPage() {
   const lastDay = filter.to || (stats.latest === null ? "" : formatDateKey(new Date(stats.latest)));
   const sharedYear = firstDay.slice(0, 4) === lastDay.slice(0, 4);
   const labels = {
-    title: t("gyokuro.chart"), version: `v${ruleset}`,
+    title: t("gyokuro.chart"), version: ruleset === mainGyokuroRuleset ? "" : `v${ruleset}`,
     sort: t(sort === "usage" ? "gyokuro.usageOrder" : "gyokuro.winOrder"),
     matches: t("gyokuro.matches", { count: stats.matches.toLocaleString(locale) }),
     dates: [firstDay, lastDay].filter(Boolean).map(day => day.slice(sharedYear ? 5 : 0).replaceAll("-", "/")).join("-"),
@@ -144,7 +145,7 @@ export default function GyokuroStatsPage() {
   };
   const header = font ? layoutChartHeader(labels, scopeLabel, font) : null;
   const { hits, height } = header ? layoutPage(t, {
-    version: labels.version, personal: !!(personal && viewer), sort: labels.sort, dates: labels.dates, scope: scopeText, header,
+    personal: !!(personal && viewer), sort: labels.sort, dates: labels.dates, scope: scopeText, header,
     rows: rows.length, canExport: !!atlas && (!scopeLabel.avatar || !!avatar),
   }) : { hits: [], height: chartHeight(rows.length) + 42 };
 
@@ -176,16 +177,9 @@ export default function GyokuroStatsPage() {
 
   function activate(id: string, keyboard = false) {
     switch (id) {
-      case "scope": case "dates":
+      case "scope": case "dates": case "version":
         setDrawer({ kind: id, keyboard });
         break;
-      case "version": {
-        const params = new URLSearchParams(searchParams);
-        if (ruleset === "1.2.0") params.set("version", "1.1.0");
-        else params.delete("version");
-        setSearchParams(params, { preventScrollReset: true });
-        break;
-      }
       case "sort":
         setSort(sort === "usage" ? "win" : "usage");
         break;
@@ -245,7 +239,7 @@ export default function GyokuroStatsPage() {
       </div>
       {drawer && font ? <GyokuroDrawer
         kind={drawer.kind} filter={filter} latest={lastDay || formatDateKey(new Date(all.latest ?? Date.now()))} busy={busy}
-        scopeLabels={scopeLabels} font={font} avatar={avatar}
+        scopeLabels={scopeLabels} font={font} avatar={avatar} ruleset={ruleset}
         close={() => setDrawer(null)}
         restore={() => {
           canvas.current?.focus({ preventScroll: true });
@@ -253,6 +247,14 @@ export default function GyokuroStatsPage() {
         }}
         onScope={next => { setScope(next); setDrawer(null); }}
         onDates={query}
+        onVersion={next => {
+          setDrawer(null);
+          if (next === ruleset) return;
+          const params = new URLSearchParams(searchParams);
+          if (next === mainGyokuroRuleset) params.delete("version");
+          else params.set("version", next);
+          setSearchParams(params, { preventScrollReset: true });
+        }}
       /> : null}
     </main>
   );

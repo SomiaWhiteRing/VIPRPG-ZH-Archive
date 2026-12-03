@@ -2,12 +2,12 @@ import type { KeyboardEvent } from "react";
 import type { UiLocale } from "@/lib/i18n/locale";
 import type { useMessages } from "@/lib/i18n/react";
 import type { BitmapFont } from "./bitmap-font";
-import { chartHeight, colors, fitScopeLabel, type FittedScopeLabel, type layoutChartHeader, type pixelPainter, type ScopeLabel } from "./chart";
-import { scopes, type Scope } from "./model";
+import { chartHeight, chartWidth, colors, fitScopeLabel, type FittedScopeLabel, type layoutChartHeader, type pixelPainter, type ScopeLabel } from "./chart";
+import { gyokuroRulesets, scopes, type GyokuroRuleset, type Scope } from "./model";
 
 export type DateFilter = { from: string; to: string };
 export type Calendar = { field: keyof DateFilter; month: number };
-export type DrawerKind = "scope" | "dates";
+export type DrawerKind = "scope" | "dates" | "version";
 export type ScopeLabels = Record<Scope, ScopeLabel>;
 export type Hit = {
   id: string; text: string; label: string; x: number; y: number; w: number; h: number;
@@ -17,7 +17,7 @@ export type Hit = {
 type Messages = ReturnType<typeof useMessages>;
 
 export function layoutPage(t: Messages, options: {
-  version: string; personal: boolean; sort: string; dates: string; scope: string; rows: number; canExport: boolean;
+  personal: boolean; sort: string; dates: string; scope: string; rows: number; canExport: boolean;
   header: ReturnType<typeof layoutChartHeader>;
 }) {
   const { personal, sort, dates, scope, rows, canExport, header } = options;
@@ -25,8 +25,8 @@ export function layoutPage(t: Messages, options: {
   const dateHit = { id: "dates", text: dates, label: t("gyokuro.dates"), ...header.dates };
   const scopeHit = { id: "scope", text: scope, label: scope, disabled: !personal, ...header.scope };
   const hits: Hit[] = [
-    { id: "version", text: options.version, label: options.version, x: 12, y: 46, w: 76, h: 20 },
-    { id: "sort", text: sort, label: sort, x: 223, y: 17, w: 85, h: 21 },
+    { id: "version", text: "", label: t("gyokuro.version"), ...header.title },
+    { id: "sort", text: sort, label: sort, ...header.sort },
     ...(header.extra ? [dateHit, scopeHit] : [scopeHit, dateHit]),
   ];
   hits.push(
@@ -44,14 +44,21 @@ export const shiftMonth = (month: number, offset: number) => {
 
 export function layoutDrawer(
   t: Messages, locale: UiLocale, kind: DrawerKind, dates: DateFilter, calendar: Calendar, busy: boolean,
-  scopeLabels: ScopeLabels, font: BitmapFont,
+  scopeLabels: ScopeLabels, font: BitmapFont, ruleset: GyokuroRuleset,
 ) {
-  const title = t(kind === "scope" ? "gyokuro.scope" : "gyokuro.dates");
+  const title = t(`gyokuro.${kind}`);
+  const width = kind === "version" ? 192 : chartWidth;
   const hits: Hit[] = [];
   function add(id: string, text: string, x: number, y: number, w: number, h: number, extra?: Partial<Hit>) {
     hits.push({ id, text, label: text, x, y, w, h, ...extra });
   }
-  add("close", "X", 272, 4, 36, 36, { label: t("core.action.close") });
+  add("close", "X", width - 48, 4, 36, 36, { label: t("core.action.close") });
+  if (kind === "version") {
+    gyokuroRulesets.forEach((version, index) => {
+      add(version, `v${version}`, 14, 43 + index * 48, 164, 38, { selected: version === ruleset });
+    });
+    return { title, hits, width, height: 142, monthHeading: null };
+  }
   if (kind === "scope") {
     scopes.forEach((scope, index) => {
       const label = scopeLabels[scope];
@@ -59,7 +66,7 @@ export function layoutDrawer(
         label: label.name + label.suffix, caption: fitScopeLabel(label, 280, font),
       });
     });
-    return { title, hits, height: 194, monthHeading: null };
+    return { title, hits, width, height: 194, monthHeading: null };
   }
   (["from", "to"] as const).forEach((field, i) => {
     const label = t(`gyokuro.${field}`);
@@ -90,7 +97,7 @@ export function layoutDrawer(
   }
   add("reset", t("gyokuro.clear"), 12, 369, 146, 38, { disabled: busy });
   add("apply", t("gyokuro.apply"), 162, 369, 146, 38, { selected: true, disabled: busy });
-  return { title, hits, height: 419, monthHeading: { text: month.format(date), weekdays } };
+  return { title, hits, width, height: 419, monthHeading: { text: month.format(date), weekdays } };
 }
 
 export function drawHit(painter: ReturnType<typeof pixelPainter>, hit: Hit, focused: boolean, border = colors.border) {

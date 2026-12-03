@@ -1,7 +1,9 @@
 // Sprite order in the replay-style atlas. Fighter IDs are the game's IDs.
 export const fighters: readonly number[] = [8, 14, 1, 3, 4, 6, 12, 2, 15, 10, 9, 11, 5, 7, 13, 18, 17];
 
-export type GyokuroRuleset = "1.1.0" | "1.2.0";
+export const gyokuroRulesets = ["1.1.0", "1.2.0"] as const;
+export type GyokuroRuleset = (typeof gyokuroRulesets)[number];
+export const mainGyokuroRuleset: GyokuroRuleset = "1.1.0";
 export const fightersV12 = [...fighters, 19];
 
 export const scopes = ["all", "mine", "others"] as const;

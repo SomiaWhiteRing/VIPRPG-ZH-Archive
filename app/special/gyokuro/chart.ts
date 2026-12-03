@@ -38,6 +38,10 @@ export function fitScopeLabel(label: ScopeLabel, maxWidth: number, font: BitmapF
 export type FittedScopeLabel = ReturnType<typeof fitScopeLabel>;
 
 export function layoutChartHeader(labels: ChartText, scope: ScopeLabel, font: BitmapFont) {
+  const sort = { x: 223, y: 17, w: 85, h: 21 };
+  const titleX = 12;
+  const versionWidth = labels.version ? 6 + pixelTextWidth(font, labels.version) : 0;
+  const titleTextWidth = Math.min(pixelTextWidth(font, labels.title) * 2, sort.x - titleX - 8 - 22 - versionWidth);
   const caption = fitScopeLabel(scope, 280, font);
   const scopeWidth = caption.width + 16;
   const dateWidth = pixelTextWidth(font, labels.dates) + 16;
@@ -45,7 +49,8 @@ export function layoutChartHeader(labels: ChartText, scope: ScopeLabel, font: Bi
   const available = dates.x - 6 - (15 + Math.min(80, pixelTextWidth(font, labels.matches)) + 6);
   const extra = scopeWidth > available ? 28 : 0;
   return {
-    dates, extra,
+    dates, sort, extra, titleTextWidth,
+    title: { x: titleX, y: 10, w: 22 + titleTextWidth + versionWidth, h: 34 },
     scope: { x: (extra ? 308 : dates.x - 6) - scopeWidth, y: 67 + extra, w: scopeWidth, h: 24, caption },
   };
 }
@@ -143,7 +148,7 @@ export function drawGyokuroChart(
 ) {
   const painter = pixelPainter(ctx, font);
   const { rect, text, frame } = painter;
-  const { extra, scope, dates } = header;
+  const { extra, scope, dates, sort, title, titleTextWidth } = header;
 
   function meter(x: number, y: number, fraction: number, max: number, color: string) {
     rect(x, y, 108, 5, "#253d50");
@@ -155,12 +160,11 @@ export function drawGyokuroChart(
   rect(0, 0, chartWidth, chartHeight(rows.length, extra), colors.ink);
   ctx.drawImage(atlas, 0, 0, chartWidth, 76, 0, 0, chartWidth, 76);
   rect(0, 0, chartWidth, 76, "#0b101db8");
-  const titleWidth = labels.title.length > 4 ? 172 : 118;
-  frame(12, 10, titleWidth, 34, colors.aqua, colors.ink);
-  text(labels.title, 23, 14, colors.aqua, { scale: 2, maxWidth: titleWidth - 22 });
-  text(labels.version, 18, 49, focus === "version" ? colors.white : colors.blue);
-  frame(223, 17, 85, 21, focus === "sort" ? colors.white : colors.blue, colors.ink);
-  text(labels.sort, 265, 21, colors.white, { align: "center", maxWidth: 77 });
+  frame(title.x, title.y, title.w, title.h, focus === "version" ? colors.white : colors.aqua, colors.ink);
+  text(labels.title, title.x + 11, title.y + 4, colors.aqua, { scale: 2, maxWidth: titleTextWidth });
+  text(labels.version, title.x + 17 + titleTextWidth, title.y + 16, colors.blue);
+  frame(sort.x, sort.y, sort.w, sort.h, focus === "sort" ? colors.white : colors.blue, colors.ink);
+  text(labels.sort, sort.x + Math.floor(sort.w / 2), sort.y + 4, colors.white, { align: "center", maxWidth: sort.w - 8 });
   text(labels.matches, 15, 73, colors.white, { maxWidth: 80 });
   frame(dates.x, dates.y, dates.w, dates.h, focus === "dates" ? colors.white : colors.blue, colors.ink);
   text(labels.dates, dates.x + Math.floor(dates.w / 2), dates.y + 6, colors.white, { align: "center", maxWidth: dates.w - 16 });

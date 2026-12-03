@@ -2,13 +2,13 @@ import { useRef, useState } from "react";
 import * as Dialog from "@/app/components/ui/dialog";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import type { BitmapFont } from "./bitmap-font";
-import { chartWidth, colors, drawScopeLabel, pixelPainter } from "./chart";
+import { colors, drawScopeLabel, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutDrawer, shiftMonth, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
-import { defaultStatsStart, type Scope } from "./model";
+import { defaultStatsStart, gyokuroRulesets, type GyokuroRuleset, type Scope } from "./model";
 
 const monthOf = (day: string) => Date.parse(`${day.slice(0, 7)}-01T00:00:00Z`);
 
-export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, avatar, close, restore, onScope, onDates }: {
+export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, avatar, ruleset, close, restore, onScope, onDates, onVersion }: {
   kind: DrawerKind;
   filter: DateFilter;
   latest: string;
@@ -16,31 +16,51 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
   scopeLabels: ScopeLabels;
   font: BitmapFont;
   avatar: HTMLImageElement | null;
+  ruleset: GyokuroRuleset;
   close: () => void;
   restore: () => void;
   onScope: (scope: Scope) => void;
   onDates: (dates: DateFilter) => void;
+  onVersion: (version: GyokuroRuleset) => void;
 }) {
   const t = useMessages();
   const locale = useUiLocale();
   const view = useRef<HTMLCanvasElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const [focus, setFocus] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(kind === "version" ? ruleset : null);
   const [dates, setDates] = useState(filter);
   const [calendar, setCalendar] = useState({
     field: "from" as keyof DateFilter,
     month: monthOf(filter.from || filter.to || latest),
   });
   const visibleDates = { from: dates.from, to: dates.to || (latest >= dates.from ? latest : "") };
-  const { title, hits, height, monthHeading } = layoutDrawer(t, locale, kind, visibleDates, calendar, busy, scopeLabels, font);
+  const { title, hits, width, height, monthHeading } = layoutDrawer(t, locale, kind, visibleDates, calendar, busy, scopeLabels, font, ruleset);
 
   function attachCanvas(element: HTMLCanvasElement | null) {
     view.current = element;
     const ctx = element?.getContext("2d");
     if (!ctx) return;
     const painter = pixelPainter(ctx, font);
-    painter.frame(0, 0, chartWidth, height, colors.border, colors.ink);
+    painter.frame(0, 0, width, height, kind === "version" ? colors.aqua : colors.border, colors.ink);
     painter.text(title, 14, 18, colors.aqua, { maxWidth: 236 });
+    if (kind === "version") {
+      hits.forEach(({ id, text, x, y, w, h, selected }) => {
+        if (id === "close") {
+          painter.text(text, x + w / 2, y + 12, focus === id ? colors.white : colors.blue, { align: "center" });
+          return;
+        }
+        painter.frame(x, y, w, h, focus === id ? colors.white : selected ? colors.aqua : colors.blue, colors.panel);
+        painter.text(text, x + 12, y + 13, colors.white);
+        if (selected) {
+          painter.rect(x + w - 23, y + 19, 2, 2, colors.aqua);
+          painter.rect(x + w - 21, y + 21, 2, 2, colors.aqua);
+          for (let step = 0; step < 6; step++) {
+            painter.rect(x + w - 19 + step, y + 21 - step, 2, 2, colors.aqua);
+          }
+        }
+      });
+      return;
+    }
     painter.rect(12, 42, 296, 1, colors.border);
     if (monthHeading) {
       painter.text(monthHeading.text, 160, 102, colors.aqua, { align: "center", maxWidth: 192 });
@@ -58,6 +78,9 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
   function activate(id: string, keyboard = false) {
     if (id === "close") {
       close();
+    } else if (kind === "version") {
+      const version = gyokuroRulesets.find(version => version === id);
+      if (version) onVersion(version);
     } else if (id === "all" || id === "mine" || id === "others") {
       onScope(id);
     } else if (id === "apply" || id === "reset") {
@@ -90,7 +113,9 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
         </Dialog.Overlay>
         <Dialog.Content
           data-gyokuro-drawer ref={content} aria-describedby={undefined}
-          className="inset-x-0 bottom-0 mx-auto max-h-dvh w-full overflow-y-auto overscroll-contain border-0 bg-transparent shadow-none outline-none [--popover-slide-offset:2rem] motion-safe:animate-popover-slide-open pointer-fine:top-1/2 pointer-fine:bottom-auto pointer-fine:max-w-[320px] pointer-fine:max-h-[calc(100dvh-2rem)] pointer-fine:-translate-y-1/2 pointer-fine:[--popover-slide-offset:0.5rem]"
+          className={`inset-x-0 mx-auto overflow-y-auto overscroll-contain border-0 bg-transparent shadow-none outline-none motion-safe:animate-popover-slide-open ${kind === "version"
+            ? "top-1/2 max-h-[calc(100dvh-2rem)] w-3/5 min-w-48 max-w-96 -translate-y-1/2 [--popover-slide-offset:0.5rem]"
+            : "bottom-0 max-h-dvh w-full [--popover-slide-offset:2rem] pointer-fine:top-1/2 pointer-fine:bottom-auto pointer-fine:max-w-[320px] pointer-fine:max-h-[calc(100dvh-2rem)] pointer-fine:-translate-y-1/2 pointer-fine:[--popover-slide-offset:0.5rem]"}`}
           onOpenAutoFocus={event => {
             event.preventDefault();
             view.current?.focus({ preventScroll: true });
@@ -102,7 +127,7 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
         >
           <Dialog.Title className="sr-only">{title}</Dialog.Title>
           <canvas
-            ref={attachCanvas} width={chartWidth} height={height} tabIndex={0}
+            ref={attachCanvas} width={width} height={height} tabIndex={0}
             className="block h-auto w-full outline-none [image-rendering:pixelated]"
             aria-label={title} aria-describedby="gyokuro-drawer-description"
             onKeyDown={event => handleCanvasKey(event, hits, focus, setFocus, id => activate(id, true), content.current)}
