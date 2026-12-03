@@ -6,7 +6,7 @@ import { createPlayerSession } from "@/app/play/[workId]/web-play-player";
 import type { PlayerSession } from "@/app/play/[workId]/web-play-player";
 import { useWebPlayScreenshots } from "@/app/play/[workId]/web-play-screenshots";
 import { WebPlaySurface } from "@/app/play/[workId]/web-play-surface";
-import type { WebPlayInstallation } from "@/app/play/[workId]/web-play-types";
+import type { WebPlayInstallation, WebPlayNetplay } from "@/app/play/[workId]/web-play-types";
 import { requestJson } from "@/lib/ui/api-response";
 import { ArrowLeft, RectangleHorizontal, RectangleVertical } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,18 +155,29 @@ function OfflineGame({ installation, onClose }: { installation: WebPlayInstallat
     const host = playerHostRef.current;
     if (!loaded || !host) return;
     const netplayLookup = new AbortController();
-    let netplayEndpoint: Promise<string | undefined> | undefined;
+    let netplayLookupResult: Promise<WebPlayNetplay | undefined> | undefined;
     if (navigator.onLine) {
       const timeout = setTimeout(() => netplayLookup.abort(), 2_000);
-      netplayEndpoint = requestJson<{ netplayEndpoint?: unknown }>(
-        `/api/archive-versions/${installation.archiveVersionId}/web-play?fields=netplayEndpoint&netplayExternal=1`,
+      netplayLookupResult = requestJson<{ netplayEndpoint?: unknown; netplaySpaces?: unknown; gyokuroLegacyEndpoint?: unknown }>(
+        `/api/archive-versions/${installation.archiveVersionId}/web-play?fields=netplay&netplayExternal=1`,
         { cache: "no-store", redirect: "error", signal: netplayLookup.signal },
-      ).then(({ netplayEndpoint }) => {
-        if (typeof netplayEndpoint !== "string") return;
-        const endpoint = new URL(netplayEndpoint);
-        if (endpoint.origin === window.location.origin || endpoint.protocol === "https:") {
-          return endpoint.href;
-        }
+      ).then(data => {
+        const acceptedUrl = (value: unknown) => {
+          if (typeof value !== "string" || !URL.canParse(value)) return;
+          const endpoint = new URL(value);
+          if (endpoint.origin === window.location.origin || endpoint.protocol === "https:") return endpoint.href;
+        };
+        const spaces = data.netplaySpaces;
+        const netplaySpaces = spaces && typeof spaces === "object" && !Array.isArray(spaces)
+          ? Object.fromEntries(Object.entries(spaces).flatMap(([key, value]) => {
+            const url = acceptedUrl(value);
+            return url ? [[key, url]] : [];
+          })) : undefined;
+        return {
+          netplaySpaces,
+          netplayEndpoint: acceptedUrl(data.netplayEndpoint),
+          gyokuroLegacyEndpoint: acceptedUrl(data.gyokuroLegacyEndpoint),
+        };
       }).catch(() => undefined).finally(() => clearTimeout(timeout));
     }
     const session = createPlayerSession(host, {
@@ -177,7 +188,7 @@ function OfflineGame({ installation, onClose }: { installation: WebPlayInstallat
       engineFamily: installation.engineFamily!,
       easyRpg: installation.easyRpg,
       playKey: installation.playKey,
-      netplayEndpoint,
+      netplayLookup: netplayLookupResult,
     }, () => {}, () => {}, () => { playerRef.current = null; onClose(); }, image => {
       void captureRef.current(async () => image).then(result => setFeedback(result ?? null));
     });

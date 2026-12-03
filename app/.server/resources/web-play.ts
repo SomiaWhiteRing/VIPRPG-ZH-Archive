@@ -7,8 +7,8 @@ import { getD1 } from "../db/d1";
 import { getArchiveBucket } from "@/app/.server/storage/archive-bucket";
 import { manifestKey } from "@/lib/archive/object-keys";
 import type { ArchiveManifest } from "@/lib/archive/manifest";
-import { parseEasyRpgConfig } from "@/lib/archive/easyrpg-config";
-import type { WebPlayMetadata } from "@/app/play/[workId]/web-play-types";
+import { parseEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import type { WebPlayMetadata, WebPlayNetplay } from "@/app/play/[workId]/web-play-types";
 import { downloadZipBuilderVersion } from "@/lib/archive/download";
 import {
   buildWebPlayDownloadUrl, buildWebPlayKey, easyRpgRuntimeBasePath,
@@ -40,24 +40,8 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
   const aliases = revisionAware && (record.previousManifest || record.webPlayRevision) ? (await db.prepare(
     "SELECT manifest_sha256 FROM archive_web_play_revisions WHERE archive_version_id=? AND web_play_revision=? AND manifest_sha256<>?"
   ).bind(record.id, revision, revision).all<{ manifest_sha256: string }>()).results.map(row => row.manifest_sha256) : [];
-  let gyokuroLegacyEndpoint: string | undefined;
-  let netplaySpaces: WebPlayMetadata["netplaySpaces"];
-  if (easyRpg?.netplaySlots) {
-    const keys = new Set(easyRpg.netplaySlots.map(slot => slot.key));
-    const entries = await Promise.all((await getWorkNetplayBindings(runtime, record.workId)).filter(space => keys.has(space.slot_key))
-      .map(async space => [space.slot_key, await getArchiveNetplayEndpoint(runtime,
-        { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, true, undefined, space.slot_key)] as const));
-    netplaySpaces = Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
-  } else if (easyRpg?.netplay && record.netplaySpaceId === Number(runtime.env.GYOKURO_V12_SPACE_ID)) {
-    const space = await db.prepare("SELECT id,external_endpoint FROM netplay_spaces WHERE id=? AND id<>?")
-      .bind(Number(runtime.env.GYOKURO_V11_SPACE_ID) || 0, record.netplaySpaceId)
-      .first<{ id: number; external_endpoint: string | null }>();
-    if (space?.external_endpoint) gyokuroLegacyEndpoint = await getArchiveNetplayEndpoint(runtime,
-      { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint });
-  }
   return {
-    ...(gyokuroLegacyEndpoint ? { gyokuroLegacyEndpoint } : {}),
-    ...(netplaySpaces ? { netplaySpaces } : {}),
+    ...await readWebPlayNetplay(runtime, record, easyRpg),
     ok: true, archiveVersionId: record.id, workId: record.workId,
     title: record.workChineseTitle || record.workOriginalTitle,
     originalTitle: record.workOriginalTitle, chineseTitle: record.workChineseTitle,
@@ -72,7 +56,31 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
     totalFiles: record.totalFiles, totalSizeBytes: record.totalSizeBytes,
     installTotalFiles: record.installTotalFiles, installTotalSizeBytes: record.installTotalSizeBytes,
     estimatedR2GetCount: record.estimatedR2GetCount, engineFamily: record.engineFamily, easyRpg,
+  };
+}
+
+export async function readWebPlayNetplay(runtime: AppRuntime, record: ArchiveDownloadRecord, easyRpg: EasyRpgConfig | undefined,
+  supportsExternal = true, includeSpaces = true): Promise<WebPlayNetplay> {
+  let gyokuroLegacyEndpoint: string | undefined;
+  let netplaySpaces: WebPlayMetadata["netplaySpaces"];
+  if (easyRpg?.netplaySlots) {
+    const keys = new Set(easyRpg.netplaySlots.map(slot => slot.key));
+    const entries = await Promise.all((await getWorkNetplayBindings(runtime, record.workId))
+      .filter(space => keys.has(space.slot_key) && (includeSpaces || space.slot_key === easyRpg.defaultNetplaySlot))
+      .map(async space => [space.slot_key, await getArchiveNetplayEndpoint(runtime,
+        { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal, undefined, space.slot_key)] as const));
+    netplaySpaces = Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
+  } else if (includeSpaces && easyRpg?.netplay && record.netplaySpaceId === Number(runtime.env.GYOKURO_V12_SPACE_ID)) {
+    const space = await getD1(runtime).prepare("SELECT id,external_endpoint FROM netplay_spaces WHERE id=? AND id<>?")
+      .bind(Number(runtime.env.GYOKURO_V11_SPACE_ID) || 0, record.netplaySpaceId)
+      .first<{ id: number; external_endpoint: string | null }>();
+    if (space?.external_endpoint) gyokuroLegacyEndpoint = await getArchiveNetplayEndpoint(runtime,
+      { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal);
+  }
+  return {
+    ...(gyokuroLegacyEndpoint ? { gyokuroLegacyEndpoint } : {}),
+    ...(includeSpaces && netplaySpaces ? { netplaySpaces } : {}),
     netplayEndpoint: netplaySpaces ? netplaySpaces[easyRpg?.defaultNetplaySlot ?? ""]
-      : easyRpg?.netplay ? await getArchiveNetplayEndpoint(runtime, record) : undefined,
+      : easyRpg?.netplay || !includeSpaces ? await getArchiveNetplayEndpoint(runtime, record, supportsExternal) : undefined,
   };
 }

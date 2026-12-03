@@ -2,7 +2,13 @@ import type { EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { InstallMeasurement } from "@/lib/analytics";
 import type { MessageKey } from "@/lib/i18n/core";
 
-export type WebPlayMetadata = {
+export type WebPlayNetplay = {
+  netplayEndpoint?: string;
+  netplaySpaces?: Record<string, string>;
+  gyokuroLegacyEndpoint?: string;
+};
+
+export type WebPlayMetadata = WebPlayNetplay & {
   easyRpg?: EasyRpgConfig;
   ok: true;
   archiveVersionId: number;
@@ -19,9 +25,6 @@ export type WebPlayMetadata = {
   easyRpgRuntimeVersion: string;
   runtimeBasePath: string;
   runtimeAssetBasePath?: string;
-  netplayEndpoint?: string;
-  netplaySpaces?: Record<string, string>;
-  gyokuroLegacyEndpoint?: string;
   playKey: string;
   downloadUrl: string;
   totalFiles: number;

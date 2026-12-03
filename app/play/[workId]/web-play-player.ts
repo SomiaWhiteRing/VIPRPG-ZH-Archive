@@ -4,7 +4,8 @@ import { UiFeedbackDOMException, UiFeedbackError } from "@/lib/i18n/feedback";
 import { translate } from "@/lib/i18n/core";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "@/lib/i18n/locale";
 import { localRequest, type NativePlayerResources } from "@/lib/browser/android-local";
-import type { WebPlayMetadata } from "./web-play-types";
+import type { WebPlayMetadata, WebPlayNetplay } from "./web-play-types";
+import { requestOk } from "@/lib/ui/api-response";
 import { easyRpgConfigArguments } from "@/lib/archive/easyrpg-config";
 import { hasGameResources, readGamePackages } from "./web-play-opfs";
 import { inspectImage, MAX_IMAGE_BYTES } from "@/lib/image-format";
@@ -79,8 +80,8 @@ export type PlayerScreenshot = {
 };
 
 type PlayerMetadata = Pick<WebPlayMetadata,
-  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "netplaySpaces" | "gyokuroLegacyEndpoint" | "engineFamily" | "easyRpg"
-> & { runtimeBasePath?: string; netplayEndpoint?: string | Promise<string | undefined> };
+  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "engineFamily" | "easyRpg"
+> & WebPlayNetplay & { runtimeBasePath?: string; netplayLookup?: Promise<WebPlayNetplay | undefined> };
 
 /** EasyRPG owns document-wide input, audio and timers. Destroy that document on exit. */
 export function createPlayerSession(
@@ -225,12 +226,18 @@ export function createPlayerSession(
     const legacyIndex = indexPack?.metadata.files.find(file => file.filename.toLowerCase() === "/rules110/files.ini");
     const rulesPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/gyokurorules.ini"));
     const rulesFile = rulesPack?.metadata.files.find(file => file.filename.toLowerCase() === "/gyokurorules.ini");
+    const netplay = await metadata.netplayLookup ?? metadata;
+    const nativeRules = (netplay.netplaySpaces || netplay.gyokuroLegacyEndpoint)
+      ? nativeResources?.files.find(file => file.filename.toLowerCase() === "gyokurorules.ini") : undefined;
+    const rulesIni = rulesPack && rulesFile ? await rulesPack.blob.slice(rulesFile.start, rulesFile.end).text()
+      : nativeResources && nativeRules
+        ? await (await requestOk(`${nativeResources.url}?start=${nativeRules.start}&size=${nativeRules.end - nativeRules.start}`,
+          { signal: lifetime.signal })).text() : undefined;
     let recordingMaps: Record<number, number> | undefined;
     let mainRuleset: string | undefined;
-    if (rulesPack && rulesFile) {
-      const ini = await rulesPack.blob.slice(rulesFile.start, rulesFile.end).text();
-      mainRuleset = ini.match(/^Main=(1\.1\.0|1\.2\.0)\r?$/m)?.[1];
-      recordingMaps = Object.fromEntries([...ini.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
+    if (rulesIni) {
+      mainRuleset = rulesIni.match(/^Main=(1\.1\.0|1\.2\.0)\r?$/m)?.[1];
+      recordingMaps = Object.fromEntries([...rulesIni.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
     }
     let switching = false;
     async function launch(legacy: boolean, resumeLobby: boolean) {
@@ -286,22 +293,21 @@ export function createPlayerSession(
       const loadId = new URLSearchParams(window.location.search).get("load-game-id");
       if (resumeLobby) args.push("--new-game", "--start-map-id", legacy ? "19" : "22", "--start-position", "0", "14");
       else if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
-      const netplayEndpoint = metadata.netplaySpaces ? metadata.netplayEndpoint
-        : legacy ? metadata.gyokuroLegacyEndpoint
-        : (legacyIndex || rulesFile) && !metadata.gyokuroLegacyEndpoint ? undefined : await metadata.netplayEndpoint;
+      const netplayEndpoint = legacy ? netplay.gyokuroLegacyEndpoint
+        : !netplay.netplaySpaces && (legacyIndex || rulesIni) && !netplay.gyokuroLegacyEndpoint ? undefined : netplay.netplayEndpoint;
       lifetime.signal.throwIfAborted();
       runtimeCreation = playerWindow.createEasyRpgPlayer({
         packages: mounted,
-        ...(metadata.netplaySpaces ? {
+        ...(netplay.netplaySpaces ? {
           gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
-          netplaySpaces: metadata.netplaySpaces,
+          netplaySpaces: netplay.netplaySpaces,
           recordingMaps,
-        } : rulesFile && metadata.gyokuroLegacyEndpoint ? {
+        } : rulesIni && netplay.gyokuroLegacyEndpoint ? {
           gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
-          netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": metadata.gyokuroLegacyEndpoint },
+          netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": netplay.gyokuroLegacyEndpoint },
           recordingMaps,
         } : {}),
-        ...(legacyIndex && metadata.gyokuroLegacyEndpoint ? {
+        ...(legacyIndex && netplay.gyokuroLegacyEndpoint ? {
           gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
           onEvent: async (event: { type: string }) => {
             if (event.type !== "gyokuro-switch" || switching || lifetime.signal.aborted) return;
@@ -365,7 +371,7 @@ export function createPlayerSession(
         runtimeBase: `${runtimeBasePath}/`,
         assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
         arguments: args,
-        netplayEndpoint: !metadata.netplaySpaces && mainRuleset === "1.1.0" ? metadata.gyokuroLegacyEndpoint : netplayEndpoint,
+        netplayEndpoint: !netplay.netplaySpaces && mainRuleset === "1.1.0" ? netplay.gyokuroLegacyEndpoint : netplayEndpoint,
         signal: lifetime.signal,
         onError: (error: unknown) => onLog("error", formatPlayerError(error)),
         onFullscreen,
