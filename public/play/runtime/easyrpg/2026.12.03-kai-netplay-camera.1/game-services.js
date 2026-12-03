@@ -1,9 +1,9 @@
 /* Website services offered to EasyRPG game scripts. */
-const createReplayService = (workId, { endpoint = "/api/account/netplay-replays", token } = {}) => {
+const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay-replays", token } = {}) => {
   const lists = new Map(), details = new Map(), recordings = new Map(), pending = new Map();
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
-  let accountId, ruleset, listSequence = 0;
+  let accountId, listSequence = 0;
   const groupKey = input => input.favorites ? "favorites" : input.scope ?? "legacy";
   const clear = () => {
     for (const cache of lists.values()) cache.invalid = true;
@@ -116,7 +116,6 @@ const createReplayService = (workId, { endpoint = "/api/account/netplay-replays"
       self.postMessage({ type: "player-event", event: { type: "gyokuro-switch" } });
       return { data: {} };
     }
-    if (input.ruleset === "1.1.0" || input.ruleset === "1.2.0") ruleset = input.ruleset;
     if (name !== "netplay.replays") return { data: { error: "unavailable" } };
     let data;
     if (input.operation === "available") {
@@ -161,8 +160,8 @@ const createReplayService = (workId, { endpoint = "/api/account/netplay-replays"
 self.createEasyRpgGameServices = (workId, options) => {
   const services = new Map();
   return (name, input) => {
-    const key = input.ruleset === "1.1.0" || input.ruleset === "1.2.0" ? input.ruleset : "";
-    if (!services.has(key)) services.set(key, createReplayService(workId, options));
+    const key = typeof input.ruleset === "string" && /^[a-z0-9][a-z0-9._-]{0,31}$/.test(input.ruleset) ? input.ruleset : undefined;
+    if (!services.has(key)) services.set(key, createReplayService(workId, key, options));
     return services.get(key)(name, input);
   };
 };

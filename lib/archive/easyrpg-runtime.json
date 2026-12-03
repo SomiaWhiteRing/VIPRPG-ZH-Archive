@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.03-kai-netplay-spaces.1",
-  "revision": "5a49927d170cc1b690df6de98ec174a597e313f9",
-  "build": "web-5a49927d1-with-nightly-46869567250-wasm",
+  "version": "2026.12.03-kai-netplay-camera.1",
+  "revision": "f27771442e95e951fb67a74bcbfd2b8ceb08e7d0",
+  "build": "nightly-47083687414",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "f7c8133a633b0ac2eb2ded73a73fb8606de4c773f09042faf153463923eda777",
+  "archiveSha256": "cedbd17aaab607714053b23931b61ea888326071ee2655296f18e67a5088ad45",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
