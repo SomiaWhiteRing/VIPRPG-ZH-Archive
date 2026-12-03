@@ -57,6 +57,7 @@ export async function getArchiveNetplayEndpoint(
   record: ArchiveDownloadRecord,
   supportsExternal = true,
   identity?: { id: number; displayName: string; avatarBlobSha256?: string | null } | null,
+  ruleset?: string,
 ): Promise<string | undefined> {
   if (!record.netplayCapable || record.netplaySpaceId === null) return;
   const options = new URL(runtime.request.url).searchParams;
@@ -85,7 +86,7 @@ export async function getArchiveNetplayEndpoint(
     const expires = Date.now() + 24 * 60 * 60 * 1000;
     // Retain the empty archive slot in the signed profile for older relays.
     const profile = [expires, Number(relay[1]), user?.displayName ?? "", getUserAvatarSrc(user?.avatarBlobSha256),
-      user?.id ?? null, record.workId, null, record.netplaySpaceId];
+      user?.id ?? null, record.workId, null, record.netplaySpaceId, ...(ruleset ? [ruleset] : [])];
     const payload = Buffer.from(JSON.stringify(profile)).toString("base64url");
     const signature = createHmac("sha256", key).update(payload).digest("base64url");
     return new URL(`identity/${payload}.${signature}/`, external).href;

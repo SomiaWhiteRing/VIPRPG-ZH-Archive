@@ -1,6 +1,6 @@
 export type RecordingParticipant = {
   identity: { name: string };
-  account?: { userId: number | null; workId?: number | null };
+  account?: { userId: number | null; workId?: number | null; ruleset?: string };
 };
 
 export type RecordingBatch = {
@@ -8,7 +8,7 @@ export type RecordingBatch = {
   match: number;
   startedAt: number;
   participants: { name: string; userId: number | null; workId: number | null; archiveVersionId: number | null }[];
-  room: { roomId: number; ruleset?: "1.2.0"; route?: string; backup?: string; netplaySpaceId?: number; archiveVersionId?: number };
+  room: { roomId: number; ruleset?: string; route?: string; backup?: string; netplaySpaceId?: number; archiveVersionId?: number };
   seat: number;
   seq: number;
   events: [string, ...unknown[]][];

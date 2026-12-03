@@ -3,6 +3,7 @@ import {
   getPublishedArchiveDownloadRecord,
   parseArchiveVersionId,
 } from "@/app/.server/db/archive-downloads";
+import { getWorkNetplayBindings, loadNetplayArchiveConfig } from "@/app/.server/db/netplay-spaces";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { readWebPlayMetadata } from "@/app/.server/resources/web-play";
 import { json, jsonError } from "@/lib/http";
@@ -37,7 +38,19 @@ export async function GET(
     }
 
     if (endpointOnly) {
-      return json({ ok: true, netplayEndpoint: await getArchiveNetplayEndpoint(runtime, record, options.get("netplayExternal") === "1") });
+      if (!record.netplayCapable) return json({ ok: true });
+      const config = await loadNetplayArchiveConfig(runtime, record.manifestSha256);
+      const external = options.get("netplayExternal") === "1";
+      if (config?.defaultNetplaySlot) {
+        const binding = (await getWorkNetplayBindings(runtime, record.workId))
+          .find(space => space.slot_key === config.defaultNetplaySlot);
+        if (!binding) return json({ ok: true });
+        const netplayEndpoint = await getArchiveNetplayEndpoint(runtime, {
+          ...record, netplaySpaceId: binding.id, netplayExternalEndpoint: binding.external_endpoint,
+        }, external, undefined, binding.slot_key);
+        return json({ ok: true, netplayEndpoint });
+      }
+      return json({ ok: true, netplayEndpoint: await getArchiveNetplayEndpoint(runtime, record, external) });
     }
 
     return json(await readWebPlayMetadata(runtime, record, options.get("installation") === "revision"));

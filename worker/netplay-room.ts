@@ -338,7 +338,8 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
         if (recording && data.startsWith("room:record:")) {
           const participant = peers.get(socket)!;
           const players = [...peers.values()];
-          const details = { ...room.details, route: rtc?.route ?? "websocket" };
+          const ruleset = players.find(player => player.account?.ruleset)?.account?.ruleset;
+          const details = { ...room.details, ...(ruleset ? { ruleset } : {}), route: rtc?.route ?? "websocket" };
           if (recording === 2 && recordingKey) {
             if (data.startsWith("room:record:open:")) {
               const grant = room.record.grant(Number(data.slice(17)), participant, players, details, recordingKey);
@@ -647,10 +648,15 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
       const access = workReadCondition(user);
       const workSource = work === null ? "(SELECT work_id FROM archive_versions WHERE id=?)" : "?";
       workId = await runtime.db.prepare(`SELECT w.id FROM works w
-        WHERE w.id=${workSource} AND w.netplay_space_id=? AND ${access.sql}`)
+        WHERE w.id=${workSource} AND ? IN (
+          SELECT w.netplay_space_id UNION SELECT b.space_id FROM work_netplay_slot_bindings b WHERE b.work_id=w.id
+        ) AND ${access.sql}`)
         .bind(requested, spaceId, ...access.binds).first<number>("id");
     }
-    headers.set("X-Netplay-Account", JSON.stringify({ userId: user?.id ?? null, workId }));
+    const ruleset = workId === null ? null : await runtime.db.prepare(
+      "SELECT slot_key FROM work_netplay_slot_bindings WHERE work_id=? AND space_id=?",
+    ).bind(workId, spaceId).first<string>("slot_key");
+    headers.set("X-Netplay-Account", JSON.stringify({ userId: user?.id ?? null, workId, ...(ruleset ? { ruleset } : {}) }));
   }
   return rooms.fetch(new Request(request, { headers }));
 }

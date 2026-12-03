@@ -79,7 +79,7 @@ export type PlayerScreenshot = {
 };
 
 type PlayerMetadata = Pick<WebPlayMetadata,
-  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "gyokuroLegacyEndpoint" | "engineFamily" | "easyRpg"
+  "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "netplaySpaces" | "gyokuroLegacyEndpoint" | "engineFamily" | "easyRpg"
 > & { runtimeBasePath?: string; netplayEndpoint?: string | Promise<string | undefined> };
 
 /** EasyRPG owns document-wide input, audio and timers. Destroy that document on exit. */
@@ -286,12 +286,17 @@ export function createPlayerSession(
       const loadId = new URLSearchParams(window.location.search).get("load-game-id");
       if (resumeLobby) args.push("--new-game", "--start-map-id", legacy ? "19" : "22", "--start-position", "0", "14");
       else if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
-      const netplayEndpoint = legacy ? metadata.gyokuroLegacyEndpoint
+      const netplayEndpoint = metadata.netplaySpaces ? metadata.netplayEndpoint
+        : legacy ? metadata.gyokuroLegacyEndpoint
         : (legacyIndex || rulesFile) && !metadata.gyokuroLegacyEndpoint ? undefined : await metadata.netplayEndpoint;
       lifetime.signal.throwIfAborted();
       runtimeCreation = playerWindow.createEasyRpgPlayer({
         packages: mounted,
-        ...(rulesFile && metadata.gyokuroLegacyEndpoint ? {
+        ...(metadata.netplaySpaces ? {
+          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          netplaySpaces: metadata.netplaySpaces,
+          recordingMaps,
+        } : rulesFile && metadata.gyokuroLegacyEndpoint ? {
           gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
           netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": metadata.gyokuroLegacyEndpoint },
           recordingMaps,
@@ -360,7 +365,7 @@ export function createPlayerSession(
         runtimeBase: `${runtimeBasePath}/`,
         assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
         arguments: args,
-        netplayEndpoint: mainRuleset === "1.1.0" ? metadata.gyokuroLegacyEndpoint : netplayEndpoint,
+        netplayEndpoint: !metadata.netplaySpaces && mainRuleset === "1.1.0" ? metadata.gyokuroLegacyEndpoint : netplayEndpoint,
         signal: lifetime.signal,
         onError: (error: unknown) => onLog("error", formatPlayerError(error)),
         onFullscreen,

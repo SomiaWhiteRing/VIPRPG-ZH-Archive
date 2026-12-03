@@ -3,9 +3,9 @@
   "capturedAt": "2026-10-03T17:08:34.857Z",
   "database": {
     "file": "data/local-seed/database.sqlite.gz",
-    "sha256": "b2ea8cf233062af5f7ea4afb86f3a45b2c3d0734fd19080efe1613fcd6964b00",
+    "sha256": "2620f452d772dcdf106c7f7d98b015758529184ec2f11462130618b67b353f1b",
     "size": 15298560,
-    "gzipSha256": "fe0751c0038f7ffdef1885807bfab65f41d1ed43333a914f2340426537e2910c",
+    "gzipSha256": "4ed140b05502a21a8408f0b20d7061acf2bd1a8f343d6866a624409b3f7642de",
     "tables": {
       "_cf_METADATA": 1,
       "archive_gc_cursors": 0,
@@ -43,7 +43,7 @@
       "counted_work_genres": 3,
       "creator_aliases": 6,
       "creators": 6,
-      "d1_migrations": 69,
+      "d1_migrations": 70,
       "default_face_emojis": 30,
       "direct_conversation_states": 0,
       "direct_conversations": 0,
@@ -132,6 +132,7 @@
       "work_genres": 3,
       "work_maintainer_requests": 0,
       "work_media_assets": 11,
+      "work_netplay_slot_bindings": 0,
       "work_relations": 4,
       "work_staff": 26,
       "work_tags": 12,

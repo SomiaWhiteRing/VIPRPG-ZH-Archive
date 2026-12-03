@@ -1,6 +1,7 @@
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
 import { getNetplayReplay, listNetplayReplays, readNetplayReplay, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
+import { getCurrentWorkNetplaySlots, getWorkNetplayBindings } from "@/app/.server/db/netplay-spaces";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { readJsonObject } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -32,16 +33,28 @@ export async function readNetplayReplayResponse(
   if (typeof workId !== "number" || !Number.isSafeInteger(workId) || workId < 1) return new Response(null, { status: 400 });
   const access = workReadCondition(user);
   const row = await runtime.db.prepare(`SELECT w.netplay_space_id,w.language FROM works w
-    WHERE w.id=? AND w.netplay_space_id IS NOT NULL AND ${access.sql}`)
-    .bind(workId, ...access.binds).first<{ netplay_space_id: number; language: string }>();
+    WHERE w.id=? AND ${access.sql}`)
+    .bind(workId, ...access.binds).first<{ netplay_space_id: number | null; language: string }>();
   if (!row) return new Response(null, { status: 404 });
-  const space = administrator && scope === undefined ? null : row.netplay_space_id;
+  const unscoped = administrator && scope === undefined;
+  const slots = await getCurrentWorkNetplaySlots(runtime, workId);
+  const keys = slots?.map(slot => slot.key) ?? [];
+  const bindings = keys.length ? (await getWorkNetplayBindings(runtime, workId)).filter(binding => keys.includes(binding.slot_key)) : [];
+  if (!keys.length && row.netplay_space_id === null) return new Response(null, { status: 404 });
+  const sharedSlot = !keys.length && row.netplay_space_id !== null
+    ? await runtime.db.prepare(`SELECT MIN(slot_key) AS slot_key FROM work_netplay_slot_bindings
+        WHERE space_id=? HAVING COUNT(DISTINCT slot_key)=1`).bind(row.netplay_space_id).first<string>("slot_key")
+    : null;
+  const space = unscoped || keys.length ? null : row.netplay_space_id;
   const classicSpace = Number(runtime.env.GYOKURO_V11_SPACE_ID);
   const newSpace = Number(runtime.env.GYOKURO_V12_SPACE_ID);
-  const relatedSpace = row.netplay_space_id === newSpace ? classicSpace || null
-    : row.netplay_space_id === classicSpace ? newSpace || null : null;
-  const mixed = input.ruleset === "all" && row.netplay_space_id === newSpace;
-  const ruleset = relatedSpace && !mixed ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined;
+  const legacyRelated = row.netplay_space_id === newSpace ? classicSpace
+    : row.netplay_space_id === classicSpace ? newSpace : 0;
+  const relatedSpaces = keys.length ? bindings.map(binding => binding.id) : sharedSlot ? [] : legacyRelated ? [legacyRelated] : null;
+  const ruleset = keys.length ? typeof input.ruleset === "string" && keys.includes(input.ruleset) ? input.ruleset : undefined
+    : sharedSlot ?? (legacyRelated && !(input.ruleset === "all" && row.netplay_space_id === newSpace)
+      ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined);
+  const scopedWork = !unscoped && keys.length ? workId : null;
   if (operation === "available") return json({ available: true, accountId });
   if (operation === "list") {
     if (typeof page !== "number" || !Number.isInteger(page) || page < 0 || page > 100000) return new Response(null, { status: 400 });
@@ -54,12 +67,12 @@ export async function readNetplayReplayResponse(
     // Older games retain their administrator/member defaults; guests browse the shared space.
     const listScope = scope ?? (administrator || accountId === null ? "all" : "mine");
     return json({ ...await listNetplayReplays(runtime, accountId, space, page, favorites === true, listScope,
-      row.language, pageCount ?? 1, snapshot ?? null, ruleset, relatedSpace),
+      row.language, pageCount ?? 1, snapshot ?? null, ruleset, relatedSpaces, scopedWork),
       accountId });
   }
   if (operation === "favorite" && accountId === null) return new Response(null, { status: 401 });
   if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return new Response(null, { status: 400 });
-  const replay = await getNetplayReplay(runtime, accountId, space, id, row.language, ruleset, relatedSpace);
+  const replay = await getNetplayReplay(runtime, accountId, space, id, row.language, ruleset, relatedSpaces, scopedWork);
   if (!replay) return new Response(null, { status: 404 });
   if (operation === "favorite" && typeof favorite === "boolean" && accountId !== null) {
     await setNetplayReplayFavorite(runtime, accountId, id, favorite);

@@ -24,6 +24,13 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
         SELECT netplay_space_id FROM public_works WHERE id IN (?1, ?2) AND netplay_space_id IS NOT NULL
         UNION ALL SELECT ?7 UNION ALL SELECT ?8
       )
+      UNION
+      SELECT b.work_id FROM work_netplay_slot_bindings b JOIN public_works w ON w.id=b.work_id
+      WHERE b.space_id IN (
+        SELECT netplay_space_id FROM public_works WHERE id IN (?1, ?2)
+        UNION SELECT space_id FROM work_netplay_slot_bindings WHERE work_id IN (?1, ?2)
+        UNION SELECT ?7 UNION SELECT ?8
+      )
     ), matches AS (
       SELECT json_extract(c.start_json, '$.fighters[0]') AS first_fighter,
              json_extract(c.start_json, '$.fighters[1]') AS second_fighter,

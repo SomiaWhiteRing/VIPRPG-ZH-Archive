@@ -6,7 +6,7 @@ import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
 import { listPublicWorkMaintainers } from "@/app/.server/db/work-maintainers";
 import { WorkMaintainerEditor } from "@/app/components/work/work-maintainer-editor";
 import { getWorkForAdminEdit } from "@/app/.server/db/game-library";
-import { getWorkNetplaySpaceId, listNetplaySpaces } from "@/app/.server/db/netplay-spaces";
+import { getCurrentWorkNetplaySlots, getWorkNetplayBindings, getWorkNetplaySpaceId, listNetplaySpaces } from "@/app/.server/db/netplay-spaces";
 
 import { pickPageFields } from "@/app/.server/page-data";
 import { routeInput } from "@/app/.server/route-input";
@@ -54,8 +54,16 @@ export async function loader(args: LoaderFunctionArgs) {
     ? await listPublicWorkMaintainers(runtime, workId)
     : [];
   const relationCapabilities = await getWorkRelationEditorCapabilities(runtime, workId, adminUser);
-  const netplay = hasPermission(adminUser, "work.distribution.update_any") && work.status !== "deleted"
-    ? { spaceId: await getWorkNetplaySpaceId(runtime, workId), spaces: (await listNetplaySpaces(runtime)).map(({ id, name }) => ({ id, name })) }
+  const slots = hasPermission(adminUser, "work.distribution.update_any") && work.status !== "deleted"
+    ? await getCurrentWorkNetplaySlots(runtime, workId) : null;
+  const netplay = slots
+    ? {
+      slots: slots.length ? slots.map(slot => ({ ...slot, name: `slot.${slot.key}` })) : [{ key: "", label: "", name: "space_id" }],
+      selected: Object.fromEntries(slots.length
+        ? (await getWorkNetplayBindings(runtime, workId)).map(binding => [binding.slot_key, binding.id])
+        : [["", await getWorkNetplaySpaceId(runtime, workId)]]),
+      spaces: (await listNetplaySpaces(runtime)).map(({ id, name }) => ({ id, name })),
+    }
     : null;
 
   return {
@@ -106,9 +114,14 @@ export default function AdminWorkEditPage() {
           <fieldset className="rounded-md border border-border p-3">
             <legend className="px-1 text-sm font-semibold">{t("admin.works.space")}</legend>
             <div className="flex flex-wrap items-end gap-3">
-              <SelectField name="space_id" form={netplayFormId} aria-label={t("admin.works.space")}
-                defaultValue={netplay.spaceId === null ? "none" : String(netplay.spaceId)}
-                options={[{ value: "none", label: t("admin.works.noSpace") }, ...netplay.spaces.map((space) => ({ value: String(space.id), label: space.name }))]} />
+              {netplay.slots.map(slot => (
+                <div key={slot.name} className="grid gap-1 text-sm">
+                  {slot.label ? <span>{slot.label}</span> : null}
+                  <SelectField name={slot.name} form={netplayFormId} aria-label={slot.label || t("admin.works.space")}
+                    defaultValue={String(netplay.selected[slot.key] ?? "none")}
+                    options={[{ value: "none", label: t("admin.works.noSpace") }, ...netplay.spaces.map(space => ({ value: String(space.id), label: space.name }))]} />
+                </div>
+              ))}
               <Button type="submit" form={netplayFormId}>{t("admin.works.saveSpace")}</Button>
               {hasPermission(adminUser, "system.maintenance.run") ? (
                 <Link to="/admin/netplay-spaces" className={buttonVariants({ variant: "outline" })}>{t("admin.works.manageSpace")}</Link>

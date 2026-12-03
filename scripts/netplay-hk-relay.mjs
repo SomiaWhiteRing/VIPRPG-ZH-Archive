@@ -64,11 +64,11 @@ function route(request) {
     const actual = Buffer.from(signature, "base64url");
     const expected = createHmac("sha256", identityKey).update(payload).digest();
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
-    const [expires, signedSpacePath, name, avatar, userId, workId, , spaceId] =
+    const [expires, signedSpacePath, name, avatar, userId, workId, , spaceId, ruleset] =
       JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (signedSpacePath !== pool.id || expires <= Date.now()) return;
     if (name) identity = { name, avatar };
-    account = { userId, workId, spaceId };
+    account = { userId, workId, spaceId, ruleset };
   }
   const agent = request.headers["user-agent"] ?? "";
   const recording = url.searchParams.get("recording");
@@ -273,19 +273,22 @@ function receiveText(room, seat, data) {
     return;
   }
   if (seat.recording && data.startsWith("room:record:")) {
+    const peers = [...room.seats];
+    const ruleset = peers.find(peer => peer.account?.ruleset)?.account.ruleset
+      ?? (room.pool.id === gyokuroV12Path ? "1.2.0" : undefined);
     const details = {
-      ...(room.pool.id === gyokuroV12Path ? { ruleset: "1.2.0" } : {}),
+      ...(ruleset ? { ruleset } : {}),
       roomId: room.id, netplaySpaceId: seat.account?.spaceId, route: room.activeSelection?.path ?? room.route,
       backup: room.activeSelection?.backup,
     };
     if (seat.recording === 2) {
       if (data.startsWith("room:record:open:")) {
-        const grant = room.record.grant(Number(data.slice(17)), seat, [...room.seats], details, identityKey);
+        const grant = room.record.grant(Number(data.slice(17)), seat, peers, details, identityKey);
         if (grant) send(seat.socket, grant);
       }
       return;
     }
-    room.record.receive(data, seat, [...room.seats], details, async batch => {
+    room.record.receive(data, seat, peers, details, async batch => {
       const body = JSON.stringify(batch);
       const signature = createHmac("sha256", identityKey).update("netplay-recording/v1\n").update(body).digest("hex");
       const response = await fetch(new URL("/api/netplay-recordings/ingest", origin), {

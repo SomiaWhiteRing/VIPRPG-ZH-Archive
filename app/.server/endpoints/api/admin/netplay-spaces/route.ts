@@ -1,5 +1,6 @@
 import { requirePermission } from "@/app/.server/auth/authorize";
-import { saveNetplaySpace, setWorkNetplaySpace } from "@/app/.server/db/netplay-spaces";
+import { getCurrentWorkNetplaySlots, saveNetplaySpace, setWorkNetplayBindings, setWorkNetplaySpace } from "@/app/.server/db/netplay-spaces";
+import { HttpError } from "@/lib/http";
 import { formOrJsonError, redirectWithParams } from "@/app/.server/http/form";
 import { parsePositiveId } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -23,11 +24,18 @@ export async function bindWork(runtime: AppRuntime, request: Request, rawWorkId:
   const destination = `/admin/works/${workId}`;
   try {
     const form = await request.formData();
-    const space = form.get("space_id");
-    const spaceId = space === "none"
-      ? null
-      : parsePositiveId(String(space ?? ""), undefined, undefined, undefined, "admin.netplay.invalidSpaceId");
-    await setWorkNetplaySpace(runtime, workId, spaceId);
+    const slots = await getCurrentWorkNetplaySlots(runtime, workId);
+    if (!slots) throw new HttpError(404, "Netplay is not available");
+    const readSpace = (field: string) => {
+      const space = form.get(field);
+      return space === "none" ? null
+        : parsePositiveId(String(space ?? ""), undefined, undefined, undefined, "admin.netplay.invalidSpaceId");
+    };
+    if (slots.length) {
+      await setWorkNetplayBindings(runtime, workId, new Map(slots.map(slot => [slot.key, readSpace(`slot.${slot.key}`)])));
+    } else {
+      await setWorkNetplaySpace(runtime, workId, readSpace("space_id"));
+    }
     return redirectWithParams(request, destination, {});
   } catch (error) {
     return formOrJsonError(request, destination, "Work netplay binding failed", error, runtime.uiLocale);

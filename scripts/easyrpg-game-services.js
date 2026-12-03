@@ -160,7 +160,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
 self.createEasyRpgGameServices = (workId, options) => {
   const services = new Map();
   return (name, input) => {
-    const key = ["1.1.0", "1.2.0", "all"].includes(input.ruleset) ? input.ruleset : undefined;
+    const key = typeof input.ruleset === "string" && /^[a-z0-9][a-z0-9._-]{0,31}$/.test(input.ruleset) ? input.ruleset : undefined;
     if (!services.has(key)) services.set(key, createReplayService(workId, key, options));
     return services.get(key)(name, input);
   };

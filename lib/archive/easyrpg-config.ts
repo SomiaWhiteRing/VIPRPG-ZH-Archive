@@ -1,11 +1,14 @@
 export const easyRpgEngines = ["rpg2k", "rpg2kv150", "rpg2ke", "rpg2k3", "rpg2k3v105", "rpg2k3e"] as const;
 export type EasyRpgEngine = typeof easyRpgEngines[number];
+export type NetplaySlot = { key: string; label: string };
 export type EasyRpgConfig = {
   schema: "easyrpg-config.v1";
   engine: EasyRpgEngine | null;
   engineSource: "config" | "executable" | "database" | "files" | "fallback";
   encoding: string | null;
   netplay?: true;
+  netplaySlots?: NetplaySlot[];
+  defaultNetplaySlot?: string;
   patches: {
     maniac: number;
     dynRpg: boolean;
@@ -172,7 +175,15 @@ export async function detectEasyRpgConfig(files: readonly SourceFile[]): Promise
     if (entries.has("accord.dll")) patches.maniac = 1;
   }
   const netplay = /^(?:true|yes|on|1)$/i.test(ini.get("netplay/enabled") ?? "");
-  return { schema: "easyrpg-config.v1", engine, engineSource, encoding, patches, ...(netplay ? { netplay: true } : {}) };
+  const config: EasyRpgConfig = { schema: "easyrpg-config.v1", engine, engineSource, encoding, patches, ...(netplay ? { netplay: true } : {}) };
+  if (netplay && easyIni && [...ini.keys()].some(key => key.startsWith("netplayspaces/"))) {
+    const utf8 = parseIni(easyIni, true, "utf-8");
+    config.netplaySlots = [...utf8].filter(([key]) => key.startsWith("netplayspaces/"))
+      .map(([key, label]) => ({ key: key.slice("netplayspaces/".length), label }));
+    config.defaultNetplaySlot = utf8.get("netplay/defaultspace") || config.netplaySlots[0]?.key;
+    return parseEasyRpgConfig(config);
+  }
+  return config;
 }
 
 export function parseEasyRpgConfig(value: unknown): EasyRpgConfig {
@@ -189,6 +200,13 @@ export function parseEasyRpgConfig(value: unknown): EasyRpgConfig {
   for (const key of Object.keys(integerPatches) as (keyof typeof integerPatches)[]) {
     if (!Number.isSafeInteger(v.patches[key]) || v.patches[key] < 0 || v.patches[key] > 0x7fffffff) throw new Error("Invalid EasyRPG patch config");
   }
+  if (v.netplaySlots !== undefined) {
+    if (!v.netplay || !Array.isArray(v.netplaySlots) || v.netplaySlots.length < 1 || v.netplaySlots.length > 32 ||
+        v.netplaySlots.some(slot => !slot || typeof slot.key !== "string" || slot.key === "all" || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(slot.key) ||
+          typeof slot.label !== "string" || !slot.label.trim() || slot.label.length > 80 || /[\r\n\u0000\uFFFD]/.test(slot.label)) ||
+        new Set(v.netplaySlots.map(slot => slot.key)).size !== v.netplaySlots.length ||
+        !v.netplaySlots.some(slot => slot.key === v.defaultNetplaySlot)) throw new Error("Invalid EasyRPG netplay spaces");
+  } else if (v.defaultNetplaySlot !== undefined) throw new Error("Invalid EasyRPG default netplay space");
   return v;
 }
 
@@ -209,11 +227,11 @@ export function easyRpgConfigArguments(config: EasyRpgConfig): string[] {
   return args;
 }
 
-function parseIni(bytes: Uint8Array | null, discardInvalid = false): Map<string, string> {
+function parseIni(bytes: Uint8Array | null, discardInvalid = false, encoding = "windows-1252"): Map<string, string> {
   const values = new Map<string, string>();
   if (!bytes) return values;
   // Detection keys/values are ASCII, independent of the title's code page.
-  const text = new TextDecoder("windows-1252").decode(bytes);
+  const text = new TextDecoder(encoding).decode(bytes);
   let section = "", previousKey: string | null = null, valid = true;
   for (const raw of text.replace(/^ï»¿/, "").split(/\r?\n/)) {
     let line = raw.trim();

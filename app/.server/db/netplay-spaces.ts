@@ -4,6 +4,37 @@ import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { parsePositiveId } from "@/app/.server/http/request";
 import { HttpError } from "@/lib/http";
 import { translate } from "@/lib/i18n/core";
+import { parseEasyRpgConfig, type NetplaySlot } from "@/lib/archive/easyrpg-config";
+import { getArchiveBucket } from "@/app/.server/storage/archive-bucket";
+import { loadManifest } from "@/app/.server/storage/web-play-revision";
+
+export async function getCurrentWorkNetplaySlots(runtime: AppRuntime, workId: number): Promise<NetplaySlot[] | null> {
+  const row = await runtime.db.prepare(`SELECT a.manifest_sha256, c.config_json, a.netplay_service FROM archive_versions a
+    JOIN works w ON w.id=a.work_id LEFT JOIN verified_web_configs c ON c.manifest_sha256=a.manifest_sha256
+    WHERE a.work_id=? AND a.is_current=1 AND a.purged_at IS NULL AND w.status<>'deleted'`)
+    .bind(workId).first<{ manifest_sha256: string; config_json: string | null; netplay_service: number | null }>();
+  if (!row || row.netplay_service === null) return null;
+  return (await loadNetplayArchiveConfig(runtime, row.manifest_sha256, row.config_json))?.netplaySlots ?? [];
+}
+
+export async function loadNetplayArchiveConfig(runtime: AppRuntime, hash: string, cached?: string | null) {
+  if (cached === undefined) {
+    cached = await runtime.db.prepare("SELECT config_json FROM verified_web_configs WHERE manifest_sha256=?")
+      .bind(hash).first<string>("config_json");
+  }
+  if (cached !== null) {
+    const value: unknown = JSON.parse(cached);
+    return value ? parseEasyRpgConfig(value) : undefined;
+  }
+  return (await loadManifest(getArchiveBucket(runtime), hash)).archiveVersion.easyRpg;
+}
+
+export async function getWorkNetplayBindings(runtime: AppRuntime, workId: number) {
+  const { results } = await runtime.db.prepare(`SELECT b.slot_key, s.id, s.external_endpoint
+    FROM work_netplay_slot_bindings b JOIN netplay_spaces s ON s.id=b.space_id WHERE b.work_id=?`)
+    .bind(workId).all<{ slot_key: string; id: number; external_endpoint: string | null }>();
+  return results;
+}
 
 export async function listNetplaySpaces(runtime: AppRuntime) {
   const { results } = await runtime.db.prepare(
@@ -20,7 +51,8 @@ export async function getWorkNetplaySpaceId(runtime: AppRuntime, workId: number)
 export async function isCloudflareSpaceReadable(runtime: AppRuntime, spaceId: number) {
   const access = workReadCondition(await getCurrentUser(runtime));
   return !!await runtime.db.prepare(
-    `SELECT 1 FROM netplay_spaces s JOIN works w ON w.netplay_space_id=s.id
+    `SELECT 1 FROM netplay_spaces s JOIN works w ON (w.netplay_space_id=s.id OR EXISTS (
+       SELECT 1 FROM work_netplay_slot_bindings b WHERE b.work_id=w.id AND b.space_id=s.id))
      WHERE s.id=? AND s.external_endpoint IS NULL AND ${access.sql} LIMIT 1`,
   ).bind(spaceId, ...access.binds).first();
 }
@@ -60,4 +92,19 @@ export async function setWorkNetplaySpace(runtime: AppRuntime, workId: number, s
   const result = await runtime.db.prepare("UPDATE works SET netplay_space_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status<>'deleted'")
     .bind(spaceId, workId).run();
   if (!result.meta.changes) throw new HttpError(404, translate(runtime.uiLocale, "admin.netplay.workNotFound"), undefined, "admin.netplay.workNotFound");
+}
+
+export async function setWorkNetplayBindings(runtime: AppRuntime, workId: number, bindings: Map<string, number | null>) {
+  const selected = [...bindings.values()].filter(id => id !== null);
+  if (new Set(selected).size !== selected.length) {
+    throw new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidSpaceId"), undefined, "admin.netplay.invalidSpaceId");
+  }
+  const available = new Set((await listNetplaySpaces(runtime)).map(space => space.id));
+  if (selected.some(id => !available.has(id))) {
+    throw new HttpError(404, translate(runtime.uiLocale, "admin.netplay.notFound"), undefined, "admin.netplay.notFound");
+  }
+  await runtime.db.batch([...bindings].map(([key, space]) => space === null
+    ? runtime.db.prepare("DELETE FROM work_netplay_slot_bindings WHERE work_id=? AND slot_key=?").bind(workId, key)
+    : runtime.db.prepare(`INSERT INTO work_netplay_slot_bindings(work_id,slot_key,space_id) VALUES (?,?,?)
+        ON CONFLICT(work_id,slot_key) DO UPDATE SET space_id=excluded.space_id`).bind(workId, key, space)));
 }
