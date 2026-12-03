@@ -1,6 +1,6 @@
 import { translate } from "@/lib/i18n/core";
 import type { AppRuntime } from "@/app/.server/runtime";
-import { HttpError } from "@/lib/http";
+import { HttpError, json } from "@/lib/http";
 import type { ResourceRecord, ToolArtifact, ToolRelease } from "@/lib/resources";
 import { resourceDownloadFilename } from "@/lib/resource-filename";
 import { readZipEntryWithDirectory } from "@/lib/package-zip";
@@ -34,10 +34,10 @@ export async function downloadArtifact(
       assertArtifactObject(row, object, runtime.uiLocale);
       return new Uint8Array(await object.arrayBuffer());
     }, "WindyTranslator/package-files.json", 8 * 1024 * 1024);
-    return Response.json({
+    return json({
       schemaVersion: 1, archiveSha256: row.sha256, applicationBuildId: row.application_build_id,
       directoryOffset, manifestSha256: await sha256Hex(new Uint8Array(bytes).buffer),
-    }, { headers: { "Cache-Control": "no-store" } });
+    });
   }
   const filename = resourceDownloadFilename(row.download_filename_template, row, row.version_label);
   const headers = new Headers({
