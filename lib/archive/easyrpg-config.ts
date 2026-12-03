@@ -203,7 +203,8 @@ export function parseEasyRpgConfig(value: unknown): EasyRpgConfig {
   if (v.netplaySlots !== undefined) {
     if (!v.netplay || !Array.isArray(v.netplaySlots) || v.netplaySlots.length < 1 || v.netplaySlots.length > 32 ||
         v.netplaySlots.some(slot => !slot || typeof slot.key !== "string" || slot.key === "all" || !/^[a-z0-9][a-z0-9._-]{0,31}$/.test(slot.key) ||
-          typeof slot.label !== "string" || !slot.label.trim() || slot.label.length > 80 || /[\r\n\u0000\uFFFD]/.test(slot.label)) ||
+          typeof slot.label !== "string" || !slot.label.trim() || slot.label.length > 80 ||
+          /[\r\n\uFFFD]/.test(slot.label) || slot.label.includes("\0")) ||
         new Set(v.netplaySlots.map(slot => slot.key)).size !== v.netplaySlots.length ||
         !v.netplaySlots.some(slot => slot.key === v.defaultNetplaySlot)) throw new Error("Invalid EasyRPG netplay spaces");
   } else if (v.defaultNetplaySlot !== undefined) throw new Error("Invalid EasyRPG default netplay space");
