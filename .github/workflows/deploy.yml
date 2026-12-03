@@ -127,6 +127,8 @@ jobs:
         run: node scripts/prepare-wrangler-config.mjs --env production
         env:
           WRANGLER_CONFIG_JSONC: ${{ secrets.PRODUCTION_WRANGLER_CONFIG_JSONC }}
+          GYOKURO_V11_SPACE_ID: ${{ vars.GYOKURO_V11_SPACE_ID }}
+          GYOKURO_V12_SPACE_ID: ${{ vars.GYOKURO_V12_SPACE_ID }}
           GA_ENABLED: ${{ vars.GA_ENABLED || 'false' }}
           GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
           GA_GATEWAY_PATH: ${{ vars.GA_GATEWAY_PATH }}

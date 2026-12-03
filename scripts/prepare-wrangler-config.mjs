@@ -34,6 +34,9 @@ if (values.env === "production") {
   for (const key of ["GA_ENABLED", "GA_MEASUREMENT_ID", "GA_GATEWAY_PATH"]) {
     if (process.env[key]) target.vars[key] = process.env[key];
   }
+  for (const key of ["GYOKURO_V11_SPACE_ID", "GYOKURO_V12_SPACE_ID"]) {
+    if (process.env[key]) target.vars[key] = process.env[key];
+  }
 }
 // Code-owned daily reporting must survive resource secrets with older cron lists.
 target.triggers = { ...target.triggers, crons: [...new Set([...(target.triggers?.crons ?? []), DAILY_AUDIT_CRON])] };
