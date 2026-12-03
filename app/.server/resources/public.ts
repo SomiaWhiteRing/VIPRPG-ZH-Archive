@@ -3,6 +3,8 @@ import type { AppRuntime } from "@/app/.server/runtime";
 import { HttpError } from "@/lib/http";
 import type { ResourceRecord, ToolArtifact, ToolRelease } from "@/lib/resources";
 import { resourceDownloadFilename } from "@/lib/resource-filename";
+import { readZipEntryWithDirectory } from "@/lib/package-zip";
+import { sha256Hex } from "@/lib/sha256";
 import { assertArtifactObject, verifyArtifactObject } from "./objects";
 
 export async function downloadArtifact(
@@ -12,16 +14,31 @@ export async function downloadArtifact(
 ) {
   const row = await runtime.db
     .prepare(
-      `SELECT a.*,r.version_label,p.download_filename_template FROM tool_artifacts a JOIN tool_releases r ON r.id=a.release_id JOIN resources p ON p.id=r.resource_id
+      `SELECT a.*,r.version_label,p.slug,p.download_filename_template FROM tool_artifacts a JOIN tool_releases r ON r.id=a.release_id JOIN resources p ON p.id=r.resource_id
     WHERE a.id=? AND r.status='published' AND p.visibility='published'`,
     )
     .bind(id)
-    .first<ToolArtifact & Pick<ToolRelease, "version_label"> & Pick<ResourceRecord, "download_filename_template">>();
+    .first<ToolArtifact & Pick<ToolRelease, "version_label"> & Pick<ResourceRecord, "slug" | "download_filename_template">>();
   if (!row) throw new HttpError(404, translate(runtime.uiLocale, "admin.resources.error.packageUnavailable"), undefined, "admin.resources.error.packageUnavailable");
   if (["cleanup", "cleaned"].includes(row.storage_status))
     throw new HttpError(410, translate(runtime.uiLocale, "admin.resources.error.reclaimed"), undefined, "admin.resources.error.reclaimed");
   if (row.storage_status !== "ready") throw new HttpError(404, translate(runtime.uiLocale, "admin.resources.error.packageUnavailable"), undefined, "admin.resources.error.packageUnavailable");
   const etag = `"sha256-${row.sha256}"`;
+  if (new URL(request.url).searchParams.get("file-index") === "1") {
+    if (row.slug !== "windy-translator" || row.format !== "zip" || row.target !== "windows-x64")
+      return new Response(null, { status: 404 });
+    // Both indexes are already in the published ZIP. Pin the exact manifest bytes
+    // so partial downloads retain the integrity guarantee of the full package.
+    const { bytes, directoryOffset } = await readZipEntryWithDirectory(row.size_bytes, async (offset, length) => {
+      const object = await runtime.bucket.get(row.object_key, { range: { offset, length } });
+      assertArtifactObject(row, object, runtime.uiLocale);
+      return new Uint8Array(await object.arrayBuffer());
+    }, "WindyTranslator/package-files.json", 8 * 1024 * 1024);
+    return Response.json({
+      schemaVersion: 1, archiveSha256: row.sha256, applicationBuildId: row.application_build_id,
+      directoryOffset, manifestSha256: await sha256Hex(new Uint8Array(bytes).buffer),
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
   const filename = resourceDownloadFilename(row.download_filename_template, row, row.version_label);
   const headers = new Headers({
     "Content-Type":
@@ -191,6 +208,8 @@ export async function updateManifest(
       sizeBytes: row.size_bytes,
       sha256: row.sha256,
       format: row.format,
+      ...(slug === "windy-translator" && target === "windows-x64" && row.format === "zip"
+        ? { fileIndexUrl: new URL(`/api/tool-artifacts/${row.id}/download?file-index=1`, runtime.origin).href } : {}),
     },
     installedRelease,
   };

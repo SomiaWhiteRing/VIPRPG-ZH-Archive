@@ -4,7 +4,7 @@ export type PackageReader = (offset: number, length: number) => Promise<Uint8Arr
 const invalid = () => new Error("安装包 ZIP 结构或元数据无效");
 
 // Only read the bounded central directory and requested entry, on File or R2.
-export async function readZipEntry(size: number, source: PackageReader, metadataPath: string, maxBytes = 16384, caseSensitive = false): Promise<Uint8Array> {
+export async function readZipEntryWithDirectory(size: number, source: PackageReader, metadataPath: string, maxBytes = 16384, caseSensitive = false) {
   const read = async (offset: number, length: number) => {
     if (offset < 0 || length < 0 || offset + length > size) throw invalid();
     const bytes = await source(offset, length);
@@ -54,8 +54,12 @@ export async function readZipEntry(size: number, source: PackageReader, metadata
     const compressed = await read(start, entry.compressed);
     const bytes = entry.method === 0 ? compressed : inflateSync(compressed, { out: new Uint8Array(entry.size + 1) });
     if (bytes.length !== entry.size) throw invalid();
-    return bytes;
+    return { bytes, directoryOffset: offset };
   } catch {
     throw invalid();
   }
+}
+
+export async function readZipEntry(size: number, source: PackageReader, metadataPath: string, maxBytes = 16384, caseSensitive = false) {
+  return (await readZipEntryWithDirectory(size, source, metadataPath, maxBytes, caseSensitive)).bytes;
 }
