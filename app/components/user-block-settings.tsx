@@ -36,8 +36,8 @@ const restrictionLabels = {
   friend: "friends.add",
 } as const satisfies Record<RestrictedInteraction, MessageKey>;
 
-export function UserBlockButton({ peer, initial, interactionRestrictions }: {
-  peer: Peer; initial: UserBlockSettings; interactionRestrictions: RestrictedInteraction[] | null;
+export function UserBlockButton({ peer, initial, interactionRestrictions, showLabel = false }: {
+  peer: Peer; initial: UserBlockSettings; interactionRestrictions: RestrictedInteraction[] | null; showLabel?: boolean;
 }) {
   const t = useMessages();
   const [settings, setSettings] = useState(initial);
@@ -47,12 +47,13 @@ export function UserBlockButton({ peer, initial, interactionRestrictions }: {
   const label = t("block.label", { state: t(`block.${state}`) });
   return <>
     <Button type="button" size="sm" variant="outline"
-      className={`w-9 px-0 ${state === "all"
+      className={`${showLabel ? "" : "w-9 px-0"} ${state === "all"
         ? "border-[color-mix(in_srgb,var(--color-destructive)_55%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-destructive)_10%,var(--color-card))] text-destructive hover:border-destructive hover:text-destructive"
         : state === "partial" ? "text-accent hover:border-accent hover:text-accent"
           : "hover:border-foreground hover:text-foreground"}`}
       aria-label={label} title={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {state === "all" ? <Ban aria-hidden /> : state === "partial" ? <CircleMinus aria-hidden /> : <SlidersHorizontal aria-hidden />}
+      {showLabel ? t("messages.blockSettings") : null}
     </Button>
     {open ? <UserBlockDialog peer={peer} initial={settings} interactionRestrictions={interactionRestrictions}
       onClose={() => setOpen(false)} onSaved={setSettings} /> : null}

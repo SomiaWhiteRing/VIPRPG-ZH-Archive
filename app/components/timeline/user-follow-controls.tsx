@@ -47,7 +47,12 @@ export function UserFollowControls({ userId, displayName, viewerId, summary, can
       toast.error(error instanceof ApiResponseError ? error.messageFor(locale) : error instanceof Error ? error.message : t("friends.failed"));
     } finally { submitting.current = false; }
   }
-  if (!summary || viewerId === userId) return null;
+  if (viewerId === userId) return null;
+  if (!summary) return blockSettings ? (
+    <div className="mt-3">
+      <UserBlockButton peer={{ id: userId, displayName, avatarBlobSha256 }} initial={blockSettings} interactionRestrictions={null} showLabel />
+    </div>
+  ) : null;
   return <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
     {!viewerId ? <Button asChild size="sm"><Link to={`/login?next=${encodeURIComponent(`/users/${userId}`)}`}>{t("friends.add")}</Link></Button> :
       <Button type="button" size="sm" variant={summary.isFollowing ? "outline" : "default"}

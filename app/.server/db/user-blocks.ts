@@ -31,6 +31,12 @@ export async function readUserBlockSettings(runtime: AppRuntime, userId: number,
     muteLikes: row?.mute_likes === 1, muteFriends: row?.mute_friends === 1, hidePosts: row?.hide_posts === 1 };
 }
 
+// The author expression is supplied by the caller’s static SQL; bind the viewer ID.
+export function hiddenPostAuthorSql(author: string) {
+  return `EXISTS(SELECT 1 FROM user_block_settings blocks WHERE blocks.user_id=?
+    AND blocks.blocked_user_id=${author} AND blocks.hide_posts=1)`;
+}
+
 export async function listHiddenPostAuthorIds(runtime: AppRuntime, userId: number): Promise<number[]> {
   const rows = await runtime.db.prepare("SELECT blocked_user_id FROM user_block_settings WHERE user_id=? AND hide_posts=1")
     .bind(userId).all<{ blocked_user_id: number }>();

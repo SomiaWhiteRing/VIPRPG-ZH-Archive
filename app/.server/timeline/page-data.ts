@@ -45,7 +45,7 @@ export async function readTimelinePage(runtime: AppRuntime, url: URL) {
   const notification = inboxItem?.timelineNotification;
   const inboxItemId = inboxItem && !inboxItem.readAt && notification && notification.eventId === eventId
     && notification.replyId === replyId ? inboxItem.id : undefined;
-  const topics = await homeTopics(getForumRuntime(runtime));
+  const topics = await homeTopics(getForumRuntime(runtime), viewer?.id);
   return {
     page,
     viewerId: viewer?.id ?? null,

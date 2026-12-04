@@ -1,4 +1,8 @@
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
+import type { AppRuntime } from "../app/.server/runtime";
+import { listRakuenPages } from "../app/.server/db/rakuen";
+import { setUserBlockSettings } from "../app/.server/db/user-blocks";
+import { author } from "../app/.server/forum/queries";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -13,6 +17,7 @@ import {
 import {
   forumPostPage,
   forumPreviews,
+  homeTopics,
   indexedForumSearch,
   publicCommentPage,
 } from "../app/.server/forum/public-queries";
@@ -485,6 +490,47 @@ assert.equal(
 );
 assert.deepEqual(sqlite.prepare("PRAGMA foreign_key_check").all(), []);
 await verifyDiscussionHistory();
+// A user's hidden author list changes the SQL window, not only rendered rows.
+const paginationRuntime = { ...ctx, env: { DB: db } } as unknown as AppRuntime;
+const fixtureUsers = sqlite.prepare(
+  "INSERT INTO users(id,external_auth_id,email,display_name,email_verified_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
+);
+fixtureUsers.run(41, "hide-author", "hide-author@example.test", "Fixture A");
+fixtureUsers.run(42, "other-author", "other-author@example.test", "Fixture B");
+const pagingTopic = sqlite.prepare(`INSERT INTO forum_topics(
+  user_id,title,revision,write_token,request_key,request_hash,last_activity_at
+) VALUES(?,?,?,?,?,?,datetime('now','+1 day')) RETURNING id`);
+const makePagingTopics = (userId: number, count: number) => Array.from({ length: count }, (_, index) => {
+  const key = `paging-${userId}-${index}`;
+  return Number(pagingTopic.get(userId, key, key, key, key, key)!.id);
+});
+const visibleTopics = makePagingTopics(42, 42);
+const hiddenTopics = makePagingTopics(41, 5);
+sqlite.exec("UPDATE users SET status='deleted',display_name='账户已注销' WHERE id IN (41,42)");
+assert.equal(author(41, "账户已注销", null, "deleted").profile, true);
+assert.equal(author(41, "Fixture", null, "disabled").profile, false);
+
+const guestHome = await homeTopics(ctx);
+assert.deepEqual(guestHome.map((topic) => topic.id), [...hiddenTopics].reverse());
+await setUserBlockSettings(paginationRuntime, actor, 41, { hidePosts: true });
+assert.deepEqual((await homeTopics(ctx, actor.id)).map((topic) => topic.id), visibleTopics.slice(-5).reverse());
+assert.deepEqual(await homeTopics(ctx, 42), guestHome);
+
+const guestPage = await listRakuenPages(paginationRuntime, "topic", 1);
+const filteredPage = await listRakuenPages(paginationRuntime, "topic", 1, actor.id);
+assert.equal(filteredPage.items.length, 40);
+assert.equal(filteredPage.total, guestPage.total - hiddenTopics.length);
+assert.ok(filteredPage.items.every((item) => !hiddenTopics.includes(item.id)));
+assert.deepEqual(
+  (await listRakuenPages(paginationRuntime, "all", 1, actor.id)).items.map((item) => item.id),
+  filteredPage.items.map((item) => item.id),
+);
+const lastPage = await listRakuenPages(paginationRuntime, "topic", 999, actor.id);
+assert.equal(lastPage.page, Math.ceil(filteredPage.total / filteredPage.pageSize));
+assert.equal(lastPage.items.length, filteredPage.total - (lastPage.page - 1) * filteredPage.pageSize);
+await setUserBlockSettings(paginationRuntime, actor, 41, { hidePosts: false });
+assert.deepEqual(await homeTopics(ctx, actor.id), guestHome);
+assert.equal((await listRakuenPages(paginationRuntime, "topic", 1, actor.id)).total, guestPage.total);
 sqlite.close();
 console.log(
   "Forum contracts passed: indexing, IDs, idempotency, rollback, numbering, editing and deletion.",

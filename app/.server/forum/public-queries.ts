@@ -16,6 +16,7 @@ import {
   forumSearchPhrase,
 } from "@/lib/forum-search-index";
 import { HttpError } from "@/lib/http";
+import { hiddenPostAuthorSql } from "@/app/.server/db/user-blocks";
 import { imageColumns } from "./images";
 import type { ContentRow } from "./queries";
 import {
@@ -324,7 +325,7 @@ export async function indexedForumSearch(
 
 const topicActivityOrder = "t.last_activity_at DESC,t.id DESC";
 
-export async function homeTopics(ctx: ForumRuntime): Promise<HomeForumTopic[]> {
+export async function homeTopics(ctx: ForumRuntime, viewerId?: number): Promise<HomeForumTopic[]> {
   // Pick the small set of topics before looking up display names and tags.
   const query = (saged: 0 | 1, limit: number) => ctx.db.prepare(`SELECT t.id,t.title,t.reply_count AS replies,
     CASE WHEN u.status='deleted' THEN '账户已注销' ELSE u.display_name END AS authorName,
@@ -332,10 +333,11 @@ export async function homeTopics(ctx: ForumRuntime): Promise<HomeForumTopic[]> {
      WHERE x.topic_id=t.id AND g.status<>'hidden' ORDER BY x.position LIMIT 1) AS tagName
     FROM (
       SELECT t.id,t.title,t.reply_count,t.user_id,t.last_activity_at
-      FROM forum_public_topics t WHERE t.saged=${saged}
+      FROM forum_public_topics t WHERE t.saged=${saged}${viewerId === undefined ? "" : ` AND NOT ${hiddenPostAuthorSql("t.user_id")}`}
       ORDER BY ${topicActivityOrder} LIMIT ${limit}
     ) t JOIN users u ON u.id=t.user_id
     ORDER BY ${topicActivityOrder}`)
+    .bind(...(viewerId === undefined ? [] : [viewerId]))
     .all<HomeForumTopic>();
   const limit = 5;
   const { results } = await query(0, limit);

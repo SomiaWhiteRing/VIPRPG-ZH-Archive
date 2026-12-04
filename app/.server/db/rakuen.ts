@@ -8,6 +8,7 @@ import {
   type CharacterPortraitRow,
 } from "./character-portrait-library";
 import { getD1 } from "./d1";
+import { hiddenPostAuthorSql } from "./user-blocks";
 import type { WorkAudience } from "@/lib/work-visibility";
 
 const queries = {
@@ -49,18 +50,21 @@ export async function listRakuenPages(
   runtime: AppRuntime,
   requestedType: string,
   requestedPage: number,
+  viewerId?: number,
 ) {
   const type = Object.hasOwn(queries, requestedType)
     ? (requestedType as Kind)
     : "all";
   // ponytail: read existing history instead of maintaining another activity table.
   // Counts and times include removed comments; member works are hidden by the UI for guests.
-  const query = type === "all"
-    ? Object.values(queries).join(" UNION ALL ")
-    : queries[type];
+  const filterTopics = viewerId !== undefined && (type === "all" || type === "topic");
+  const source = filterTopics ? { ...queries, topic: `${queries.topic} WHERE NOT ${hiddenPostAuthorSql("t.user_id")}` } : queries;
+  const binds = filterTopics ? [viewerId] : [];
+  const query = type === "all" ? Object.values(source).join(" UNION ALL ") : source[type];
   const database = getD1(runtime);
   const count = await database
     .prepare(`SELECT COUNT(*) AS total FROM (${query})`)
+    .bind(...binds)
     .first<{ total: number }>();
   const total = count?.total ?? 0;
   const pageSize = 40;
@@ -89,7 +93,7 @@ export async function listRakuenPages(
       LEFT JOIN characters ch ON page.kind='character' AND ch.id=page.id
       ${DEFAULT_CHARACTER_PORTRAIT_JOINS} AND ${PUBLIC_CHARACTER_PORTRAIT_CONDITION}
       ORDER BY ${order}`)
-    .bind(pageSize, (page - 1) * pageSize)
+    .bind(...binds, pageSize, (page - 1) * pageSize)
     .all<Row>();
   const tags = await topicTags(runtime, rows.results
     .filter((row) => row.kind === "topic").map((row) => row.id));

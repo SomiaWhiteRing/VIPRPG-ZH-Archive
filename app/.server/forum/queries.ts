@@ -117,7 +117,7 @@ export function author(
     id,
     name: status === "deleted" ? "账户已注销" : name,
     avatar: status === "deleted" ? null : avatar,
-    profile: status === "active",
+    profile: status === "active" || status === "deleted",
   };
 }
 export async function rawTopic(

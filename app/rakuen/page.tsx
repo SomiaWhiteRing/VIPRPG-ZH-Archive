@@ -2,6 +2,7 @@ import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { RAKUEN_LOCALE_MESSAGE, UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
+import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { listRakuenPages } from "@/app/.server/db/rakuen";
 import { runtimeContext } from "@/app/.server/router-context";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
@@ -16,7 +17,7 @@ import { useVisibleWorkItems } from "@/app/components/work/use-visible-work-item
 import { TopicTags } from "@/app/discussions/shared";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type LoaderFunctionArgs, type MetaFunction, useLoaderData } from "react-router";
+import { data, type LoaderFunctionArgs, type MetaFunction, useLoaderData } from "react-router";
 
 import { useRouterNavigationGuard } from "@/app/components/ui/use-navigation-guard";
 import type { PageLayoutHandle } from "@/app/components/use-page-layout";
@@ -57,9 +58,12 @@ function hasPendingContent(frame: HTMLIFrameElement | null) {
 export async function loader(args: LoaderFunctionArgs) {
   const url = new URL(args.request.url);
   const runtime = args.context.get(runtimeContext);
-  const data = await listRakuenPages(runtime, url.searchParams.get("type") ?? "all", Number(url.searchParams.get("page") ?? 1));
-  return { ...data, locale: runtime.uiLocale };
+  const viewer = await getCurrentUser(runtime);
+  const result = await listRakuenPages(runtime, url.searchParams.get("type") ?? "all", Number(url.searchParams.get("page") ?? 1), viewer?.id);
+  return data({ ...result, locale: runtime.uiLocale }, { headers: { "Cache-Control": "private, no-store" } });
 }
+
+export function headers() { return { "Cache-Control": "private, no-store" }; }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
