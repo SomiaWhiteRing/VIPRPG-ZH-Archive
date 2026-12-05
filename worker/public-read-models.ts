@@ -13,7 +13,7 @@ type DocumentState = { stamp: string; etag: string; headers: [string, string][];
 type Rendered = { bytes: ArrayBuffer; status: number; headers: [string, string][] };
 
 export class PublicReadModels extends DurableObject<CloudflareEnv> {
-  private catalog?: { revision: number; task: Promise<PublicFilterSnapshot> };
+  private catalog?: { revision: string; task: Promise<PublicFilterSnapshot> };
   private rendering?: { stamp: string; task: Promise<Rendered> };
 
   private characters?: { stamp: string; task: ReturnType<typeof loadCharacterIndex> };
@@ -40,7 +40,7 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     return data;
   }
 
-  async filterIndex(revision: number) {
+  async filterIndex(revision: string) {
     if (this.catalog?.revision === revision) return this.catalog.task;
     const task = this.readFilterIndex(revision);
     this.catalog = { revision, task };
@@ -51,8 +51,8 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     }
   }
 
-  private async readFilterIndex(revision: number) {
-    const bucket = this.env.ARCHIVE_BUCKET, key = "public-index/v1/game-filters.json";
+  private async readFilterIndex(revision: string) {
+    const bucket = this.env.ARCHIVE_BUCKET, key = "public-index/v2/game-library.json";
     const stored = await bucket.get(key).catch(() => null);
     if (stored?.customMetadata?.revision === String(revision)) return stored.json<PublicFilterSnapshot>();
     await stored?.body.cancel();
@@ -72,9 +72,11 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
     const { section, id } = route;
     const table = section === "games" || section === "play" ? "public_works" : section === "discussions" ? "forum_public_topics"
-      : section === "creators" ? "creators" : "characters";
-    const visible = id ? ` AND EXISTS(SELECT 1 FROM ${table} WHERE id=?1${section === "creators" ? " AND public_at IS NOT NULL" : ""})` : "";
+      : section === "users" ? "users" : section === "creators" ? "creators" : "characters";
+    const visible = id ? ` AND EXISTS(SELECT 1 FROM ${table} WHERE id=?1${section === "creators" ? " AND public_at IS NOT NULL" :
+      section === "users" ? " AND status IN ('active','deleted')" : ""})` : "";
     const forumStamp = section === "discussions" ? "COALESCE((SELECT revision FROM forum_document_revisions WHERE topic_id=?1),0)" :
+      section === "users" ? "d.profile_sources_revision || '/' || d.forum_revision || '/' || COALESCE((SELECT revision FROM profile_page_revisions WHERE user_id=?1),0)" :
       !section || section === "explore" ? "d.forum_revision" : "0";
     const started = Date.now();
     const revision = section === "discussions" || (section === "characters" && !id) ? "d.shared_display_revision" : "d.revision";

@@ -66,17 +66,19 @@ export async function loader(args: LoaderFunctionArgs) {
 
   const currentUser = await getCurrentUser(runtime);
 
-  const page = parseAccountPage(new URL(args.request.url).searchParams.get("page") ?? undefined);
+  const query = new URL(args.request.url).searchParams;
+  const showCollections = query.get("tab") === "collections";
+  const page = parseAccountPage(query.get("page") ?? undefined);
   const [community, comments, canPinComments, collections] = await Promise.all([
     getWorkCommunitySummary(runtime, work.id, currentUser?.id ?? null),
-    listRootComments(
+    showCollections ? null : listRootComments(
       runtime,
       { kind: "work", id: work.id },
       currentUser?.id ?? null,
       null,
     ),
-    canPinWorkComments(runtime, work.id, currentUser),
-    listWorkCollections(runtime, work.id, page, true),
+    showCollections ? false : canPinWorkComments(runtime, work.id, currentUser),
+    listWorkCollections(runtime, work.id, page, true, showCollections),
   ]);
 
   const metadata = await readWebPlayMetadata(runtime, record);
@@ -152,7 +154,7 @@ export default function WebPlayPage() {
       />
       <WebPlayClient
         comments={
-          <WorkDiscussionSection
+          <WorkDiscussionSection key={`${work.id}/${currentUser?.id ?? 0}`}
             currentUserId={currentUser?.id ?? null}
             workId={work.id}
             canPin={canPinComments}

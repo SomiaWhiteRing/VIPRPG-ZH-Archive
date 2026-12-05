@@ -1,76 +1,83 @@
 import { renderToReadableStream } from "react-dom/server";
-import type { EntryContext } from "react-router";
-import { Outlet, ServerRouter } from "react-router";
-import { type ReactNode } from "react";
-import { UiLocaleContext } from "@/lib/i18n/react";
+import { ServerRouter, type EntryContext, type RouterContextProvider } from "react-router";
+import type { GameLibrarySummary } from "@/lib/dto/db/game-library";
+import { DocumentFragmentContext, PublicCardSlots } from "./components/document-fragment";
 import { parseUiLocale } from "@/lib/i18n/locale";
-import { isFilteredGameList } from "@/lib/crawl-policy";
+import { readDocumentShell, storeDocumentShell } from "./.server/storage/document-shell";
+import { runtimeContext } from "./.server/router-context";
 import type { loader as rootLoader } from "./root";
-import type { loader as gamesLoader } from "./games/page";
 
-// Only immutable layout bytes are shared. Filters, display names and the Router's
-// hydration stream are generated from the authorized loaders on every request.
-const emptyShells = new Map<string, { before: string; after: string; close: string }>();
-const slot = '<template data-library-slot=""></template>';
-function LibrarySlot() { return <template data-library-slot="" />; }
+const cardMarkup = new Map<string, { signature: string; html: string }>();
 
-export default async function handleRequest(
-  request: Request,
-  status: number,
-  headers: Headers,
-  context: EntryContext,
-) {
+
+export default async function handleRequest(request: Request, status: number, headers: Headers, context: EntryContext,
+  loadContext: RouterContextProvider) {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "private, no-store");
   if (request.method === "HEAD") return new Response(null, { status, headers });
+
   const url = new URL(request.url);
   const data = context.staticHandlerContext.loaderData;
   const root = data.root as Awaited<ReturnType<typeof rootLoader>> | undefined;
-  const leaf = context.staticHandlerContext.matches.at(-1)?.route.id;
-  const games = leaf === "games/page" ? data[leaf] as Awaited<ReturnType<typeof gamesLoader>> : undefined;
-  if (import.meta.env.PROD && status === 200 && request.method === "GET" && url.pathname === "/games" &&
-      root && !root.session && !root.embedded && !request.headers.has("Cookie") && !request.headers.has("Authorization") &&
-      games?.publicEmpty && games.page === 1 && isFilteredGameList(url.searchParams) && leaf) {
-    const locale = root.uiLocale;
-    const key = `${context.manifest.version}/${locale}/${parseUiLocale(url.searchParams.get("lang")) ?? ""}`;
-    let shell = emptyShells.get(key);
-    const cached = !!shell;
+  const matches = context.staticHandlerContext.matches;
+  const leaf = matches.at(-1)?.route.id;
+  const profileSection = /^\/users\/[1-9]\d*\/(?:timeline|comments|history|favorites)$/.test(url.pathname);
+  const form = ["/login", "/register", "/forgot-password"].includes(url.pathname) &&
+    [...url.searchParams.keys()].every(name => name === "next" || name === "lang");
+  const useShell = form || profileSection || ["/games", "/tags", "/sea"].includes(url.pathname);
+  const onError = (error: unknown) => { console.error("SSR rendering failed", error); status = 500; };
+  if (import.meta.env.PROD && useShell && status === 200 && request.method === "GET" && leaf &&
+      root && !root.session && !root.embedded && !request.headers.has("Cookie") && !request.headers.has("Authorization")) {
+    const runtime = loadContext.get(runtimeContext);
+    const key = `public-shell/v1/${leaf}/${root.uiLocale}/${parseUiLocale(url.searchParams.get("lang")) ?? "auto"}.json`;
+    const shared = await readDocumentShell(runtime, key);
+    let shell = shared.shell;
+    const slots = new Map<number, string | null>();
+    const writes = new Map<number, { key: string; signature: string }>();
+    const library = url.pathname === "/games" ? data[leaf] : url.pathname === "/tags" ? data[leaf]?.data : undefined;
+    for (const card of (library?.works ?? []) as GameLibrarySummary[]) {
+      const cardKey = `${root.uiLocale}/${parseUiLocale(url.searchParams.get("lang")) ?? "auto"}/${card.id}`;
+      const signature = JSON.stringify(card);
+      const saved = cardMarkup.get(cardKey);
+      slots.set(card.id, saved?.signature === signature ? saved.html : null);
+      if (saved?.signature !== signature) writes.set(card.id, { key: cardKey, signature });
+    }
+    const fragment = await renderToReadableStream(<DocumentFragmentContext.Provider value={shell ? "fragment" : "capture"}><PublicCardSlots.Provider value={slots}>
+      <ServerRouter context={context} url={request.url} />
+    </PublicCardSlots.Provider></DocumentFragmentContext.Provider>, { signal: request.signal, onError });
+    await fragment.allReady;
+    const html = await new Response(fragment).text();
+    const before = '<template data-doc-part="before"></template>', after = '<template data-doc-part="after"></template>';
+    const handoff = '<template data-doc-part="handoff"></template>';
+    const h = html.indexOf("</head>"), a = html.indexOf(before), b = html.indexOf(after), c = html.indexOf(handoff);
+    if (h < 0 || a < h || b < a || c < b) throw new Error("Missing public document fragments");
     if (!shell) {
-      const templateContext: EntryContext = { ...context, serverHandoffStream: undefined, renderMeta: {},
-        staticHandlerContext: { ...context.staticHandlerContext },
-        routeModules: { ...context.routeModules, [leaf]: { ...context.routeModules[leaf], default: LibrarySlot } } };
-      const template = await renderToReadableStream(<ServerRouter context={templateContext} url={request.url} />);
-      const html = await new Response(template).text();
-      const position = html.indexOf(slot), end = html.lastIndexOf("</body>");
-      if (position >= 0 && end > position) {
-        shell = { before: html.slice(0, position), after: html.slice(position + slot.length, end), close: html.slice(end) };
-        emptyShells.set(key, shell);
-      }
+      // The cold request renders once. Store only the bytes outside the authorized outlet;
+      // the current head, bootstrap scripts and hydration payload always come from this request.
+      shell = { before: html.slice(h + 7, a), after: html.slice(b + after.length, c) };
+      if (status === 200) storeDocumentShell(runtime, key, shell);
     }
-    if (shell) {
-      const fragmentContext: EntryContext = { ...context, renderMeta: { didRenderScripts: true },
-        routeModules: { ...context.routeModules, root: { ...context.routeModules.root, default: Outlet,
-          Layout: ({ children }: { children: ReactNode }) => <UiLocaleContext.Provider value={locale}>{children}<LibrarySlot /></UiLocaleContext.Provider> } } };
-      const fragment = await renderToReadableStream(<ServerRouter context={fragmentContext} url={request.url} />,
-        { signal: request.signal, onError(error) { console.error("Empty library rendering failed", error); status = 500; } });
-      const html = await new Response(fragment).text();
-      const position = html.indexOf(slot);
-      if (position < 0) throw new Error("Missing empty library outlet");
-      headers.append("Server-Timing", `library-shell;desc=${cached ? "HIT" : "MISS"}`);
-      return new Response(shell.before + html.slice(0, position) + shell.after + html.slice(position + slot.length) + shell.close,
-        { status, headers });
+    let content = html.slice(a + before.length, b);
+    if (writes.size) {
+      content = content.replace(/<template data-card-start="(\d+)"><\/template>([\s\S]*?)<template data-card-end="\1"><\/template>/g,
+        (_, id: string, markup: string) => {
+          const entry = writes.get(Number(id));
+          if (entry && status === 200) {
+            cardMarkup.set(entry.key, { signature: entry.signature, html: markup });
+            if (cardMarkup.size > 2048) cardMarkup.delete(cardMarkup.keys().next().value!);
+          }
+          return markup;
+        });
     }
+    headers.append("Server-Timing", `public-shell;desc=${shared.source}`);
+    if (slots.size) headers.append("Server-Timing", `public-cards;desc="${slots.size - writes.size}/${slots.size}"`);
+    if (url.pathname === "/games" && library?.publicEmpty)
+      headers.append("Server-Timing", `library-shell;desc=${shared.source === "MISS" ? "MISS" : "HIT"}`);
+    return new Response(html.slice(0, h + 7) + shell.before + content +
+      shell.after + html.slice(c + handoff.length), { status, headers });
   }
-  const body = await renderToReadableStream(
-    <ServerRouter context={context} url={request.url} />,
-    {
-      signal: request.signal,
-      onError(error) {
-        console.error("SSR rendering failed", error);
-        status = 500;
-      },
-    },
-  );
+  const body = await renderToReadableStream(<ServerRouter context={context} url={request.url} />,
+    { signal: request.signal, onError });
   await body.allReady;
   return new Response(body, { status, headers });
 }

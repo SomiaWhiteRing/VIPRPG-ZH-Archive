@@ -2,7 +2,7 @@ import { listCombinedTags } from "@/app/.server/db/user-work-tags";
 import { loadGameLibrary } from "@/app/.server/game-library-page";
 import { routeInput } from "@/app/.server/route-input";
 import { runtimeContext } from "@/app/.server/router-context";
-import { FilterLink, FilterSection, GameLibrary } from "@/app/components/library/game-library";
+import { FilterLink, FilterSection, GameLibrary, LibraryActiveFilters } from "@/app/components/library/game-library";
 import { TagCloud } from "@/app/components/library/tag-cloud";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageContainer } from "@/app/components/ui/page-container";
@@ -11,7 +11,7 @@ import { normalizeEntityName } from "@/lib/entity-name";
 import { stringParam } from "@/lib/params";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import type { TagSource } from "@/lib/user-tags";
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
 import { redirect, useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
@@ -51,11 +51,23 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
   }, error, locale);
 };
 
+const subscribe = () => () => {};
+const hydrated = () => true;
+const onServer = () => false;
+
 export default function TagsPage() {
   const t = useMessages();
   const result = useLoaderData<typeof loader>();
+  const interactive = useSyncExternalStore(subscribe, hydrated, onServer);
   if (result.kind === "works") {
     const { data } = result;
+    if (data.publicEmpty && !interactive) {
+      return <PageContainer><PageHeader title={t("tags.ui.selected", { name: data.selectedTag?.name ?? data.tag })} />
+        <LibraryActiveFilters data={data} basePath="/tags" />
+        <EmptyState title={t("search.emptyWorks")} />
+        <TagSidebar source={data.tagSource} params={data.activeParams} releaseFilter={null} />
+      </PageContainer>;
+    }
     return (
       <PageContainer>
         <GameLibrary

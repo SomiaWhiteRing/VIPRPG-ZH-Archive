@@ -126,11 +126,13 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
       };
     });
   }
+  private publicWindow?: SeaWindow;
   async snapshot(): Promise<SeaWindow> {
     const { current } = await this.fonts();
     const revision = this.revision();
+    if (this.publicWindow?.revision === revision && this.publicWindow.font.id === current.font.id) return this.publicWindow;
     const rows = this.ctx.storage.sql.exec<Row>("SELECT * FROM messages WHERE hidden_at IS NULL ORDER BY id DESC LIMIT ?", SEA_ROOM_LIMIT).toArray().reverse();
-    return { revision, font: current.font, messages: this.decorate(rows).map(message => current.message(message)) };
+    return this.publicWindow = { revision, font: current.font, messages: this.decorate(rows).map(message => current.message(message)) };
   }
   private async syncSockets(sockets: WebSocket[]) {
     const { current } = await this.fonts();

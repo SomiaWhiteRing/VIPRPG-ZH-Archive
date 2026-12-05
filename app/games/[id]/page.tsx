@@ -40,13 +40,15 @@ export async function loader(args: LoaderFunctionArgs) {
   if (!work) throwNotFound();
   const publicWork = work.status === "published" && work.audience === "public";
   const currentUser = await getCurrentUser(runtime);
-  const page = parseAccountPage(new URL(args.request.url).searchParams.get("page") ?? undefined);
+  const query = new URL(args.request.url).searchParams;
+  const showCollections = query.get("tab") === "collections";
+  const page = parseAccountPage(query.get("page") ?? undefined);
   const [sidebar, comments, tags, canPinComments, collections] = await Promise.all([
     loadWorkOverviewSidebar(runtime, id, currentUser, publicWork),
-    listRootComments(runtime, { kind: "work", id }, currentUser?.id ?? null, null),
+    showCollections ? null : listRootComments(runtime, { kind: "work", id }, currentUser?.id ?? null, null),
     listWorkTagSummaries(runtime, id),
-    canPinWorkComments(runtime, id, currentUser),
-    listWorkCollections(runtime, id, page, true),
+    showCollections ? false : canPinWorkComments(runtime, id, currentUser),
+    listWorkCollections(runtime, id, page, true, showCollections),
   ]);
   return {
     work,
@@ -308,7 +310,7 @@ export default function GameDetailPage() {
               </section>
             ) : null}
 
-            <WorkDiscussionSection
+            <WorkDiscussionSection key={`${work.id}/${currentUser?.id ?? 0}`}
               workId={work.id}
               currentUserId={currentUser?.id ?? null}
               canPin={canPinComments}

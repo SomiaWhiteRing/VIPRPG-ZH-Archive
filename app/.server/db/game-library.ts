@@ -145,7 +145,7 @@ type CardRow = Pick<SummaryRow, "id" | "original_title" | "chinese_title" | "ori
   "engine_family" | "language" | "current_archive_version_id" | "current_archive_manifest" | "uses_shared_player" |
   "embedded_player_size_bytes" | "total_size_bytes" | "cover_blob_sha256" |
   "download_link_count" | "legacy_player_count" | "comment_count" | "favorite_count">;
-type LibraryRow = CardRow & Pick<SummaryRow, "external_download_url">;
+export type LibraryRow = CardRow & Pick<SummaryRow, "external_download_url">;
 type WorkRow = {
   audience: WorkAudience;
   show_on_home: number;
@@ -393,6 +393,9 @@ export async function searchUserWorks(runtime: AppRuntime, input: UserWorksSearc
   const access = workReadCondition(input.publicOnly === false && viewer?.id === input.userId ? viewer : null);
   const binds: Array<string | number> = [input.userId, ...access.binds, ...(tag ? [tag] : [])];
   const database = getD1(runtime);
+  if (!viewer && !await database.prepare(`SELECT 1 FROM user_work_entries e JOIN public_works w ON w.id=e.work_id
+    WHERE e.user_id=? AND e.${column} IS NOT NULL LIMIT 1`).bind(input.userId).first())
+    return { items: [], total: 0, page, pageSize };
   const rowsQuery = database
     .prepare(
       `SELECT ${summarySql()},e.${column} AS occurred_at,${input.kind === "favorite" ? "e.favorite_note" : "''"} AS favorite_note FROM user_work_entries e JOIN works w ON w.id=e.work_id LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 WHERE e.user_id=? AND e.${column} IS NOT NULL AND ${access.sql} ${tagFilter} GROUP BY w.id ORDER BY e.${column} DESC,w.id DESC LIMIT ? OFFSET ?`,
@@ -1580,7 +1583,7 @@ function workCountsSql(): string {
      WHERE e.work_id=w.id AND e.favorited_at IS NOT NULL AND u.status='active') AS favorite_count`;
 }
 
-function cardColumnsSql(includeCounts = true): string {
+export function cardColumnsSql(includeCounts = true): string {
   return `w.id,w.original_title,w.chinese_title,w.original_release_date,
     w.engine_family,w.language,av.id AS current_archive_version_id,av.manifest_sha256 AS current_archive_manifest,
     av.uses_shared_player,av.embedded_player_size_bytes,av.total_size_bytes,
@@ -1838,11 +1841,43 @@ function searchPatterns(query: string): {
   return { exact: escaped, prefix: `${escaped}%`, contains: `%${escaped}%` };
 }
 
+// The catalog supplies immutable card fields and the exact candidate IDs. Read
+// engagement live; only sort the candidate set when there is an actual choice.
+export async function publicLibraryPage(runtime: AppRuntime, rows: LibraryRow[], authors: ReadonlyMap<number, { displayName: string; roleKey: string }[]>,
+  sort: string, offset: number, limit: number) {
+  if (offset >= rows.length) return [];
+  let selected = rows.slice(offset, offset + limit);
+  const ranked = rows.length > 1 && ["comments", "favorites", "views", "players"].includes(sort);
+  const ids = (ranked ? rows : selected).map(row => row.id);
+  const { results } = await runtime.db.prepare(`SELECT w.id,${workCountsSql()} FROM public_works w
+    WHERE w.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Pick<LibraryRow,
+      "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
+  const live = new Map(results.map(row => [row.id, row]));
+  let views: Record<number, number> | undefined, plays: Record<number, number> | undefined;
+  if (ranked) {
+    const byId = new Map(rows.map(row => [row.id, row]));
+    if (sort === "views" || sort === "players") {
+      const rankedRows = await rankWorkStats(runtime, sort === "views" ? "work" : "play", [...live.keys()], limit, offset,
+        Object.fromEntries(results.map(row => [row.id, row.legacy_player_count])));
+      selected = rankedRows.map(row => byId.get(row.id)!);
+      const counts = Object.fromEntries(rankedRows.map(row => [row.id, row.count]));
+      if (sort === "views") views = counts;
+      else plays = counts;
+    } else {
+      const field = sort === "comments" ? "comment_count" : "favorite_count";
+      selected = results.sort((a, b) => b[field] - a[field] || b.id - a.id).slice(offset, offset + limit).map(row => byId.get(row.id)!);
+    }
+  }
+  return hydrateLibrary(runtime, selected.filter(row => live.has(row.id)).map(row => ({ ...row, ...live.get(row.id)! })),
+    views, plays, authors);
+}
+
 async function hydrateLibrary(
   runtime: AppRuntime,
   rows: LibraryRow[],
   knownViewCounts?: Record<number, number>,
   knownPlayCounts?: Record<number, number>,
+  authorsByWork?: ReadonlyMap<number, { displayName: string; roleKey: string }[]>,
 ): Promise<GameLibrarySummary[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
@@ -1851,13 +1886,13 @@ async function hydrateLibrary(
     knownViewCounts ? Promise.resolve(knownViewCounts) : viewCounts(runtime, "work", ids),
     knownPlayCounts ? Promise.resolve(knownPlayCounts) : viewCounts(runtime, "play", ids,
       Object.fromEntries(rows.map((row) => [row.id, row.legacy_player_count]))),
-    getD1(runtime).prepare(`SELECT ws.work_id,ws.display_name
+    authorsByWork ? null : getD1(runtime).prepare(`SELECT ws.work_id,ws.display_name
       FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
       WHERE ws.work_id IN (SELECT value FROM json_each(?)) AND ws.role_key='author'
       ORDER BY ws.work_id,ws.sort_order,c.name`)
       .bind(JSON.stringify(ids)).all<{ work_id: number; display_name: string }>(),
   ]);
-  const byWork = groupRowsByWork(authors.results, (row) => ({ displayName: row.display_name, roleKey: "author" }));
+  const byWork = authorsByWork ?? groupRowsByWork(authors!.results, (row) => ({ displayName: row.display_name, roleKey: "author" }));
   return rows.map((row) => ({
     ...mapCardRow(row, playerSize, counts[row.id], plays[row.id]),
     currentArchiveVersionId: row.current_archive_version_id,

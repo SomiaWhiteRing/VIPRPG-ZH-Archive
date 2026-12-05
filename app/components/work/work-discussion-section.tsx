@@ -32,7 +32,7 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
   currentUserId: number | null;
   canPin: boolean;
   commentCount: number;
-  comments: RootCommentPage;
+  comments: RootCommentPage | null;
   collections: WorkCollections;
 }) {
   const t = useMessages();
@@ -43,6 +43,11 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
   const navigate = useNavigate();
   const revalidator = useRevalidator();
   const activeTab = searchParams.get("tab") === "collections" ? "collections" : "comments";
+  // A signed-in visitor may have an unsent editor draft. Mount it only after
+  // the comments tab has actually been opened, and keep its identity across tab changes.
+  const [visited, setVisited] = useState(!!comments);
+  if (comments && !visited) setVisited(true);
+  const keepEditor = !!currentUserId && visited;
   function navigateTab(tab: string, page?: number) {
     const params = new URLSearchParams(search);
     params.set("tab", tab);
@@ -61,15 +66,16 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
           <TabsTrigger value="comments">{t("discussion.tabComments", { count: commentCount })}</TabsTrigger>
           <TabsTrigger value="collections">{t("discussion.tabNotes", { count: collections.total })}</TabsTrigger>
         </TabsList>
-        <TabsContent value="comments" forceMount className="data-[state=inactive]:hidden">
-          <CommentPanel
+        <TabsContent value="comments" forceMount={keepEditor ? true : undefined} className="data-[state=inactive]:hidden">
+          {(comments || keepEditor) && <CommentPanel
+            inactive={!comments}
             onChanged={() => { void revalidator.revalidate(); }}
             currentUserId={currentUserId}
             canPin={canPin}
-            initialComments={comments.items}
-            initialTotal={comments.total}
+            initialComments={comments?.items ?? []}
+            initialTotal={comments?.total ?? 0}
             target={{ kind: "work", id: workId }}
-          />
+          />}
         </TabsContent>
         <TabsContent value="collections">
           {collections.items.length ? (

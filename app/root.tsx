@@ -1,3 +1,5 @@
+import { DocumentFragmentContext } from "./components/document-fragment";
+import { useContext } from "react";
 import { pageMetaDescriptors } from "@/lib/ui/page-metadata";
 import { copyFaceEmojis } from "@/app/components/emojis/client";
 import type { LoaderFunctionArgs, MetaFunction } from "react-router";
@@ -83,6 +85,7 @@ export async function loader(args: LoaderFunctionArgs) {
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
+  const documentMode = useContext(DocumentFragmentContext);
   const isSSR = useIsSSR();
   const { hideBackToTop } = usePageLayout();
   const { isFocusVisible } = useFocusVisible();
@@ -127,6 +130,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </UiLocaleContext.Provider>
         </ColorThemePreviewContext.Provider>
         <PageScrollRestoration />
+        {documentMode && <template data-doc-part="handoff" />}
         <Scripts />
       </body>
     </html>
@@ -134,6 +138,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const documentMode = useContext(DocumentFragmentContext);
   const t = useMessages();
   const { session, embedded, analytics } = useLoaderData<typeof loader>();
   const inFrame = useSyncExternalStore(subscribeFrame, frameSnapshot, () => embedded);
@@ -172,7 +177,7 @@ export default function App() {
       <SiteAnalytics config={analytics} embedded={inFrame} />
       {!inFrame ? <GameStorageBoundary /> : null}
       <NavigationProgress />
-      {!inFrame && !hideSiteHeader ? <SiteHeaderNav
+      {documentMode !== "fragment" && !inFrame && !hideSiteHeader ? <SiteHeaderNav
         session={session}
         loginLink={
           !session ? (
@@ -185,12 +190,14 @@ export default function App() {
           ) : null
         }
       /> : null}
+      {documentMode && <template data-doc-part="before" />}
       {inFrame ? (
         <div className="[--site-header-height:0px]">
           <Outlet />
         </div>
       ) : <Outlet />}
-      {!inFrame && !hideSiteFooter ? <SiteFooter /> : null}
+      {documentMode && <template data-doc-part="after" />}
+      {documentMode !== "fragment" && !inFrame && !hideSiteFooter ? <SiteFooter /> : null}
     </InboxIndicator>
   );
 }

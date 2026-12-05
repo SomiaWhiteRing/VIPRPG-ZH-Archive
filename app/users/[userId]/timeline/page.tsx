@@ -16,7 +16,9 @@ export async function loader({ request, context, params }: LoaderFunctionArgs) {
   const query = new URL(request.url).searchParams;
   const kind = TIMELINE_FILTER_KINDS.find((value) => value === query.get("kind"));
   const cursor = query.has("kind") && !kind ? null : query.get("cursor");
-  const page = await listTimeline(runtime, { actorUserId: user.id, viewerId: viewer?.id, cursor, kind });
+  const empty = !viewer && !cursor && !await runtime.db.prepare(`SELECT 1 FROM timeline_events WHERE user_id=?
+    AND hidden_at IS NULL${kind ? " AND kind=?" : ""} LIMIT 1`).bind(user.id, ...(kind ? [kind] : [])).first();
+  const page = empty ? { items: [], nextCursor: null } : await listTimeline(runtime, { actorUserId: user.id, viewerId: viewer?.id, cursor, kind });
   return data({ page, viewerId: viewer?.id ?? null, settings: null, kind, hasCursor: !!cursor, basePath: `/users/${user.id}/timeline`, displayName: user.displayName, locale: runtime.uiLocale }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

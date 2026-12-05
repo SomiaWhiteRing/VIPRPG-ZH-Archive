@@ -36,6 +36,7 @@ type Props = {
   onChanged?: () => void;
   canPin?: boolean;
   currentUserId: number | null;
+  inactive?: boolean;
   initialComments: CommentDto[];
   initialTotal: number;
 };
@@ -58,6 +59,7 @@ function CommentPanelContent({
   currentUserId,
   initialComments,
   initialTotal,
+  inactive = false,
   hideDeletedContent,
   onChanged,
 }: Props & { hideDeletedContent: boolean }) {
@@ -89,6 +91,18 @@ function CommentPanelContent({
     }).catch(() => { /* Keep the normal page usable when the addressed content is no longer available. */ });
     return () => { cancelled = true; };
   }, [currentUserId, addressedInbox, pushReply.value, pushReply.key, target.kind, target.id]);
+
+  const [previouslyInactive, setPreviouslyInactive] = useState(inactive);
+  if (previouslyInactive !== inactive) {
+    setPreviouslyInactive(inactive);
+    if (!inactive) {
+      setPage(1);
+      setComments(initialComments);
+      setTotal(initialTotal);
+      setNewReplies({});
+      setCommentUpdates({});
+    }
+  }
 
   async function toggleLike(comment: CommentDto) {
     if (

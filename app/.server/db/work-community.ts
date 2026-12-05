@@ -218,7 +218,7 @@ export async function getWorkCommunitySummary(
   };
 }
 
-export async function listWorkCollections(runtime: AppRuntime, workId: number, requestedPage: number, notesOnly = false) {
+export async function listWorkCollections(runtime: AppRuntime, workId: number, requestedPage: number, notesOnly = false, includeItems = true) {
   const database = getD1(runtime);
   const access = workReadCondition(await getCurrentUser(runtime));
   // Counts can include private collections; named entries and notes cannot.
@@ -232,6 +232,7 @@ export async function listWorkCollections(runtime: AppRuntime, workId: number, r
   const total = count?.total ?? 0;
   const pageSize = 20;
   const page = Math.min(Math.max(1, requestedPage), Math.max(1, Math.ceil(total / pageSize)));
+  if (!includeItems || total === 0) return { items: [], total, page, pageSize };
   const rows = await database.prepare(
     `SELECT u.id AS userId,u.display_name AS displayName,u.avatar_blob_sha256 AS avatarBlobSha256,
             e.favorited_at AS favoritedAt,e.favorite_note AS note
@@ -538,6 +539,8 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
   const from = `${base} LEFT JOIN works w ON w.id=c.work_id LEFT JOIN creators cr ON cr.id=c.creator_id LEFT JOIN characters ch ON ch.id=c.character_id LEFT JOIN catalogs catalog ON catalog.id=c.catalog_id
     ${DEFAULT_CHARACTER_PORTRAIT_JOINS} AND ${PUBLIC_CHARACTER_PORTRAIT_CONDITION} ${where}`;
   const database = getD1(runtime);
+  if (!mode && input.publicOnly && !await database.prepare(`SELECT 1 ${base} ${where} LIMIT 1`).bind(...binds).first())
+    return { items: [], total: 0, page, pageSize };
   const rowsQuery = database
     .prepare(
       `SELECT c.id,c.work_id,c.creator_id,c.character_id,c.catalog_id,CASE WHEN c.work_id IS NOT NULL THEN COALESCE(w.chinese_title,w.original_title) WHEN c.creator_id IS NOT NULL THEN cr.name WHEN c.catalog_id IS NOT NULL THEN catalog.title ELSE ch.primary_name END AS target_title,
