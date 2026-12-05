@@ -29,7 +29,11 @@ def rtp_aliases(player, entries):
     table_bytes = (player / "src/rtp_table.cpp").read_bytes()
     table = table_bytes.decode("utf-8")
     by_name = {}
-    exact_paths = {normalize(row[0]) for row in entries}
+    exact_paths = {
+        family: {normalize(path) for path, _, _, packs, _ in entries
+                 if any(pack.startswith(family) for pack in packs)}
+        for family in PACK_ALIAS_COLUMNS
+    }
     for index, (path, _size, _digest, packs, _crc) in enumerate(entries):
         stem = normalize(Path(path).with_suffix("").as_posix())
         for pack in packs:
@@ -54,13 +58,18 @@ def rtp_aliases(player, entries):
             members = {index for pack, column_ids in PACK_ALIAS_COLUMNS[family].items()
                        for column in column_ids if values[column]
                        for index in by_name.get((pack, normalize(f"{directory}/{values[column]}")), ())}
+            # For the official English name, prefer the original Japanese
+            # artwork within this row. Different rows can still be ambiguous.
+            official_english = normalize(values[2]) if values[2] else None
+            canonical = {index for index in members if family in entries[index][3]}
             for name in names:
-                for index in sorted(members):
+                candidates = canonical if name == official_english and canonical else members
+                for index in sorted(candidates):
                     path, _size, digest, _packs, _crc = entries[index]
                     alias = f"{directory}/{name}{Path(path).suffix.lower()}"
-                    # Real filenames always win. Keep every distinct SHA for
-                    # other aliases so the resolver can reject ambiguity.
-                    if alias not in exact_paths:
+                    # Only a real filename in this family shadows its alias.
+                    # A 2000 filename must not mask the corresponding 2003 art.
+                    if normalize(alias) not in exact_paths[family]:
                         paths.setdefault(alias, {}).setdefault(digest, index)
         aliases[family] = [[path, index] for path, candidates in sorted(paths.items())
                            for _digest, index in sorted(candidates.items())]

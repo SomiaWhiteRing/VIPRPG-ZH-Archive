@@ -33,13 +33,13 @@ export function createRtpResolver(files: readonly Pick<ResourceFile, "path">[], 
       if (aliasFamily === family) add(preferredAliases, path, file);
     }
   }
-  const indexes = [preferredPaths, paths, preferredAliases, aliases];
+  const indexes = [preferredPaths, preferredAliases, paths, aliases];
   return (directory: string, names: readonly string[]): RtpResource | null => {
     const extensions = directory === "Music" ? ["", ".mid", ".wav"]
       : directory === "Sound" ? ["", ".wav"]
       : directory === "Movie" ? ["", ".avi"] : ["", ".png"];
-    // Prefer exact names in the engine family, then other packs, then known
-    // aliases. An ambiguous tier must not fall through to a guessed replacement.
+    // Prefer exact names, then aliases within the engine family before falling
+    // back to other packs. Never fall through an ambiguous tier.
     for (const index of indexes) {
       const matches = new Map<string, RtpResource>();
       for (const name of names) {
