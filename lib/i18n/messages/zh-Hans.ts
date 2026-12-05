@@ -3137,6 +3137,7 @@ export const zh = {
   "account.privacy.friends": "好友",
   "account.privacy.discussion": "讨论",
   "account.privacy.title": "隐私",
+  "account.privacy.blockList": "屏蔽与拦截",
   "account.privacy.savedAll": "隐私与偏好已更新。",
   "account.privacy.saved": "隐私设置已更新。",
   "account.preferences.saved": "偏好设置已更新。",

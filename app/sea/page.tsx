@@ -19,6 +19,7 @@ import { runtimeContext } from "@/app/.server/router-context";
 import { prepareSeaActor } from "@/app/.server/sea/identity";
 import { seaRoom } from "@/app/.server/sea/service";
 import { useSeaRoom } from "@/app/components/sea/use-sea-room";
+import { useIsPostAuthorHidden } from "@/app/components/use-is-post-author-hidden";
 import { loadSeaFont } from "@/app/components/sea/font";
 import { useToast } from "@/app/components/ui/toast";
 import { HttpError } from "@/lib/http";
@@ -85,6 +86,7 @@ export default function EternalSeaPage() {
       : undefined,
   } satisfies Omit<SeaSubmission, "clientMessageId" | "body">;
   const { messages, font, refresh } = useSeaRoom(useLoaderData<typeof loader>(), locale);
+  const isPostAuthorHidden = useIsPostAuthorHidden();
   const toast = useToast();
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
@@ -350,7 +352,8 @@ export default function EternalSeaPage() {
             if (!native && scrollInitializedRef.current && log) followingRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
           }}>
           <div className="sea-messages">
-            {messages.map(message => <RpgDialogue key={message.id} {...message} font={font} />)}
+            {messages.map(message => message.anonymous !== true && isPostAuthorHidden(message.publicAuthorId)
+              ? null : <RpgDialogue key={message.id} {...message} font={font} />)}
           </div>
         </div>}
       </div>}

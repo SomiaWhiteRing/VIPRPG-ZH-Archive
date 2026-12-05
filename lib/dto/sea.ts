@@ -10,6 +10,7 @@ export type SeaFont = { id: string; url: string; expiresAt: number };
 export type SeaGlyph = { character: string; x: number; row: number; width: number; color?: number };
 export type SeaMessage = {
   id: number;
+  publicAuthorId?: number;
   name: string;
   body: string;
   glyphs: SeaGlyph[];

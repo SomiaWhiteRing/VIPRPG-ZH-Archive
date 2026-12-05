@@ -18,7 +18,7 @@ import { useMessages, useUiLocale } from "@/lib/i18n/react";
 
 type Peer = { id: number; displayName: string; avatarBlobSha256: string | null };
 
-const blockLabels = {
+export const blockLabels = {
   blockPrivateMessages: "admin.discussions.message",
   muteComments: "block.comments",
   muteReplies: "block.replies",
@@ -28,7 +28,7 @@ const blockLabels = {
   hidePosts: "block.hidePosts",
 } as const satisfies Record<keyof UserBlockSettings, MessageKey>;
 
-const restrictionLabels = {
+export const restrictionLabels = {
   like: "timeline.action.like",
   reply: "block.replies",
   mention: "block.mentions",
@@ -36,27 +36,33 @@ const restrictionLabels = {
   friend: "friends.add",
 } as const satisfies Record<RestrictedInteraction, MessageKey>;
 
-export function UserBlockButton({ peer, initial, interactionRestrictions, showLabel = false }: {
+export function UserBlockButton({ peer, initial, interactionRestrictions, showLabel = false, listEntry = false, onSaved }: {
   peer: Peer; initial: UserBlockSettings; interactionRestrictions: RestrictedInteraction[] | null; showLabel?: boolean;
+  listEntry?: boolean;
+  onSaved?: (settings: UserBlockSettings) => void;
 }) {
   const t = useMessages();
   const [settings, setSettings] = useState(initial);
   const [open, setOpen] = useState(false);
   useEffect(() => setSettings(initial), [initial]);
-  const state = userBlockState(settings);
-  const label = t("block.label", { state: t(`block.${state}`) });
+  const state = listEntry ? "none" : userBlockState(settings);
+  const label = listEntry ? t("messages.blockSettings") : t("block.label", { state: t(`block.${state}`) });
   return <>
     <Button type="button" size="sm" variant="outline"
-      className={`${showLabel ? "" : "w-9 px-0"} ${state === "all"
+      className={`${listEntry ? "w-9 shrink-0 px-0 md:w-auto md:px-3" : showLabel ? "" : "w-9 px-0"} ${state === "all"
         ? "border-[color-mix(in_srgb,var(--color-destructive)_55%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-destructive)_10%,var(--color-card))] text-destructive hover:border-destructive hover:text-destructive"
         : state === "partial" ? "text-accent hover:border-accent hover:text-accent"
           : "hover:border-foreground hover:text-foreground"}`}
       aria-label={label} title={label} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       {state === "all" ? <Ban aria-hidden /> : state === "partial" ? <CircleMinus aria-hidden /> : <SlidersHorizontal aria-hidden />}
-      {showLabel ? t("messages.blockSettings") : null}
+      {listEntry ? <span className="hidden md:inline">{t("messages.blockSettings")}</span>
+        : showLabel ? t("messages.blockSettings") : null}
     </Button>
     {open ? <UserBlockDialog peer={peer} initial={settings} interactionRestrictions={interactionRestrictions}
-      onClose={() => setOpen(false)} onSaved={setSettings} /> : null}
+      onClose={() => setOpen(false)} onSaved={value => {
+        setSettings(value);
+        onSaved?.(value);
+      }} /> : null}
   </>;
 }
 

@@ -119,6 +119,7 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
         id: row.id, name: row.avatar_mode === "alex" ? row.anonymous_name ?? SEA_ANONYMOUS_NAME : row.name,
         body: row.body, faceIndex: row.face_index,
         anonymous: row.avatar_mode === "alex" || undefined,
+        ...(row.avatar_mode === "own" && row.user_id !== null ? { publicAuthorId: row.user_id } : {}),
         portrait: row.portrait ? JSON.parse(row.portrait) as CharacterPortrait : undefined,
         avatarUrl: row.avatar_mode === "own" && row.avatar_blob_sha256 ? getUserAvatarSrc(row.avatar_blob_sha256) : undefined,
         side: row.id % 2 ? "left" : "right", createdAt: new Date(row.created_at).toISOString(),

@@ -31,6 +31,33 @@ export async function readUserBlockSettings(runtime: AppRuntime, userId: number,
     muteLikes: row?.mute_likes === 1, muteFriends: row?.mute_friends === 1, hidePosts: row?.hide_posts === 1 };
 }
 
+export async function listUserBlocks(runtime: AppRuntime, userId: number) {
+  const rows = await runtime.db.prepare(`WITH restrictions AS (
+    SELECT r.sender_user_id AS peer_id, json_group_array(r.kind) AS kinds
+    FROM user_interaction_restrictions r JOIN users sender ON sender.id=r.sender_user_id
+    WHERE r.recipient_user_id=?1 AND sender.status<>'deleted'
+    GROUP BY r.sender_user_id
+  ), peers AS (
+    SELECT blocked_user_id AS peer_id FROM user_block_settings WHERE user_id=?1
+    UNION SELECT peer_id FROM restrictions
+  )
+  SELECT u.id, u.display_name AS displayName, u.avatar_blob_sha256 AS avatarBlobSha256,
+    u.status, r.kinds, ${Object.values(columns).map(column => `b.${column}`).join(", ")}
+  FROM peers JOIN users u ON u.id=peers.peer_id
+  LEFT JOIN user_block_settings b ON b.user_id=?1 AND b.blocked_user_id=u.id
+  LEFT JOIN restrictions r ON r.peer_id=u.id
+  ORDER BY u.id`).bind(userId)
+    .all<{ id: number; displayName: string; avatarBlobSha256: string | null; status: ArchiveUser["status"]; kinds: string | null } & Record<string, unknown>>();
+  return rows.results.map(row => ({
+    id: row.id,
+    displayName: row.status === "deleted" ? translate(runtime.uiLocale, "inbox.actor.deleted") : row.displayName,
+    avatarBlobSha256: row.status === "active" ? row.avatarBlobSha256 : null,
+    status: row.status,
+    interactionRestrictions: row.status === "deleted" ? null : row.kinds === null ? [] : JSON.parse(row.kinds) as RestrictedInteraction[],
+    settings: Object.fromEntries(Object.entries(columns).map(([key, column]) => [key, row[column] === 1])) as UserBlockSettings,
+  }));
+}
+
 // The author expression is supplied by the caller’s static SQL; bind the viewer ID.
 export function hiddenPostAuthorSql(author: string) {
   return `EXISTS(SELECT 1 FROM user_block_settings blocks WHERE blocks.user_id=?

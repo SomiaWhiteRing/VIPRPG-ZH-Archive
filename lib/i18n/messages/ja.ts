@@ -3137,6 +3137,7 @@ export const ja = {
   "account.privacy.friends": "フレンド",
   "account.privacy.discussion": "掲示板の投稿",
   "account.privacy.title": "プライバシー",
+  "account.privacy.blockList": "ブロックと制限",
   "account.privacy.savedAll": "プライバシーと設定を更新しました。",
   "account.privacy.saved": "プライバシー設定を更新しました。",
   "account.preferences.saved": "設定を更新しました。",

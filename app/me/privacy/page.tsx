@@ -9,6 +9,11 @@ import { useLoaderData } from "react-router";
 import { useState } from "react";
 
 import { requireAccountUser } from "@/app/.server/auth/account-user";
+import { listUserBlocks } from "@/app/.server/db/user-blocks";
+import { blockLabels, restrictionLabels, UserBlockButton } from "@/app/components/user-block-settings";
+import { LocaleLink } from "@/app/components/ui/locale-link";
+import { UserAvatar } from "@/app/components/ui/user-avatar";
+import { USER_BLOCK_OPTIONS, userBlockState, type UserBlockSettings } from "@/lib/user-blocks";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { Label } from "@/app/components/ui/label";
 import { RedirectFeedback } from "@/app/components/ui/redirect-feedback";
@@ -66,7 +71,8 @@ export async function loader(args: LoaderFunctionArgs) {
     },
   ] as const;
 
-  return { locale: runtime.uiLocale, params, profileSettings, preferences: user.preferences };
+  const blockedUsers = await listUserBlocks(runtime, user.id);
+  return { locale: runtime.uiLocale, params, profileSettings, preferences: user.preferences, blockedUsers };
 }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
@@ -77,7 +83,11 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 export default function PrivacyPage() {
   const t = useMessages();
   const locale = useUiLocale();
-  const { profileSettings, preferences } = useLoaderData<typeof loader>();
+  const { profileSettings, preferences, blockedUsers } = useLoaderData<typeof loader>();
+  const [savedBlocks, setSavedBlocks] = useState<Record<number, UserBlockSettings>>({});
+  const blockList = blockedUsers.map(peer => ({ ...peer, settings: savedBlocks[peer.id] ?? peer.settings }))
+    .filter(peer => userBlockState(peer.settings) !== "none" || peer.interactionRestrictions?.length);
+  const listFormatter = new Intl.ListFormat(locale);
   const [notificationPreferences, setNotificationPreferences] = useState(preferences);
   return (
     <div>
@@ -122,6 +132,39 @@ export default function PrivacyPage() {
           onNotifyUploadedWorkCommentsChange={checked => setNotificationPreferences(current => ({ ...current, notifyUploadedWorkComments: checked }))} />
         <div className="mt-5"><Rm2kButton type="submit">{t("account.preferences.save")}</Rm2kButton></div>
       </RedirectForm>
+      <section aria-labelledby="privacy-blocks" className="mt-8">
+        <h2 id="privacy-blocks" className="mb-3 text-lg font-semibold">{t("account.privacy.blockList")}</h2>
+        {blockList.length > 0 ? (
+          <ul className="divide-y divide-border border-y border-border">
+            {blockList.map(peer => (
+              <li key={peer.id} className="flex items-center gap-3 py-3">
+                <UserAvatar avatarBlobSha256={peer.avatarBlobSha256} displayName={peer.displayName} size={36} />
+                <div className="min-w-0 flex-1">
+                  <LocaleLink to={`/users/${peer.id}`} className="break-words font-semibold underline-offset-2 hover:underline">
+                    {peer.displayName}
+                  </LocaleLink>
+                  {peer.status === "deleted" ? <span className="ms-2 text-xs text-muted">UID {peer.id}</span> : null}
+                  {userBlockState(peer.settings) !== "none" ? (
+                    <p className="text-sm text-muted">
+                      <span className="me-2 font-medium">{t("block.block")}</span>
+                      {listFormatter.format(USER_BLOCK_OPTIONS.filter(option => peer.settings[option.key])
+                        .map(option => t(blockLabels[option.key])))}
+                    </p>
+                  ) : null}
+                  {peer.interactionRestrictions?.length ? (
+                    <p className="text-sm text-muted">
+                      <span className="me-2 font-medium">{t("block.restrict")}</span>
+                      {listFormatter.format(peer.interactionRestrictions.map(kind => t(restrictionLabels[kind])))}
+                    </p>
+                  ) : null}
+                </div>
+                <UserBlockButton peer={peer} initial={peer.settings} interactionRestrictions={peer.interactionRestrictions} listEntry
+                  onSaved={settings => setSavedBlocks(current => ({ ...current, [peer.id]: settings }))} />
+              </li>
+            ))}
+          </ul>
+        ) : <p className="text-sm text-muted">{t("block.none")}</p>}
+      </section>
     </div>
   );
 }

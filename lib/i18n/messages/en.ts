@@ -3137,6 +3137,7 @@ export const en = {
   "account.privacy.friends": "Friends",
   "account.privacy.discussion": "Discussions",
   "account.privacy.title": "Privacy",
+  "account.privacy.blockList": "Blocking and restrictions",
   "account.privacy.savedAll": "Privacy and preferences updated.",
   "account.privacy.saved": "Privacy settings updated.",
   "account.preferences.saved": "Preferences updated.",
