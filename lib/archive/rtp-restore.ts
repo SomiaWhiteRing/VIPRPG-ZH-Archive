@@ -1,12 +1,14 @@
 import catalog from "./rtp-upload-catalog.json";
+import type { EasyRpgEngine } from "./easyrpg-config";
 import type { ResourceFile } from "./lcf-reference-scan";
 import { detectSourceEngine } from "./source-engine";
 
 const normalize = (path: string) => path.normalize("NFC").toLowerCase();
 export type RtpResource = ResourceFile & { crc32: number };
 
-export function createRtpResolver(files: readonly ResourceFile[]) {
-  const family = detectSourceEngine(files) === "rpg_maker_2000" ? "2000" : "2003";
+export function createRtpResolver(files: readonly Pick<ResourceFile, "path">[], engine: EasyRpgEngine | null) {
+  const is2003 = engine ? engine.startsWith("rpg2k3") : detectSourceEngine(files) !== "rpg_maker_2000";
+  const family = is2003 ? "2003" : "2000";
   const preferredPaths = new Map<string, RtpResource[]>();
   const paths = new Map<string, RtpResource[]>();
   const preferredAliases = new Map<string, RtpResource[]>();

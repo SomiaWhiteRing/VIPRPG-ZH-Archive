@@ -15,7 +15,7 @@ import { ResourceReferenceScan } from "@/lib/archive/resource-cleanup";
 import { MissingResourceScan } from "@/lib/archive/missing-resources";
 import { createRtpResolver } from "@/lib/archive/rtp-restore";
 import { isSharedPlayerPath } from "@/lib/archive/shared-player";
-import { addDetectedManiacPf, detectEasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { addDetectedManiacPf, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { ArchiveCommitMetadata, ArchiveManifest, ArchiveManifestFile, ArchiveSourceManifest, ExcludedFileTypeSummary } from "@/lib/archive/manifest";
 import type { BrowserUploadTaskSnapshot, MetadataBlobUpload, PreparedArchiveSource, UploadRecoveryDraft, UploadFormDraft, UploadSourceKind, UploadTaskCommitResult, UploadTaskPhase, UploadTaskStats, UploadWorkerInput, UploadWorkerOutput } from "@/app/upload/upload-types";
 import { deleteUploadDraft, draftKey, putUploadDraft } from "@/app/upload/upload-drafts";
@@ -217,7 +217,7 @@ async function startSource(
         throw new UiFeedbackError("upload.worker.sharedUnavailable");
       }
     }
-    const scan = await scanAndHash(task, sourceFiles, message.useSharedPlayer, message.checkMissingResources, easyRpg.patches.maniac > 0);
+    const scan = await scanAndHash(task, sourceFiles, message.useSharedPlayer, message.checkMissingResources, easyRpg);
     runtime.task = task = scan.task;
     await waitForCancellation(runtime);
     try {
@@ -813,7 +813,7 @@ async function scanAndHash(
   sourceFiles: SourceFile[],
   useSharedPlayer: boolean,
   checkMissingResources: boolean,
-  detectedManiac: boolean,
+  easyRpg: EasyRpgConfig,
 ): Promise<{
   task: BrowserUploadTaskSnapshot;
   includedFiles: IncludedFile[];
@@ -881,10 +881,10 @@ async function scanAndHash(
 
   {
     task = emitTask(setPhase(task, "analyzing_resources", 0, null), true);
-    const references = new ResourceReferenceScan(includedFiles, detectedManiac);
+    const references = new ResourceReferenceScan(includedFiles, easyRpg.patches.maniac > 0);
     const ini = includedFiles.find((file) => file.path.toLowerCase() === "rpg_rt.ini");
     const missing = new MissingResourceScan(
-      includedFiles, ini && (ini.cachedBytes ?? await ini.source.bytes()), createRtpResolver(includedFiles),
+      includedFiles, ini && (ini.cachedBytes ?? await ini.source.bytes()), createRtpResolver(sourceFiles, easyRpg.engine),
     );
     missingScan = missing;
     for (let index = 0; index < includedFiles.length && (references.needsScan || missing.scanner.needsScan); index++) {
