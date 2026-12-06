@@ -80,6 +80,7 @@ function route(request) {
     pool,
     rtc: url.searchParams.get("rtcResume") === "1",
     routeSelection: url.searchParams.get("routeSelection") === "1",
+    routeRecheck: url.searchParams.get("routeRecheck") === "2",
     routeInputMirror: url.searchParams.get("routeInputMirror") === "1",
     inputStats: url.searchParams.get("inputStats") === "1",
     inputProtocol: url.searchParams.get("inputProtocol") === "1" ? 1 : 0,
@@ -154,7 +155,7 @@ function selectRoute(room, route, reason, choice) {
   clearTimeout(room.negotiation?.timer);
   room.route = route;
   room.turnPort = choice?.turnPort;
-  room.activeSelection = choice && { round: choice.round, path: choice.path, backup: choice.backup };
+  room.activeSelection = choice && { round: choice.round, path: choice.path, backup: choice.backup, ready: choice.ready };
   const seats = [...room.seats];
   const details = room.negotiation && {
     negotiationStartedAt: room.negotiation.startedAt,
@@ -175,12 +176,12 @@ function selectRoute(room, route, reason, choice) {
   for (const [index, seat] of seats.entries()) {
     if (connected || choice?.backup) {
       renewHeartbeat(room, seat);
-      seat.resumeToken = randomBytes(24).toString("base64url");
+      seat.resumeToken ??= randomBytes(24).toString("base64url");
       send(seat.socket, "room:resume:" + seat.resumeToken);
     }
     if (choice) sendRoute(seat, { type: "commit", ...room.activeSelection });
     else send(seat.socket, connected ? "rtc:webrtc" : "rtc:websocket");
-    send(seat.socket, String(3 + index));
+    if (reason !== "faster_direct_after_match") send(seat.socket, String(3 + index));
   }
 }
 
@@ -195,11 +196,68 @@ function forwardMatchReady(room) {
   const [first, second] = room.seats;
   if (first.socket?.readyState !== WebSocket.OPEN || second.socket?.readyState !== WebSocket.OPEN) return;
   room.ready = undefined;
+  const packet = ready.get(first);
+  if (packet.equals(ready.get(second)) && promoteDirect(room, [packet.readInt32LE(0), packet.readInt32LE(8)])) return;
   send(first.socket, ready.get(second));
   send(second.socket, ready.get(first));
 }
 
+function cancelRecheck(room) {
+  if (!room.recheck) return;
+  const { round } = room.recheck;
+  clearTimeout(room.recheck.expiry);
+  room.recheck.stop();
+  room.recheck = undefined;
+  for (const seat of room.seats) sendRoute(seat, { type: "keep", round });
+}
+
+function promoteDirect(room, ready) {
+  const check = room.recheck;
+  if (!check?.choice) return false;
+  clearTimeout(check.expiry);
+  room.selection = check;
+  room.recheck = undefined;
+  selectRoute(room, "webrtc", "faster_direct_after_match", { ...check.choice, ready });
+  return true;
+}
+
+function recheckDirect(room, match, phase) {
+  const seats = [...room.seats];
+  if (room.pool.mode !== "auto" || room.activeSelection?.path === "direct" ||
+      seats.length !== 2 || !seats.every(seat => seat.routeRecheck && seat.rtc && seat.socket?.readyState === WebSocket.OPEN)) return;
+  // TURN-only exchanges match-ready packets peer to peer. Its safe handoff is at finish.
+  if (phase === "end" && promoteDirect(room)) return;
+  if (room.recheck) return;
+  const round = room.lastRound = Math.max(Date.now(), (room.lastRound ?? 0) + 1);
+  const paths = [{ id: "relay" }, { id: "direct", iceServers }];
+  room.recheck = startRouteSelection({
+    round, seats, paths: paths.map(path => path.id), send: sendRoute, inputProtocol: room.inputProtocol,
+    report(details) {
+      console.log(JSON.stringify({ event: "netplay_route_probe", archiveVersionId: room.pool.id, roomId: room.id,
+        round, match, recheck: true, ...details }));
+    },
+    commit(path, measurements) {
+      if (!seats.every(seat => seat.socket?.readyState === WebSocket.OPEN)) return cancelRecheck(room);
+      // Both accepted the candidate. Keep the gameplay transport until the next normal
+      // two-player ready or finish barrier. Neither barrier waits for this callback.
+      room.recheck.choice = { round, path, measurements, match };
+      // Drop idle candidates. In a long match, refresh in the background so that the
+      // next handoff still compares recent measurements.
+      room.recheck.expiry = setTimeout(() => {
+        cancelRecheck(room);
+        const playing = room.finish.playingMatch;
+        if (playing) recheckDirect(room, playing, "refresh");
+      }, 60_000);
+    },
+    fail: () => cancelRecheck(room),
+  });
+  for (const [index, seat] of seats.entries()) sendRoute(seat, {
+    type: "recheck", round, match, offer: index === 0, paths, inputProtocol: room.inputProtocol,
+  });
+}
+
 function resetRoomRoute(room) {
+  cancelRecheck(room);
   clearTimeout(room.negotiation?.timer);
   room.selection?.stop();
   room.selection = room.activeSelection = undefined;
@@ -350,7 +408,7 @@ function receiveText(room, seat, data) {
     }
   }
 
-  if (room.selection && data.startsWith("route:")) {
+  if ((room.selection || room.recheck) && data.startsWith("route:")) {
     if (Buffer.byteLength(data) > 49_152) return;
     let message;
     try {
@@ -358,6 +416,12 @@ function receiveText(room, seat, data) {
     } catch {
       return;
     }
+    if (room.recheck && message?.round === room.recheck.round) {
+      if (room.recheck.choice && message.type === "failed" && message.path === "direct") cancelRecheck(room);
+      else if (Buffer.byteLength(data) <= 24_576) room.recheck.receive(seat, message);
+      return;
+    }
+    if (!room.selection) return;
     if (message?.type === "ice-stats" && seat.diagnostics && message.round === room.selection.round &&
         (message.path === "direct" || message.path === "turn")) {
       const snapshot = parseIceStats(message.snapshot);
@@ -468,6 +532,7 @@ function attachRoomSocket(socket, room, seat) {
 
   socket.on("close", code => {
     if (!room.seats.has(seat) || seat.socket !== socket) return;
+    cancelRecheck(room);
     if (!canResumeControl(room) || code === 1000 || code === 1001) {
       leave(room, seat, "socket_close", code);
       return;
@@ -488,7 +553,7 @@ function attachRoomSocket(socket, room, seat) {
       return;
     }
     const other = [...room.seats].find(player => player !== seat);
-    if (room.route === "pending" && room.selection?.acceptsSocketProbe(data)) {
+    if (room.recheck?.acceptsSocketProbe(data) || (room.route === "pending" && room.selection?.acceptsSocketProbe(data))) {
       send(other?.socket, data);
       return;
     }
@@ -507,10 +572,10 @@ function attachRoomSocket(socket, room, seat) {
   });
 }
 
-function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeInputMirror, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
+function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
   const room = pool.rooms.get(roomId) ?? { id: roomId, pool, seats: new Set(), forwarded: 0,
-    password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text)) };
-  const seat = { identity, account, rtc, routeSelection, routeInputMirror, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
+    password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text), (match, phase) => recheckDirect(room, match, phase)) };
+  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
   pool.rooms.set(roomId, room);
@@ -679,11 +744,13 @@ server.on("upgrade", (request, socket, head) => {
     client.on("error", () => client.terminate());
     if (target.directory) watchDirectory(client, target);
     else if (resume) {
+      cancelRecheck(room);
       const previous = resume.socket;
       clearInterval(resume.ping);
       attachRoomSocket(client, room, resume);
       previous?.terminate();
       sendRoomSettings(room);
+      if (resume.routeRecheck) sendRoute(resume, { type: "resumed", ...room.activeSelection });
       send(client, String(3 + [...room.seats].indexOf(resume)));
       room.finish.restore(resume);
       forwardMatchReady(room);

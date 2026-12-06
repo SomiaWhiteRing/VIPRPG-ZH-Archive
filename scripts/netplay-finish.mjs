@@ -1,6 +1,6 @@
 const prefix = "room:finish:";
 
-export function createMatchFinish(send) {
+export function createMatchFinish(send, onBoundary) {
   const starts = new Map();
   let active;
 
@@ -18,6 +18,9 @@ export function createMatchFinish(send) {
   };
 
   return {
+    get playingMatch() {
+      return active?.enabled && !active.decision ? active.match : undefined;
+    },
     reset() {
       starts.clear();
       active = undefined;
@@ -40,6 +43,7 @@ export function createMatchFinish(send) {
         active = { match, seats: peers, enabled: peers.every(peer => starts.get(peer).enabled),
           reports: new Map(), decision: undefined };
         for (const peer of peers) restore(peer);
+        if (active.enabled) onBoundary?.(match, "start");
         return;
       }
       if (!active?.enabled || active.match !== match || !active.seats.includes(seat)) return;
@@ -66,7 +70,10 @@ export function createMatchFinish(send) {
             : { type: "decision", match, status: -1, reason: "finish_mismatch" };
         }
       }
-      if (active.decision) for (const peer of active.seats) message(peer, active.decision);
+      if (active.decision) {
+        if (active.decision.status === 1) onBoundary?.(match, "end");
+        for (const peer of active.seats) message(peer, active.decision);
+      }
     },
   };
 }

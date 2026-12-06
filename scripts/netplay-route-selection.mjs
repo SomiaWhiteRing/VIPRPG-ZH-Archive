@@ -27,7 +27,8 @@ function readMeasurement(message) {
 
 export function startRouteSelection({ round, seats, paths, send, commit, fail, inputMirror = false, inputProtocol = 0, report }) {
   const candidates = new Map(paths.map(path => [path, { ready: new Set(), reports: new Map(), signals: new Map() }]));
-  const probeTimeoutMs = inputMirror ? 9_000 : selectionTimeoutMs - confirmationTimeoutMs;
+  const recheck = candidates.has("relay");
+  const probeTimeoutMs = recheck ? 4_000 : inputMirror ? 9_000 : selectionTimeoutMs - confirmationTimeoutMs;
   const timeoutMs = probeTimeoutMs + (inputMirror ? mirrorConfirmationTimeoutMs : confirmationTimeoutMs);
   const deadline = Date.now() + timeoutMs;
   let timer, selected, closed = false;
@@ -63,19 +64,28 @@ export function startRouteSelection({ round, seats, paths, send, commit, fail, i
     // INP1 repairs isolated loss. Compare usable UDP paths before a reliable
     // WebSocket whose retransmitted probes can hide the same loss.
     const udp = inputProtocol === 1 ? scores.filter(score => score.path !== "websocket" && score.missing <= toleratedMissing) : [];
-    const preferred = udp.length ? udp : scores;
-    const fastest = preferred[0];
-    const direct = preferred.find(score => score.path === "direct");
-    selected = direct && direct.missing === fastest.missing &&
-      direct.tailRttMs <= fastest.tailRttMs + directToleranceMs &&
-      direct.longestGapMs <= fastest.longestGapMs + directToleranceMs ? direct.path : fastest?.path;
-    const socket = candidates.get("websocket");
-    const turn = candidates.get("turn");
-    // Keep a healthy direct connection. When relaying, both open paths can deliver the same input.
-    if (inputMirror && selected !== "direct" && !socket.failed && socket.ready.size === seats.length &&
-      (!selected || !turn.failed && turn.ready.size === seats.length)) selected = "websocket";
+    if (recheck) {
+      const direct = candidates.get("direct"), relay = candidates.get("relay");
+      const faster = !direct.failed && !relay.failed && seats.every(seat => {
+        const next = direct.reports.get(seat), current = relay.reports.get(seat);
+        return next && current && next.medianRttMs < current.medianRttMs &&
+          next.tailRttMs <= current.tailRttMs && next.missing <= Math.min(current.missing, toleratedMissing);
+      });
+      selected = faster ? "direct" : undefined;
+    } else {
+      const preferred = udp.length ? udp : scores;
+      const fastest = preferred[0];
+      const direct = preferred.find(score => score.path === "direct");
+      selected = direct && direct.missing === fastest.missing &&
+        direct.tailRttMs <= fastest.tailRttMs + directToleranceMs &&
+        direct.longestGapMs <= fastest.longestGapMs + directToleranceMs ? direct.path : fastest?.path;
+      const socket = candidates.get("websocket"), turn = candidates.get("turn");
+      // Keep a healthy direct connection. When relaying, both open paths can deliver the same input.
+      if (inputMirror && selected !== "direct" && !socket.failed && socket.ready.size === seats.length &&
+        (!selected || !turn.failed && turn.ready.size === seats.length)) selected = "websocket";
+    }
     report?.({ phase: "select", path: selected ?? null, inputProtocol, toleratedMissing,
-      preference: udp.length ? "udp_with_input_repair" : "measured_fallback", scores,
+      preference: recheck ? "faster_direct_after_match" : udp.length ? "udp_with_input_repair" : "measured_fallback", scores,
       measurements: measurements(), elapsedMs: Date.now() - round });
     if (!selected || Date.now() >= deadline) {
       stop();
@@ -103,7 +113,7 @@ export function startRouteSelection({ round, seats, paths, send, commit, fail, i
     round,
     stop,
     acceptsSocketProbe(packet) {
-      const socket = candidates.get("websocket");
+      const socket = candidates.get("websocket") ?? candidates.get("relay");
       return !closed && !socket.failed && socket.probing && isRouteProbe(packet, round);
     },
     receive(seat, message) {
@@ -111,7 +121,7 @@ export function startRouteSelection({ round, seats, paths, send, commit, fail, i
       const { type, path } = message;
       const candidate = candidates.get(path);
       if (!candidate || candidate.failed) return;
-      if (type === "signal" && path !== "websocket" && !selected &&
+      if (type === "signal" && (path === "direct" || path === "turn") && !selected &&
           message.value && typeof message.value === "object") {
         candidate.signals.set(seat, (candidate.signals.get(seat) ?? 0) + 1);
         send(seats.find(peer => peer !== seat), message);
