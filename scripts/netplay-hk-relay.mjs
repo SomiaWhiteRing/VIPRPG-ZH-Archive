@@ -21,6 +21,7 @@ const spacePathIds = [spacePathId];
 if (process.env.NETPLAY_NEXT_SPACE_PATH) spacePathIds.push(Number(process.env.NETPLAY_NEXT_SPACE_PATH));
 const gyokuroV12Path = Number(process.env.NETPLAY_GYOKURO_V12_PATH);
 if (process.env.NETPLAY_GYOKURO_V12_PATH) spacePathIds.push(gyokuroV12Path);
+if (process.env.NETPLAY_EXTRA_SPACE_PATHS) spacePathIds.push(...process.env.NETPLAY_EXTRA_SPACE_PATHS.split(",").map(Number));
 const identityKey = process.env.NETPLAY_HK_IDENTITY_KEY;
 const turnKey = process.env.NETPLAY_HK_TURN_SECRET;
 const port = Number(process.env.NETPLAY_PORT ?? 8787);
