@@ -7,11 +7,11 @@ export const mainGyokuroRuleset: GyokuroRuleset = "1.1.0";
 export const fightersV12 = [...fighters, 19];
 
 export const scopes = ["all", "mine", "others"] as const;
-export const defaultStatsStart = "2026-11-13";
 export type Scope = (typeof scopes)[number];
 export type StatsRow = { icon: number; count: number; wins: number };
 export type Stats = {
   matches: number;
+  earliest: number | null;
   latest: number | null;
   rows: StatsRow[];
 };

@@ -8,6 +8,7 @@ type MatchGroup = {
   winning_seat: 1 | 2;
   viewer_seats: 0 | 1 | 2 | 3;
   matches: number;
+  earliest: number;
   latest: number;
 };
 
@@ -52,7 +53,7 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
         )
     )
     SELECT first_fighter, second_fighter, CASE WHEN first_score>second_score THEN 1 ELSE 2 END AS winning_seat,
-           viewer_seats, COUNT(*) AS matches, MAX(started_at) AS latest
+           viewer_seats, COUNT(*) AS matches, MIN(started_at) AS earliest, MAX(started_at) AS latest
     FROM matches
     WHERE first_fighter IN (${roster.join(",")}) AND second_fighter IN (${roster.join(",")})
       AND typeof(frames)='integer' AND frames BETWEEN 1 AND 216000
@@ -66,10 +67,12 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
   const [all, mine, others] = keys.map((key): Stats => {
     const rows = new Map<number, StatsRow>();
     let matches = 0;
+    let earliest: number | null = null;
     let latest: number | null = null;
     for (const group of results) {
       if ((key === "mine" && !group.viewer_seats) || (key === "others" && group.viewer_seats)) continue;
       matches += group.matches;
+      earliest = earliest === null ? group.earliest : Math.min(earliest, group.earliest);
       latest = latest === null ? group.latest : Math.max(latest, group.latest);
       for (const seat of [1, 2]) {
         if (key === "mine" && !(group.viewer_seats & seat)) continue;
@@ -80,7 +83,7 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
         rows.set(icon, row);
       }
     }
-    return { matches, latest, rows: [...rows.values()] };
+    return { matches, earliest, latest, rows: [...rows.values()] };
   });
   return { all, personal: mine && others ? { mine, others } : null };
 }

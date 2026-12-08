@@ -1,8 +1,7 @@
 export const ja = {
   "gyokuro.title": "玉露弾の対戦集計",
   "gyokuro.chart": "対戦集計",
-  "gyokuro.version": "ルール選択",
-  "gyokuro.currentVersion": "現在",
+  "gyokuro.version": "バージョン選択",
   "gyokuro.all": "全体",
   "gyokuro.exclusionSuffix": "以外",
   "gyokuro.scope": "範囲",

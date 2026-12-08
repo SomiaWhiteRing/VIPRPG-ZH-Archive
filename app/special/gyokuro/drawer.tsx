@@ -4,14 +4,13 @@ import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import type { BitmapFont } from "./bitmap-font";
 import { colors, drawScopeLabel, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutDrawer, shiftMonth, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
-import { defaultStatsStart, gyokuroRulesets, type GyokuroRuleset, type Scope } from "./model";
+import { gyokuroRulesets, type GyokuroRuleset, type Scope } from "./model";
 
 const monthOf = (day: string) => Date.parse(`${day.slice(0, 7)}-01T00:00:00Z`);
 
-export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, avatar, ruleset, close, restore, onScope, onDates, onVersion }: {
+export function GyokuroDrawer({ kind, filter, busy, scopeLabels, font, avatar, ruleset, close, restore, onScope, onDates, onVersion }: {
   kind: DrawerKind;
   filter: DateFilter;
-  latest: string;
   busy: boolean;
   scopeLabels: ScopeLabels;
   font: BitmapFont;
@@ -31,41 +30,35 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
   const [dates, setDates] = useState(filter);
   const [calendar, setCalendar] = useState({
     field: "from" as keyof DateFilter,
-    month: monthOf(filter.from || filter.to || latest),
+    month: monthOf(filter.from || filter.to || new Date().toISOString().slice(0, 10)),
   });
-  const visibleDates = { from: dates.from, to: dates.to || (latest >= dates.from ? latest : "") };
-  const { title, hits, width, height, monthHeading } = layoutDrawer(t, locale, kind, visibleDates, calendar, busy, scopeLabels, font, ruleset);
+  const { title, hits, width, height, monthHeading } = layoutDrawer(t, locale, kind, dates, calendar, busy, scopeLabels, font, ruleset);
 
   function attachCanvas(element: HTMLCanvasElement | null) {
     view.current = element;
     const ctx = element?.getContext("2d");
     if (!ctx) return;
     const painter = pixelPainter(ctx, font);
+    painter.frame(0, 0, width, height, kind === "version" ? colors.aqua : colors.border, colors.ink);
+    painter.text(title, 14, 18, colors.aqua, { maxWidth: 236 });
     if (kind === "version") {
-      const { rect, text } = painter;
-      rect(3, 0, width - 6, height, colors.ink);
-      rect(0, 3, width, height - 6, colors.ink);
-      for (const y of [0, height - 1]) rect(4, y, width - 8, 1, colors.aqua);
-      for (const x of [0, width - 1]) rect(x, 4, 1, height - 8, colors.aqua);
-      for (const x of [1, width - 3]) {
-        rect(x, 2, 2, 1, colors.aqua);
-        rect(x, height - 3, 2, 1, colors.aqua);
-      }
-      text(title, 10, 5, colors.aqua);
-      for (const hit of hits) {
-        const focused = focus === hit.id;
-        if (focused) {
-          rect(hit.x, hit.y, hit.w, hit.h, colors.panel);
-          rect(hit.x, hit.y, 2, hit.h, colors.aqua);
+      hits.forEach(({ id, text, x, y, w, h, selected }) => {
+        if (id === "close") {
+          painter.text(text, x + w / 2, y + 12, focus === id ? colors.white : colors.blue, { align: "center" });
+          return;
         }
-        text(hit.text, 14, hit.y + 2, focused ? "#ffde83" : colors.white);
-        if (hit.selected) text(t("gyokuro.currentVersion"), width - 13, hit.y + 2, colors.dim, { align: "right", maxWidth: 65 });
-      }
-      rect(10, 38, 132, 1, "#89939d");
+        painter.frame(x, y, w, h, focus === id ? colors.white : selected ? colors.aqua : colors.blue, colors.panel);
+        painter.text(text, x + 12, y + (h - 12) / 2, colors.white);
+        if (selected) {
+          painter.rect(x + w - 23, y + h / 2, 2, 2, colors.aqua);
+          painter.rect(x + w - 21, y + h / 2 + 2, 2, 2, colors.aqua);
+          for (let step = 0; step < 6; step++) {
+            painter.rect(x + w - 19 + step, y + h / 2 + 2 - step, 2, 2, colors.aqua);
+          }
+        }
+      });
       return;
     }
-    painter.frame(0, 0, width, height, colors.border, colors.ink);
-    painter.text(title, 14, 18, colors.aqua, { maxWidth: 236 });
     painter.rect(12, 42, 296, 1, colors.border);
     if (monthHeading) {
       painter.text(monthHeading.text, 160, 102, colors.aqua, { align: "center", maxWidth: 192 });
@@ -89,11 +82,11 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
     } else if (id === "all" || id === "mine" || id === "others") {
       onScope(id);
     } else if (id === "apply" || id === "reset") {
-      onDates(id === "apply" ? dates : { from: defaultStatsStart, to: "" });
+      onDates(id === "apply" ? dates : { from: "", to: "" });
     } else if (id === "prev" || id === "next") {
       setCalendar({ ...calendar, month: shiftMonth(calendar.month, id === "prev" ? -1 : 1) });
     } else if (id === "from" || id === "to") {
-      setCalendar({ field: id, month: visibleDates[id] ? monthOf(visibleDates[id]) : calendar.month });
+      setCalendar({ field: id, month: dates[id] ? monthOf(dates[id]) : calendar.month });
     } else if (calendar.field === "from") {
       setDates({ from: id, to: dates.to < id ? "" : dates.to });
       setCalendar({ ...calendar, field: "to" });
@@ -112,14 +105,14 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
             const ctx = element?.getContext("2d");
             if (!ctx) return;
             ctx.clearRect(0, 0, 1, 1);
-            ctx.fillStyle = kind === "version" ? "rgba(3, 8, 17, 0.57)" : "rgba(0, 0, 0, 0.64)";
+            ctx.fillStyle = "rgba(0, 0, 0, 0.64)";
             ctx.fillRect(0, 0, 1, 1);
           }} />
         </Dialog.Overlay>
         <Dialog.Content
           data-gyokuro-drawer ref={content} aria-describedby={undefined}
           className={`inset-x-0 mx-auto overflow-y-auto overscroll-contain border-0 bg-transparent shadow-none outline-none motion-safe:animate-popover-slide-open ${kind === "version"
-            ? "top-1/2 max-h-[calc(100dvh-2rem)] w-[304px] max-w-full -translate-y-1/2 [--popover-slide-offset:0.5rem]"
+            ? "top-1/2 max-h-[calc(100dvh-2rem)] w-3/5 min-w-48 max-w-96 -translate-y-1/2 [--popover-slide-offset:0.5rem]"
             : "bottom-0 max-h-dvh w-full [--popover-slide-offset:2rem] pointer-fine:top-1/2 pointer-fine:bottom-auto pointer-fine:max-w-[320px] pointer-fine:max-h-[calc(100dvh-2rem)] pointer-fine:-translate-y-1/2 pointer-fine:[--popover-slide-offset:0.5rem]"}`}
           onOpenAutoFocus={event => {
             event.preventDefault();
@@ -145,9 +138,7 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
               handleCanvasKey(event, hits, focus, setFocus, id => activate(id, true), content.current);
             }}
             onPointerMove={event => {
-              const hit = canvasHit(hits, event.currentTarget, event.clientX, event.clientY);
-              event.currentTarget.style.cursor = hit ? "pointer" : "";
-              if (kind === "version" && hit) setFocus(hit.id);
+              event.currentTarget.style.cursor = canvasHit(hits, event.currentTarget, event.clientX, event.clientY) ? "pointer" : "";
             }}
             onClick={event => {
               const hit = canvasHit(hits, event.currentTarget, event.clientX, event.clientY);

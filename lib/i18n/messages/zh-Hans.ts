@@ -1,8 +1,7 @@
 export const zh = {
   "gyokuro.title": "玉露弹对战统计",
   "gyokuro.chart": "对战统计",
-  "gyokuro.version": "选择规则版本",
-  "gyokuro.currentVersion": "当前",
+  "gyokuro.version": "选择版本",
   "gyokuro.all": "全体",
   "gyokuro.exclusionSuffix": "以外",
   "gyokuro.scope": "范围",

@@ -16,12 +16,11 @@ import { loadGyokuroFont, type BitmapFont } from "./bitmap-font";
 import { chartHeight, chartPercent, chartWidth, colors, drawGyokuroChart, layoutChartHeader, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutPage, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
 import { GyokuroDrawer } from "./drawer";
-import { defaultStatsStart, fighters as classicFighters, fightersV12, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
+import { fighters as classicFighters, fightersV12, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
 
 const DAY = 86_400_000;
 const SITE_UTC_OFFSET = 8 * 60 * 60 * 1000;
 const personalUsageBounds = [5, 10, 15, 20, 25, 30, 40, 50, 100];
-const defaultFrom = { value: defaultStatsStart, milliseconds: Date.parse(`${defaultStatsStart}T00:00:00+08:00`) };
 
 export const handle: PageLayoutHandle = {
   layout: { hideSiteHeader: true, hideSiteFooter: true, hideBackToTop: true },
@@ -45,11 +44,10 @@ export async function loader(args: LoaderFunctionArgs) {
   let from = parseDay(params.get("from"));
   let to = parseDay(params.get("to"));
   if (from && to && from.milliseconds > to.milliseconds) [from, to] = [to, from];
-  from ??= defaultFrom;
   return data({
-    ruleset, filter: { from: from.value, to: to?.value ?? "" },
+    ruleset, filter: { from: from?.value ?? "", to: to?.value ?? "" },
     viewer: user ? { displayName: user.displayName, avatarSrc: getUserAvatarSrc(user.avatarBlobSha256) } : null,
-    ...await readGyokuroStats(runtime, user?.id ?? null, from.milliseconds, to ? to.milliseconds + DAY : null, ruleset),
+    ...await readGyokuroStats(runtime, user?.id ?? null, from?.milliseconds ?? 0, to ? to.milliseconds + DAY : null, ruleset),
   }, { headers: headers() });
 }
 
@@ -131,7 +129,7 @@ export default function GyokuroStatsPage() {
   const usageMax = scope === "mine"
     ? personalUsageBounds.find(bound => bound * (denominator || 1) > maxPicks * 100) ?? 100
     : Math.max(15, Math.ceil(Math.max(...rows.map(row => row.usage), 0) * 20) * 5);
-  const firstDay = filter.from;
+  const firstDay = filter.from || (stats.earliest === null ? "" : formatDateKey(new Date(stats.earliest)));
   const lastDay = filter.to || (stats.latest === null ? "" : formatDateKey(new Date(stats.latest)));
   const sharedYear = firstDay.slice(0, 4) === lastDay.slice(0, 4);
   const labels = {
@@ -168,7 +166,7 @@ export default function GyokuroStatsPage() {
     setDrawer(null);
     if (next.from === filter.from && next.to === filter.to) return;
     const params = new URLSearchParams(searchParams);
-    if (next.from && next.from !== defaultStatsStart) params.set("from", next.from);
+    if (next.from) params.set("from", next.from);
     else params.delete("from");
     if (next.to) params.set("to", next.to);
     else params.delete("to");
@@ -238,7 +236,7 @@ export default function GyokuroStatsPage() {
         })}</li>)}</ul>
       </div>
       {drawer && font ? <GyokuroDrawer
-        kind={drawer.kind} filter={filter} latest={lastDay || formatDateKey(new Date(all.latest ?? Date.now()))} busy={busy}
+        kind={drawer.kind} filter={{ from: firstDay, to: lastDay }} busy={busy}
         scopeLabels={scopeLabels} font={font} avatar={avatar} ruleset={ruleset}
         close={() => setDrawer(null)}
         restore={() => {
@@ -251,6 +249,8 @@ export default function GyokuroStatsPage() {
           setDrawer(null);
           if (next === ruleset) return;
           const params = new URLSearchParams(searchParams);
+          params.delete("from");
+          params.delete("to");
           if (next === mainGyokuroRuleset) params.delete("version");
           else params.set("version", next);
           setSearchParams(params, { preventScrollReset: true });
