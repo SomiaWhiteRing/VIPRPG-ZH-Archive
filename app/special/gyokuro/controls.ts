@@ -47,18 +47,18 @@ export function layoutDrawer(
   scopeLabels: ScopeLabels, font: BitmapFont, ruleset: GyokuroRuleset,
 ) {
   const title = t(`gyokuro.${kind}`);
-  const width = kind === "version" ? 192 : chartWidth;
+  const width = kind === "version" ? 152 : chartWidth;
   const hits: Hit[] = [];
   function add(id: string, text: string, x: number, y: number, w: number, h: number, extra?: Partial<Hit>) {
     hits.push({ id, text, label: text, x, y, w, h, ...extra });
   }
-  add("close", "X", width - 48, 4, 36, 36, { label: t("core.action.close") });
   if (kind === "version") {
     gyokuroRulesets.forEach((version, index) => {
-      add(version, `v${version}`, 14, 43 + index * 48, 164, 38, { selected: version === ruleset });
+      add(version, version, 6, index === 0 ? 20 : 23 + index * 18, 140, 16, { selected: version === ruleset });
     });
-    return { title, hits, width, height: 142, monthHeading: null };
+    return { title, hits, width, height: 29 + gyokuroRulesets.length * 18, monthHeading: null };
   }
+  add("close", "X", width - 48, 4, 36, 36, { label: t("core.action.close") });
   if (kind === "scope") {
     scopes.forEach((scope, index) => {
       const label = scopeLabels[scope];

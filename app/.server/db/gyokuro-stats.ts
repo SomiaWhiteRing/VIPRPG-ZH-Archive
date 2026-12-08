@@ -12,7 +12,7 @@ type MatchGroup = {
 };
 
 export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | null, from: number, until: number | null, ruleset: GyokuroRuleset) {
-  const roster = ruleset === "1.2.0" ? fightersV12 : fighters;
+  const roster = ruleset === "1.1.0" ? fighters : fightersV12;
   const production = runtime.origin === productionNetplaySiteOrigin;
   const work = production ? productionNetplayHongKongWork : Number(runtime.env.TOY_NETPLAY_WORK_ID || stagingGyokuroWork);
   const { results } = await runtime.db.prepare(`

@@ -41,26 +41,31 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
     const ctx = element?.getContext("2d");
     if (!ctx) return;
     const painter = pixelPainter(ctx, font);
-    painter.frame(0, 0, width, height, kind === "version" ? colors.aqua : colors.border, colors.ink);
-    painter.text(title, 14, 18, colors.aqua, { maxWidth: 236 });
     if (kind === "version") {
-      hits.forEach(({ id, text, x, y, w, h, selected }) => {
-        if (id === "close") {
-          painter.text(text, x + w / 2, y + 12, focus === id ? colors.white : colors.blue, { align: "center" });
-          return;
+      const { rect, text } = painter;
+      rect(3, 0, width - 6, height, colors.ink);
+      rect(0, 3, width, height - 6, colors.ink);
+      for (const y of [0, height - 1]) rect(4, y, width - 8, 1, colors.aqua);
+      for (const x of [0, width - 1]) rect(x, 4, 1, height - 8, colors.aqua);
+      for (const x of [1, width - 3]) {
+        rect(x, 2, 2, 1, colors.aqua);
+        rect(x, height - 3, 2, 1, colors.aqua);
+      }
+      text(title, 10, 5, colors.aqua);
+      for (const hit of hits) {
+        const focused = focus === hit.id;
+        if (focused) {
+          rect(hit.x, hit.y, hit.w, hit.h, colors.panel);
+          rect(hit.x, hit.y, 2, hit.h, colors.aqua);
         }
-        painter.frame(x, y, w, h, focus === id ? colors.white : selected ? colors.aqua : colors.blue, colors.panel);
-        painter.text(text, x + 12, y + 13, colors.white);
-        if (selected) {
-          painter.rect(x + w - 23, y + 19, 2, 2, colors.aqua);
-          painter.rect(x + w - 21, y + 21, 2, 2, colors.aqua);
-          for (let step = 0; step < 6; step++) {
-            painter.rect(x + w - 19 + step, y + 21 - step, 2, 2, colors.aqua);
-          }
-        }
-      });
+        text(hit.text, 14, hit.y + 2, focused ? "#ffde83" : colors.white);
+        if (hit.selected) text(t("gyokuro.currentVersion"), width - 13, hit.y + 2, colors.dim, { align: "right", maxWidth: 65 });
+      }
+      rect(10, 38, 132, 1, "#89939d");
       return;
     }
+    painter.frame(0, 0, width, height, colors.border, colors.ink);
+    painter.text(title, 14, 18, colors.aqua, { maxWidth: 236 });
     painter.rect(12, 42, 296, 1, colors.border);
     if (monthHeading) {
       painter.text(monthHeading.text, 160, 102, colors.aqua, { align: "center", maxWidth: 192 });
@@ -107,14 +112,14 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
             const ctx = element?.getContext("2d");
             if (!ctx) return;
             ctx.clearRect(0, 0, 1, 1);
-            ctx.fillStyle = "rgba(0, 0, 0, 0.64)";
+            ctx.fillStyle = kind === "version" ? "rgba(3, 8, 17, 0.57)" : "rgba(0, 0, 0, 0.64)";
             ctx.fillRect(0, 0, 1, 1);
           }} />
         </Dialog.Overlay>
         <Dialog.Content
           data-gyokuro-drawer ref={content} aria-describedby={undefined}
           className={`inset-x-0 mx-auto overflow-y-auto overscroll-contain border-0 bg-transparent shadow-none outline-none motion-safe:animate-popover-slide-open ${kind === "version"
-            ? "top-1/2 max-h-[calc(100dvh-2rem)] w-3/5 min-w-48 max-w-96 -translate-y-1/2 [--popover-slide-offset:0.5rem]"
+            ? "top-1/2 max-h-[calc(100dvh-2rem)] w-[304px] max-w-full -translate-y-1/2 [--popover-slide-offset:0.5rem]"
             : "bottom-0 max-h-dvh w-full [--popover-slide-offset:2rem] pointer-fine:top-1/2 pointer-fine:bottom-auto pointer-fine:max-w-[320px] pointer-fine:max-h-[calc(100dvh-2rem)] pointer-fine:-translate-y-1/2 pointer-fine:[--popover-slide-offset:0.5rem]"}`}
           onOpenAutoFocus={event => {
             event.preventDefault();
@@ -130,9 +135,19 @@ export function GyokuroDrawer({ kind, filter, latest, busy, scopeLabels, font, a
             ref={attachCanvas} width={width} height={height} tabIndex={0}
             className="block h-auto w-full outline-none [image-rendering:pixelated]"
             aria-label={title} aria-describedby="gyokuro-drawer-description"
-            onKeyDown={event => handleCanvasKey(event, hits, focus, setFocus, id => activate(id, true), content.current)}
+            onKeyDown={event => {
+              if (kind === "version" && (event.key.toLowerCase() === "z" || event.key.toLowerCase() === "x")) {
+                event.preventDefault();
+                if (event.key.toLowerCase() === "x") close();
+                else activate(focus ?? ruleset, true);
+                return;
+              }
+              handleCanvasKey(event, hits, focus, setFocus, id => activate(id, true), content.current);
+            }}
             onPointerMove={event => {
-              event.currentTarget.style.cursor = canvasHit(hits, event.currentTarget, event.clientX, event.clientY) ? "pointer" : "";
+              const hit = canvasHit(hits, event.currentTarget, event.clientX, event.clientY);
+              event.currentTarget.style.cursor = hit ? "pointer" : "";
+              if (kind === "version" && hit) setFocus(hit.id);
             }}
             onClick={event => {
               const hit = canvasHit(hits, event.currentTarget, event.clientX, event.clientY);

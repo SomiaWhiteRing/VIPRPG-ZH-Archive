@@ -60,7 +60,7 @@ export const meta: MetaFunction = ({ location, matches, error }) => {
 
 export default function GyokuroStatsPage() {
   const { ruleset, filter, all, personal, viewer } = useLoaderData<typeof loader>();
-  const fighters = ruleset === "1.2.0" ? fightersV12 : classicFighters;
+  const fighters = ruleset === mainGyokuroRuleset ? classicFighters : fightersV12;
   const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
   const t = useMessages();
