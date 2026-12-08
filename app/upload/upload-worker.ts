@@ -6,7 +6,7 @@ import { sha256Hex } from "@/lib/sha256";
 
 /// <reference lib="webworker" />
 
-import { zip } from "fflate";
+import { zipSync } from "fflate";
 import { classifyArchivePath, contentTypeForArchivePath, FILE_POLICY_VERSION, PACKER_VERSION } from "@/lib/archive/file-policy";
 import { enumerateUploadSourceFiles, inspectUploadSource, type UploadSourceEntry as SourceFile } from "@/app/upload/archive-source";
 import { includeSelectedSaves, remainingExcludedTypes, selectedGameSaves } from "@/lib/archive/bundled-saves";
@@ -1029,7 +1029,7 @@ async function buildCorePack(
     task = emitTask(task);
   }
 
-  const bytes = await zipEntriesAsync(zipEntries);
+  const bytes = zipSync(zipEntries, { level: 1 });
   task = setPhase(task, "building_core_pack", 0.9, null);
   task = emitTask(task, true);
   const sha256 = await sha256Bytes(bytes);
@@ -1893,21 +1893,6 @@ class RuntimeSettledError extends Error {}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function zipEntriesAsync(
-  entries: Record<string, Uint8Array>,
-): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    zip(entries, { level: 1, consume: true }, (error, data) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-
-      resolve(data);
-    });
-  });
 }
 
 async function sha256Bytes(bytes: Uint8Array): Promise<string> {
