@@ -45,7 +45,7 @@ export async function readNetplayReplayResponse(
   if (operation === "available" && input.includeOnline === true) {
     const relay = runtime.origin === productionNetplaySiteOrigin ? productionNetplayHongKongOrigin : stagingNetplayHongKongOrigin;
     const counts = await requestJsonValue<Record<string, number>>(new URL("/online", relay), {
-      redirect: "error", signal: AbortSignal.timeout(4000),
+      redirect: "manual", signal: AbortSignal.timeout(4000),
     });
     const online: Record<string, number> = {};
     for (const binding of bindings) {
