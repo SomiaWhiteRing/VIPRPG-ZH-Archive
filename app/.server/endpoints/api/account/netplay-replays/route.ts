@@ -6,6 +6,7 @@ import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { readJsonObject } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { isAdministrator } from "@/lib/authz/roles";
+import { productionNetplaySiteOrigin, productionNetplayHongKongOrigin, stagingNetplayHongKongOrigin } from "@/lib/archive/netplay-ingress";
 import { json } from "@/lib/http";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 
@@ -40,6 +41,20 @@ export async function readNetplayReplayResponse(
   const slots = await getCurrentWorkNetplaySlots(runtime, workId);
   const keys = slots?.map(slot => slot.key) ?? [];
   const bindings = keys.length ? (await getWorkNetplayBindings(runtime, workId)).filter(binding => keys.includes(binding.slot_key)) : [];
+  if (operation === "available" && input.includeOnline === true) {
+    const relay = runtime.origin === productionNetplaySiteOrigin ? productionNetplayHongKongOrigin : stagingNetplayHongKongOrigin;
+    const response = await fetch(new URL("/online", relay), { redirect: "error", signal: AbortSignal.timeout(4000) });
+    if (!response.ok) return json({ error: "unavailable" });
+    const counts = await response.json<Record<string, number>>();
+    const online: Record<string, number> = {};
+    for (const binding of bindings) {
+      if (!binding.external_endpoint) continue;
+      const endpoint = new URL(binding.external_endpoint);
+      const count = counts[endpoint.pathname];
+      if (endpoint.origin === relay && Number.isInteger(count) && count >= 0) online[binding.slot_key] = count;
+    }
+    return json({ available: true, online, accountId });
+  }
   if (!keys.length && row.netplay_space_id === null) return new Response(null, { status: 404 });
   const sharedSlot = !keys.length && row.netplay_space_id !== null
     ? await runtime.db.prepare(`SELECT MIN(slot_key) AS slot_key FROM work_netplay_slot_bindings

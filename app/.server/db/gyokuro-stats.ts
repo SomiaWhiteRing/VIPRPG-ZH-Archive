@@ -1,5 +1,5 @@
 import type { AppRuntime } from "@/app/.server/runtime";
-import { fighters, fightersV12, type GyokuroRuleset, type Scope, type Stats, type StatsRow } from "@/app/special/gyokuro/model";
+import { fightersForRuleset, type GyokuroRuleset, type Scope, type Stats, type StatsRow } from "@/app/special/gyokuro/model";
 import { productionGyokuroJapaneseWork, productionNetplayHongKongWork, productionNetplaySiteOrigin, stagingGyokuroWork } from "@/lib/archive/netplay-ingress";
 
 type MatchGroup = {
@@ -13,7 +13,7 @@ type MatchGroup = {
 };
 
 export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | null, from: number, until: number | null, ruleset: GyokuroRuleset) {
-  const roster = ruleset === "1.1.0" ? fighters : fightersV12;
+  const roster = fightersForRuleset(ruleset);
   const production = runtime.origin === productionNetplaySiteOrigin;
   const work = production ? productionNetplayHongKongWork : Number(runtime.env.TOY_NETPLAY_WORK_ID || stagingGyokuroWork);
   const { results } = await runtime.db.prepare(`

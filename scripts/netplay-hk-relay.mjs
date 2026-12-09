@@ -698,6 +698,17 @@ const server = createServer(async (request, response) => {
       response.writeHead(403).end();
       return;
     }
+    if (request.url === "/online" && !fromToy) {
+      const counts = {};
+      for (const [id, modes] of spaces) {
+        for (const [mode, pool] of Object.entries(modes)) {
+          const suffix = mode === "relay" ? "" : mode + "/";
+          counts["/api/netplay/v1/" + id + "/" + suffix] = pool.directory.size;
+        }
+      }
+      json(response, counts);
+      return;
+    }
     if (target?.directory) {
       json(response, listRooms(target.pool), fromToy ? toyOrigin : origin);
       return;

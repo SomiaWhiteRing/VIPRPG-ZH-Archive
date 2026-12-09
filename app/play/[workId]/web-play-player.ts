@@ -236,7 +236,7 @@ export function createPlayerSession(
     let recordingMaps: Record<number, number> | undefined;
     let mainRuleset: string | undefined;
     if (rulesIni) {
-      mainRuleset = rulesIni.match(/^Main=(1\.1\.0|1\.2\.0)\r?$/m)?.[1];
+      mainRuleset = rulesIni.match(/^Main=(\d+\.\d+\.\d+)\r?$/m)?.[1];
       recordingMaps = Object.fromEntries([...rulesIni.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
     }
     let switching = false;

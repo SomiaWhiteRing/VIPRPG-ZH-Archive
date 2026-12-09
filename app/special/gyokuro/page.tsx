@@ -16,7 +16,7 @@ import { loadGyokuroFont, type BitmapFont } from "./bitmap-font";
 import { chartHeight, chartPercent, chartWidth, colors, drawGyokuroChart, layoutChartHeader, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutPage, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
 import { GyokuroDrawer } from "./drawer";
-import { fighters as classicFighters, fightersV12, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
+import { fightersV12, fightersForRuleset, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
 
 const DAY = 86_400_000;
 const SITE_UTC_OFFSET = 8 * 60 * 60 * 1000;
@@ -58,7 +58,7 @@ export const meta: MetaFunction = ({ location, matches, error }) => {
 
 export default function GyokuroStatsPage() {
   const { ruleset, filter, all, personal, viewer } = useLoaderData<typeof loader>();
-  const fighters = ruleset === mainGyokuroRuleset ? classicFighters : fightersV12;
+  const fighters = fightersForRuleset(ruleset);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
   const t = useMessages();
@@ -119,7 +119,7 @@ export default function GyokuroStatsPage() {
   const rows = fighters.map((_, icon) => played.get(icon) ?? { icon, count: 0, wins: 0 }).sort((a, b) =>
     (sort === "win" && a.count && b.count ? b.wins * a.count - a.wins * b.count : 0) || b.count - a.count || a.icon - b.icon,
   ).map(row => ({
-    icon: row.icon,
+    icon: fightersV12.indexOf(fighters[row.icon]),
     usage: denominator ? row.count / denominator : 0,
     win: row.count ? row.wins / row.count : 0,
     count: t("gyokuro.count", { count: row.count }),
@@ -232,7 +232,7 @@ export default function GyokuroStatsPage() {
         <p aria-live="polite">{hits.find(hit => hit.id === focus)?.label}</p>
         <p>{[labels.version, labels.matches, scopeText, firstDay, lastDay, labels.sort].filter(Boolean).join(" / ")}</p>
         <ul>{rows.map(row => <li key={row.icon}>{t("gyokuro.row", {
-          id: fighters[row.icon], usage: chartPercent(row.usage), win: chartPercent(row.win), record: row.record,
+          id: fightersV12[row.icon], usage: chartPercent(row.usage), win: chartPercent(row.win), record: row.record,
         })}</li>)}</ul>
       </div>
       {drawer && font ? <GyokuroDrawer
