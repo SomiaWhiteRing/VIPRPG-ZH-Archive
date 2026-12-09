@@ -191,7 +191,12 @@ export async function webPlayCacheSource(bucket, request, layout, range, budget,
             controller.enqueue(window.bytes.subarray(piece.start - window.start, piece.end - window.start));
             return;
           }
-          reader = (await original(length === size ? null : { offset: piece.start - offset, length })).getReader();
+          const source = await original(length === size ? null : { offset: piece.start - offset, length });
+          if (source instanceof Uint8Array) {
+            controller.enqueue(source);
+            return;
+          }
+          reader = source.getReader();
         }
         controller.close();
       },

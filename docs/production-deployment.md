@@ -26,6 +26,10 @@
 
 角色和作者作品页分别使用 `CATALOG_CHARACTERS_CLIENT` 和 `CATALOG_CREATORS_CLIENT`，设为 `false` 恢复该路由的服务端列表。按实体读取的 `/api/catalog/credits/:subject/:id` 使用文档版本、角色索引版本和目录版本核对署名、别名、剧透等级及稳定播放器依赖。游客与会员作品混排时，游客只收到会员项的分页位置。核算净 CPU 时计入该接口。
 
+### 下载流单变量对照
+
+`DOWNLOAD_CORE_BYTES=true` 启用 Core Pack 内存条目直写 ZIP 缓冲。省略该变量或设为 `false` 使用原有流包装。两组使用同一 ZIP 布局、强 ETag 和缓存槽位，按相同归档、播放器、缓存层与取消偏移比较 invocation CPU。达到每日净节省 28 秒的门槛后再评估后续下载改造。
+
 ## 单人 GitHub 发布
 
 `Deploy` 的 `checks` 与 `candidate` job 在独立运行器中使用隔离配置执行既有检查，没有正式写凭据；前者执行类型、静态及领域检查，后者执行完整浏览器流程。手动选择 `target=production` 并点击 `Run workflow` 即确认发布该次固定 SHA；候选摘要记录 SHA、迁移清单及规范化 LF 后的 SHA-256。两组检查都通过后才进入正式 job，签出同一 SHA，生成并核对资源配置，构建、发布，最后执行正式 smoke。任何一组失败都会停止发布，没有第二次 Environment 审批。Codex 代为触发须已获得用户对本次发布的明确授权。

@@ -260,6 +260,7 @@ async function handleArchiveDownload(request, env, ctx, access) {
       - Math.floor((range?.start ?? 0) / downloadCacheMaxBytes) + 1 : 0;
     // Allow for segment boundary reopens plus HEAD/GET/PUT and their race guards.
     const storage = prepareZipRead(layout, bucket, player, range, parts * 5);
+    storage.directCoreBytes = env.DOWNLOAD_CORE_BYTES === "true";
     if (layout.webSize && !bypassDownloadCache) {
       const webRequest = downloadCacheRequest(request, { ...record, playerSha256: null }, webPlayDownloadProfile);
       storage.webCache = await webPlayCacheSource(bucket, webRequest, layout, range, storage.cacheBudget,
@@ -555,7 +556,8 @@ async function openManifestFile(file, context, range) {
     throw new Error(`Missing core pack entry: ${storage.entry}`);
   }
   if (bytes.byteLength !== file.size) throw new Error(`Core pack entry size mismatch: ${file.path}`);
-  return streamBytes(range ? bytes.subarray(range.offset, range.offset + range.length) : bytes);
+  const part = range ? bytes.subarray(range.offset, range.offset + range.length) : bytes;
+  return context.directCoreBytes ? part : streamBytes(part);
 }
 
 class BlobReadCache {
@@ -785,9 +787,15 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
         const expectedSize = pending.range?.length ?? entry.size;
         let actualSize = 0;
         let offset = entry.dataStart + (pending.range?.offset ?? 0);
-        const stream = await pending.promise;
-        const reader = stream.getReader();
+        const source = await pending.promise;
         openPromises.delete(index);
+        if (source instanceof Uint8Array) {
+          if (source.byteLength !== expectedSize) throw new Error(`ZIP entry size mismatch for ${entry.path}: expected ${expectedSize}, got ${source.byteLength}`);
+          const writing = write(source, offset);
+          if (writing) await writing;
+          continue;
+        }
+        const reader = source.getReader();
 
         try {
           while (true) {
@@ -823,8 +831,8 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
     // responses occupying connections. Pending opens are canceled on arrival.
     await Promise.allSettled(
       [...openPromises.values()].map(async ({ promise }) => {
-        const stream = await promise;
-        await stream.cancel();
+        const source = await promise;
+        if (!(source instanceof Uint8Array)) await source.cancel();
       }),
     );
   }
