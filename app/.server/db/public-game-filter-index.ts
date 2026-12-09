@@ -1,87 +1,141 @@
-import { cardColumnsSql, publicLibraryPage, type LibraryRow } from "./game-library";
+import { getCurrentUser } from "../auth/current-user";
+import { json } from "@/lib/http";
+import { cardColumnsSql, mapLibraryRow, workCountsSql, type LibraryRow } from "./game-library";
 import type { AppRuntime } from "../runtime";
-import { WORK_REFERENCE_DURATIONS } from "@/lib/work-reference-duration";
+import { sharedArchivePlayerSql } from "../resources/archive-player";
+import { catalogMatches, catalogPage, catalogUsesCounts, type CatalogCounts, type CatalogEntry, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
 
-type Entry = LibraryRow & { title_order: number; original: number; genre: number | null; duration: string | null };
-type Filters = { tag?: string; tagSource: "all" | "public" | "user"; genre?: string; engine: string; language?: string; isOriginal?: boolean; release?: string; referenceDuration?: string; character?: number; uploader?: number };
-type Index = { revision: string; authors: Map<number, { displayName: string; roleKey: string }[]>; tags: Set<string>; works: Entry[]; genres: Map<string, number>; characters: Set<string>; uploaders: Set<string> };
-const indexes = new WeakMap<D1Database, Index>();
+// Size is the only shared Player field used by a library card.
+const revisionSql = `SELECT '1/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
+  player.size_bytes AS playerSize FROM public_catalog_revision c JOIN public_document_revision d ON d.id=1
+  LEFT JOIN (${sharedArchivePlayerSql()}) player ON player.format='exe' AND player.storage_status='ready' WHERE c.id=1`;
+const versions = new WeakMap<D1Database, { revision: string; until: number }>();
+const catalogs = new WeakMap<D1Database, PublicCatalog>();
+const encoded = new WeakMap<PublicCatalog, Uint8Array<ArrayBuffer>>();
 
-const revisionSql = `SELECT c.revision || '/' || d.library_revision AS revision
-  FROM public_catalog_revision c,public_document_revision d WHERE c.id=1 AND d.id=1`;
-// SQLite's NOCASE on tag columns folds ASCII only.
-const tagKey = (name: string) => name.replace(/[A-Z]/g, c => c.toLowerCase());
-
-export async function buildPublicFilterSnapshot(db: D1Database) {
-  const stamp = db.prepare(revisionSql);
-  // D1 batch reads the catalog and its revision from the same transaction.
-  const [version, works, genres, characters, uploaders, authors, tags] = await db.batch<Record<string, unknown>>([
-    stamp,
-    db.prepare(`SELECT ${cardColumnsSql(false)},w.is_original AS original,w.genre_group_id AS genre,
-      json_extract(w.extra_json,'$.referenceDuration') AS duration,
-      ROW_NUMBER() OVER (ORDER BY COALESCE(w.chinese_title,w.original_title),w.id DESC) AS title_order,
-      (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url
-      FROM public_works w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 ORDER BY w.id DESC`),
-    db.prepare("SELECT name,group_id FROM work_genres"),
-    db.prepare("SELECT DISTINCT wc.character_id AS id,wc.work_id FROM work_characters wc JOIN public_works w ON w.id=wc.work_id"),
-    db.prepare(`SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN public_works w ON w.id=wu.work_id
-      UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN public_works w ON w.id=av.work_id
-      WHERE av.status='published' AND av.uploader_id IS NOT NULL`),
-    db.prepare(`SELECT ws.work_id,ws.display_name FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
-      JOIN public_works w ON w.id=ws.work_id WHERE ws.role_key='author' ORDER BY ws.work_id,ws.sort_order,c.name`),
-    db.prepare(`SELECT t.work_id,t.tag_name AS name,'public' AS source FROM work_tags t JOIN public_works w ON w.id=t.work_id
-      UNION ALL SELECT t.work_id,t.name,'user' FROM counted_user_tags t JOIN public_works w ON w.id=t.work_id`),
-  ]);
-  return {
-    authors: authors.results as { work_id: number; display_name: string }[],
-    tags: tags.results.map(r => `${r.source}/${r.work_id}/${tagKey(String(r.name))}`),
-    revision: String(version.results[0].revision), works: works.results as Entry[],
-    genres: Object.fromEntries(genres.results.map(row => [String(row.name), Number(row.group_id)])) as Record<string, number>,
-    characters: characters.results.map(row => `${row.id}/${row.work_id}`),
-    uploaders: uploaders.results.map(row => `${row.id}/${row.work_id}`),
-  };
+export async function catalogRevision(runtime: AppRuntime, afterEdit = false) {
+  const window = Math.min(3000, Math.max(0, Number(runtime.env.CATALOG_REVISION_REUSE_MS) || 0));
+  const previous = versions.get(runtime.db);
+  const now = Date.now();
+  if (!afterEdit && window && previous && now < previous.until) return previous.revision;
+  const revision = (await runtime.db.withSession("first-primary").prepare(revisionSql).first<string>("revision"))!;
+  if (window) versions.set(runtime.db, { revision, until: now + window });
+  return revision;
 }
 
-export type PublicFilterSnapshot = Awaited<ReturnType<typeof buildPublicFilterSnapshot>>;
+type Row = LibraryRow & { titleOrder: number; original: number; genre: number | null; duration: string | null };
 
-export async function readPublicLibraryPage(runtime: AppRuntime, filters: Filters, sort: string, page: number, limit: number) {
-  const db = runtime.db;
-  const stamp = db.prepare(revisionSql);
-  const revision = (await stamp.first<{ revision: string }>())!.revision;
-  let index = indexes.get(db);
-  if (!index || index.revision !== revision) {
-    const shared = runtime.env.PUBLIC_READ_MODELS;
-    const snapshot = shared ? await shared.getByName("catalog").filterIndex(revision) : await buildPublicFilterSnapshot(db);
-    const authors = new Map<number, { displayName: string; roleKey: string }[]>();
-    for (const { work_id, display_name } of snapshot.authors) {
-      const people = authors.get(work_id) ?? [];
-      people.push({ displayName: display_name, roleKey: "author" });
-      authors.set(work_id, people);
-    }
-    index = { authors, tags: new Set(snapshot.tags), revision: snapshot.revision, works: snapshot.works, genres: new Map(Object.entries(snapshot.genres)),
-      characters: new Set(snapshot.characters), uploaders: new Set(snapshot.uploaders) };
-    indexes.set(db, index);
+const memberDeltaSource = "(SELECT * FROM member_works WHERE audience='members')";
+
+type CatalogSource = "public_works" | "member_works" | typeof memberDeltaSource;
+
+async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
+  const db = runtime.db.withSession("first-primary");
+  const [version, works, genres, characters, uploaders, authors, tags, memberOrder] = await db.batch<Record<string, unknown>>([
+    db.prepare(revisionSql),
+    db.prepare(`SELECT ${cardColumnsSql(false)},w.is_original AS original,w.genre_group_id AS genre,
+      json_extract(w.extra_json,'$.referenceDuration') AS duration,
+      ROW_NUMBER() OVER (ORDER BY COALESCE(w.chinese_title,w.original_title),w.id DESC) AS titleOrder,
+      (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url
+      FROM ${source} w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 ORDER BY w.id DESC`),
+    db.prepare(`SELECT name,group_id FROM work_genres WHERE group_id IN (SELECT genre_group_id FROM ${source})`),
+    db.prepare(`SELECT DISTINCT wc.work_id,wc.character_id AS id,c.primary_name AS name
+      FROM work_characters wc JOIN ${source} w ON w.id=wc.work_id JOIN characters c ON c.id=wc.character_id WHERE wc.spoiler_level=0`),
+    db.prepare(`WITH links AS (SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN ${source} w ON w.id=wu.work_id
+      UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN ${source} w ON w.id=av.work_id
+      WHERE av.status='published' AND av.uploader_id IS NOT NULL)
+      SELECT links.*,u.display_name AS name FROM links LEFT JOIN users u ON u.id=links.id AND u.status IN ('active','deleted')`),
+    db.prepare(`SELECT ws.work_id,ws.display_name FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
+      JOIN ${source} w ON w.id=ws.work_id WHERE ws.role_key='author' AND c.public_at IS NOT NULL ORDER BY ws.work_id,ws.sort_order,c.name`),
+    db.prepare(`SELECT t.work_id,t.tag_name AS name,'public' AS source FROM work_tags t JOIN ${source} w ON w.id=t.work_id
+      UNION ALL SELECT t.work_id,t.name,'user' FROM counted_user_tags t JOIN ${source} w ON w.id=t.work_id`),
+    ...(source === memberDeltaSource ? [db.prepare("SELECT id FROM member_works ORDER BY COALESCE(chinese_title,original_title),id DESC")] : []),
+  ]);
+  const stamp = version.results[0] as { revision: string; playerSize: number | null };
+  const entries = new Map<number, CatalogEntry>();
+  for (const row of works.results as Row[]) {
+    entries.set(row.id, { card: mapLibraryRow(row, stamp.playerSize, []), titleOrder: row.titleOrder, original: row.original,
+      genre: row.genre, duration: row.duration, publicTags: [], userTags: [], characters: [], uploaders: [] });
   }
-  const { genres, characters, uploaders, tags } = index;
-  const group = filters.genre ? genres.get(filters.genre) : null;
-  const tag = filters.tag && tagKey(filters.tag);
-  const matches = index.works.filter(work =>
-    (!tag || ((filters.tagSource !== "user" && tags.has(`public/${work.id}/${tag}`)) ||
-      (filters.tagSource !== "public" && tags.has(`user/${work.id}/${tag}`)))) &&
-    (!filters.genre || work.genre === group) &&
-    (filters.engine === "all" || work.engine_family === filters.engine) &&
-    (!filters.language || work.language === filters.language) &&
-    (filters.isOriginal === undefined || work.original === Number(filters.isOriginal)) &&
-    (!filters.release || work.original_release_date === filters.release || work.original_release_date?.startsWith(filters.release + "-")) &&
-    (!filters.referenceDuration || (filters.referenceDuration === "custom"
-      ? !!work.duration && !WORK_REFERENCE_DURATIONS.some(value => value === work.duration)
-      : work.duration === filters.referenceDuration)) &&
-    (!filters.character || characters.has(`${filters.character}/${work.id}`)) &&
-    (!filters.uploader || uploaders.has(`${filters.uploader}/${work.id}`))
-  );
-  if (matches.length > 1 && sort === "title") matches.sort((a, b) => a.title_order - b.title_order);
-  if (matches.length > 1 && sort === "release") matches.sort((a, b) =>
-    a.original_release_date === b.original_release_date ? b.id - a.id :
-      a.original_release_date === null || (b.original_release_date !== null && a.original_release_date < b.original_release_date) ? 1 : -1);
-  return { total: matches.length, works: await publicLibraryPage(runtime, matches, index.authors, sort, (page - 1) * limit, limit) };
+  for (const row of authors.results) entries.get(Number(row.work_id))!.card.creators.push({ displayName: String(row.display_name), roleKey: "author" });
+  for (const row of tags.results) entries.get(Number(row.work_id))![row.source === "public" ? "publicTags" : "userTags"].push(String(row.name));
+  const catalog: PublicCatalog = { revision: stamp.revision, works: [...entries.values()],
+    genres: Object.fromEntries(genres.results.map(row => [row.name, Number(row.group_id)])), characters: {}, uploaders: {} };
+  for (const [key, result] of [["characters", characters], ["uploaders", uploaders]] as const) {
+    for (const row of result.results) {
+      const id = Number(row.id);
+      entries.get(Number(row.work_id))![key].push(id);
+      if (row.name !== null) catalog[key][id] = String(row.name);
+    }
+  }
+  return { catalog, titleIds: memberOrder?.results.map(row => Number(row.id)) };
+}
+
+async function publicCatalog(runtime: AppRuntime, revision: string) {
+  const cached = catalogs.get(runtime.db);
+  if (cached?.revision === revision) return cached;
+  const { catalog } = await buildCatalog(runtime, "public_works");
+  catalogs.set(runtime.db, catalog);
+  return catalog;
+}
+
+export async function catalogResponse(runtime: AppRuntime) {
+  const revision = await catalogRevision(runtime);
+  const headers = new Headers({ "Cache-Control": "private, no-cache, must-revalidate", ETag: `W/"${revision}"` });
+  const validators = runtime.request.headers.get("If-None-Match")?.split(",").map(v => v.trim().replace(/^W\//, ""));
+  if (validators?.includes(`"${revision}"`) || validators?.includes("*")) return new Response(null, { status: 304, headers });
+  const catalog = await publicCatalog(runtime, revision);
+  headers.set("ETag", `W/"${catalog.revision}"`);
+  let bytes = encoded.get(catalog);
+  if (!bytes) {
+    bytes = new TextEncoder().encode(JSON.stringify(catalog));
+    encoded.set(catalog, bytes);
+  }
+  headers.set("Content-Type", "application/json; charset=utf-8");
+  return new Response(bytes, { headers });
+}
+
+export async function publicCatalogCounts(runtime: AppRuntime, ids?: number[]) {
+  return readCounts(runtime, "public_works", ids);
+}
+
+export async function memberCatalogResponse(runtime: AppRuntime) {
+  if (!await getCurrentUser(runtime)) return new Response(null, { status: 401, headers: { "Cache-Control": "private, no-store" } });
+  const { catalog, titleIds } = await buildCatalog(runtime, memberDeltaSource);
+  const counts = await readCounts(runtime, memberDeltaSource, catalog.works.map(work => work.card.id));
+  return json({ catalog, titleIds, counts }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+async function readCounts(runtime: AppRuntime, source: CatalogSource, ids?: number[]): Promise<CatalogCounts> {
+  if (ids && !ids.length) return {};
+  const db = runtime.db.withSession("first-primary");
+  const rows = await db.prepare(`SELECT w.id,${workCountsSql()} FROM ${source} w
+    ${ids ? "WHERE w.id IN (SELECT value FROM json_each(?))" : ""}`)
+    .bind(...(ids ? [JSON.stringify(ids)] : [])).all<Pick<LibraryRow, "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
+  const counts: CatalogCounts = {};
+  const stats = runtime.env.VIEW_STATS.getByName("site");
+  for (let start = 0; start < rows.results.length; start += 128) {
+    const batch = rows.results.slice(start, start + 128);
+    const keys = batch.map(row => row.id);
+    const [views, plays] = await Promise.all([stats.counts("work", keys),
+      stats.counts("play", keys, Object.fromEntries(batch.map(row => [row.id, row.legacy_player_count])))]);
+    for (const row of batch) counts[row.id] = { viewCount: views[row.id], playerCount: plays[row.id],
+      commentCount: row.comment_count, favoriteCount: row.favorite_count };
+  }
+  return counts;
+}
+
+export async function loadCatalogPage(runtime: AppRuntime, query: LibraryQuery) {
+  const source = await getCurrentUser(runtime) ? "member_works" : "public_works";
+  const catalog = source === "public_works" ? await publicCatalog(runtime, await catalogRevision(runtime))
+    : (await buildCatalog(runtime, source)).catalog;
+  const matches = catalogMatches(catalog, query);
+  if (catalogUsesCounts(query.sort)) {
+    const counts = await readCounts(runtime, source, matches.map(work => work.card.id));
+    return catalogPage(catalog, matches.filter(work => counts[work.card.id]), query, counts);
+  }
+  const page = catalogPage(catalog, matches, query);
+  const counts = await readCounts(runtime, source, page.works.map(work => work.id));
+  page.works = page.works.filter(work => counts[work.id]).map(work => ({ ...work, ...counts[work.id] }));
+  return page;
 }

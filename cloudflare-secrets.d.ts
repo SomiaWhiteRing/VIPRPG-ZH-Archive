@@ -1,4 +1,7 @@
 interface CloudflareEnv {
+  CATALOG_GAMES_CLIENT?: string;
+  CATALOG_TAGS_CLIENT?: string;
+  CATALOG_REVISION_REUSE_MS?: string;
   AUTH_SECRET?: string;
   NETPLAY_HK_IDENTITY_KEY?: string;
   GYOKURO_V12_SPACE_ID?: string;

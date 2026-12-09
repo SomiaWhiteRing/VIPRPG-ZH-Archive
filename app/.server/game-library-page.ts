@@ -1,17 +1,9 @@
-import { getCurrentUser } from "./auth/current-user";
-import { readPublicLibraryPage } from "./db/public-game-filter-index";
+import { libraryQuery, LIBRARY_PAGE_SIZE } from "@/lib/library-query";
+import { loadCatalogPage } from "./db/public-game-filter-index";
 import { countGameWorks, listGameWorks, searchUserWorks } from "@/app/.server/db/game-library";
 import { getPublicTagSummary } from "@/app/.server/db/taxonomy-library";
-import { parsePositiveId } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
-import { stringParam } from "@/lib/params";
-import { normalizeEntityName } from "@/lib/entity-name";
-import { getTagSource } from "@/lib/user-tags";
 import { listCombinedTags, listUserTags } from "@/app/.server/db/user-work-tags";
-import { normalizeReleasePeriod } from "@/lib/release-period";
-import { WORK_REFERENCE_DURATIONS } from "@/lib/work-reference-duration";
-
-const PAGE_SIZE = 20;
 
 export async function loadGameLibrary(
   runtime: AppRuntime,
@@ -19,62 +11,28 @@ export async function loadGameLibrary(
   userList?: { userId: number; kind: "favorite" | "played"; publicOnly?: boolean },
 ) {
   if (userList) params = { page: params.page, tag: userList.kind === "favorite" ? params.tag : undefined };
-  const tag = normalizeEntityName(stringParam(params.tag));
-  const genre = stringParam(params.genre).trim();
-  const tagSource = userList ? "user" : getTagSource(stringParam(params.tag_source));
+  const query = libraryQuery(params, !!userList);
+  if (!userList &&
+      (new URL(runtime.request.url).pathname.startsWith("/tags") ? runtime.env.CATALOG_TAGS_CLIENT : runtime.env.CATALOG_GAMES_CLIENT) !== "false")
+    return loadCatalogPage(runtime, query);
+  const { genre, release, engine, referenceDuration, tag, tagSource, character, uploader, language, original, sort, page, filters, activeParams, hasFilters } = query;
   const userWorks = userList
     ? await searchUserWorks(runtime, {
         ...userList,
         tag,
-        page: Math.max(1, Number.parseInt(stringParam(params.page) || "1", 10) || 1),
-        pageSize: PAGE_SIZE,
+        page,
+        pageSize: LIBRARY_PAGE_SIZE,
       })
     : null;
-  const engine = stringParam(params.engine) || "all";
-  const requestedDuration = stringParam(params.duration);
-  const referenceDuration: (typeof WORK_REFERENCE_DURATIONS)[number] | "custom" | "" = WORK_REFERENCE_DURATIONS.find((value) => value === requestedDuration)
-    ?? (requestedDuration === "custom" ? "custom" : "");
-  const character = parseOptionalId(stringParam(params.character));
-  const uploader = parseOptionalId(stringParam(params.uploader));
-  const language = stringParam(params.language);
-  const original = stringParam(params.original);
-  const release = normalizeReleasePeriod(stringParam(params.release));
-  const requestedSort = stringParam(params.sort);
-  const sort =
-    requestedSort === "title" || requestedSort === "release" ||
-    requestedSort === "views" || requestedSort === "players" || requestedSort === "comments" ||
-    requestedSort === "favorites"
-      ? requestedSort
-      : "id";
-  const page = Math.max(
-    1,
-    Number.parseInt(stringParam(params.page) || "1", 10) || 1,
-  );
-  const filters = {
-    genre: genre || undefined,
-    release: release || undefined,
-    engine,
-    referenceDuration: referenceDuration || undefined,
-    tag: tag || undefined,
-    tagSource,
-    character: character ?? undefined,
-    uploader: uploader ?? undefined,
-    language: language || undefined,
-    isOriginal: original === "1" ? true : original === "0" ? false : undefined,
-  };
-  const filtered = Boolean(genre || release || engine !== "all" || referenceDuration || character || uploader || language || filters.isOriginal !== undefined);
-  const publicPage = !userList && !(await getCurrentUser(runtime))
-    ? await readPublicLibraryPage(runtime, filters, sort, page, PAGE_SIZE) : null;
-  const publicEmpty = !!publicPage && publicPage.total === 0 && (filtered || !!tag);
   const [works, total, selectedTag, selectedCharacter, favoriteTags, selectedUploader] =
     await Promise.all([
-      userWorks ? Promise.resolve(userWorks.items.map(({ work }) => work)) : publicPage ? publicPage.works : listGameWorks(runtime, {
+      userWorks ? Promise.resolve(userWorks.items.map(({ work }) => work)) : listGameWorks(runtime, {
         ...filters,
         sort,
-        limit: PAGE_SIZE,
-        offset: (page - 1) * PAGE_SIZE,
+        limit: LIBRARY_PAGE_SIZE,
+        offset: (page - 1) * LIBRARY_PAGE_SIZE,
       }),
-      userWorks ? Promise.resolve(userWorks.total) : publicPage ? publicPage.total : countGameWorks(runtime, filters),
+      userWorks ? Promise.resolve(userWorks.total) : countGameWorks(runtime, filters),
       tag ? tagSource === "all"
         ? listCombinedTags(runtime, { name: tag, limit: 1 }).then((tags) => tags[0] ?? null)
         : tagSource === "user"
@@ -89,26 +47,11 @@ export async function loadGameLibrary(
       userList?.kind === "favorite" ? listUserTags(runtime, { userId: userList.userId, publicOnly: userList.publicOnly, limit: 60 }) : Promise.resolve([]),
       uploader ? runtime.db.prepare("SELECT display_name AS displayName FROM users WHERE id=? AND status IN ('active','deleted')").bind(uploader).first<{ displayName: string }>() : Promise.resolve(null),
     ]);
-  const activeParams = {
-    genre: genre || undefined,
-    release: release || undefined,
-    engine: engine !== "all" ? engine : undefined,
-    duration: referenceDuration || undefined,
-    tag: tag || undefined,
-    tag_source: !userList && tagSource !== "all" ? tagSource : undefined,
-    character: character ? String(character) : undefined,
-    uploader: uploader ? String(uploader) : undefined,
-    language: language || undefined,
-    original: original || undefined,
-    sort: sort !== "id" ? sort : undefined,
-  };
-  const hasFilters =
-    engine !== "all" || Boolean(genre || tag || character || uploader || language || original || release || referenceDuration);
-
   return {
     genre,
     release,
-    publicEmpty,
+    publicEmpty: false,
+    catalogRevision: null as string | null,
     currentYear: new Date().getUTCFullYear(),
     userWorkKind: userList?.kind ?? null,
     occurredTimes: userWorks
@@ -128,7 +71,7 @@ export async function loadGameLibrary(
     original,
     sort,
     page,
-    pageSize: PAGE_SIZE,
+    pageSize: LIBRARY_PAGE_SIZE,
     works,
     total,
     selectedTag,
@@ -137,13 +80,4 @@ export async function loadGameLibrary(
     activeParams,
     hasFilters,
   };
-}
-
-function parseOptionalId(value: string | null): number | null {
-  if (!value) return null;
-  try {
-    return parsePositiveId(value);
-  } catch {
-    return null;
-  }
 }

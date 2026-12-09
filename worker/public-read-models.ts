@@ -4,7 +4,6 @@ import { RouterContextProvider } from "react-router";
 import { productionDocumentHandler } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
 import { runtimeContext } from "../app/.server/router-context";
-import { buildPublicFilterSnapshot, type PublicFilterSnapshot } from "../app/.server/db/public-game-filter-index";
 import { loadCharacterIndex } from "../app/.server/db/character-index";
 import { viewCounts } from "../app/.server/views/service";
 import type { StatKind } from "../lib/view-stats";
@@ -13,7 +12,6 @@ type DocumentState = { stamp: string; etag: string; headers: [string, string][];
 type Rendered = { bytes: ArrayBuffer; status: number; headers: [string, string][] };
 
 export class PublicReadModels extends DurableObject<CloudflareEnv> {
-  private catalog?: { revision: string; task: Promise<PublicFilterSnapshot> };
   private rendering?: { stamp: string; task: Promise<Rendered> };
 
   private characters?: { stamp: string; task: ReturnType<typeof loadCharacterIndex> };
@@ -38,28 +36,6 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     await this.env.ARCHIVE_BUCKET.put(key, JSON.stringify(data), { customMetadata: { stamp } })
       .catch(error => console.error("Character index store failed", error));
     return data;
-  }
-
-  async filterIndex(revision: string) {
-    if (this.catalog?.revision === revision) return this.catalog.task;
-    const task = this.readFilterIndex(revision);
-    this.catalog = { revision, task };
-    try { return await task; }
-    catch (error) {
-      if (this.catalog?.task === task) this.catalog = undefined;
-      throw error;
-    }
-  }
-
-  private async readFilterIndex(revision: string) {
-    const bucket = this.env.ARCHIVE_BUCKET, key = "public-index/v2/game-library.json";
-    const stored = await bucket.get(key).catch(() => null);
-    if (stored?.customMetadata?.revision === String(revision)) return stored.json<PublicFilterSnapshot>();
-    await stored?.body.cancel();
-    const snapshot = await buildPublicFilterSnapshot(this.env.DB);
-    await bucket.put(key, JSON.stringify(snapshot), { customMetadata: { revision: String(snapshot.revision) } })
-      .catch(error => console.error("Public filter index store failed", error));
-    return snapshot;
   }
 
   async fetch(request: Request) {

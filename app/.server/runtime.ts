@@ -11,6 +11,7 @@ export type AppRuntime = {
   origin: string;
   uiLocale: UiLocale;
   memo: Map<string, unknown>;
+  catalogShell?: boolean;
   publicDocumentVersion?: string;
   temporaryPlayIdentity?: boolean;
   publicCounts?: Map<string, { kind: import("@/lib/view-stats").StatKind; id: number; fallback: number; count: number }>;

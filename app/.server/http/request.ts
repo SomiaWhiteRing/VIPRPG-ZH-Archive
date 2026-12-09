@@ -1,3 +1,4 @@
+import { positiveIdOrNull } from "@/lib/params";
 import { UiHttpError } from "@/lib/i18n/feedback";
 import type { MessageKey } from "@/lib/i18n/core";
 import { HttpError } from "@/lib/http";
@@ -31,9 +32,8 @@ export function readContentType(request: Request): string {
 }
 
 export function parsePositiveId(value: string, label = "id", message = `Invalid ${label}`, code = "request_error", messageKey?: MessageKey): number {
-  if (!/^[1-9]\d*$/.test(value)) throw new HttpError(400, message, code, messageKey);
-  const id = Number(value);
-  if (!Number.isSafeInteger(id)) throw new HttpError(400, message, code, messageKey);
+  const id = positiveIdOrNull(value);
+  if (id === null) throw new HttpError(400, message, code, messageKey);
   return id;
 }
 

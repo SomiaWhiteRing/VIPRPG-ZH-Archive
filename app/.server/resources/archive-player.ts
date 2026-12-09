@@ -2,13 +2,17 @@ import { Crc32 } from "../../../lib/archive/crc32";
 import { HttpError } from "../../../lib/http";
 import type { ToolArtifact } from "../../../lib/resources";
 
-export async function getSharedArchivePlayer(db: D1Database, artifactId: string | null = null): Promise<ToolArtifact> {
-  const row = await db.prepare(`SELECT a.* FROM resources p
+export function sharedArchivePlayerSql(artifactId: string | null = null) {
+  return `SELECT a.* FROM resources p
     JOIN tool_releases r ON r.resource_id=p.id
     JOIN tool_artifacts a ON a.release_id=r.id
     WHERE p.slug='easyrpg-kai' AND p.kind='tool' AND p.visibility='published'
       AND r.status='published' AND r.channel='stable'
-      AND a.target='windows-x64' AND a.id=${artifactId ? "?" : "(SELECT c.artifact_id FROM tool_channels c WHERE c.resource_id=p.id AND c.channel='stable' AND c.target='windows-x64')"}`)
+      AND a.target='windows-x64' AND a.id=${artifactId ? "?" : "(SELECT c.artifact_id FROM tool_channels c WHERE c.resource_id=p.id AND c.channel='stable' AND c.target='windows-x64')"}`;
+}
+
+export async function getSharedArchivePlayer(db: D1Database, artifactId: string | null = null): Promise<ToolArtifact> {
+  const row = await db.prepare(sharedArchivePlayerSql(artifactId))
     .bind(...(artifactId ? [artifactId] : [])).first<ToolArtifact>();
   if (row && ["cleanup", "cleaned"].includes(row.storage_status))
     throw new HttpError(410, "此下载使用的旧播放器已回收，请从游戏页面重新下载。", undefined, "admin.resources.error.sharedReclaimed");

@@ -1576,7 +1576,7 @@ function legacyPlayCountSql(): string {
   return `(SELECT COUNT(*) FROM user_work_entries e WHERE e.work_id=w.id AND e.last_played_at IS NOT NULL) AS legacy_player_count`;
 }
 
-function workCountsSql(): string {
+export function workCountsSql(): string {
   return `${legacyPlayCountSql()},
     (SELECT COUNT(*) FROM published_comments c WHERE c.work_id=w.id) AS comment_count,
     (SELECT COUNT(*) FROM user_work_entries e JOIN users u ON u.id=e.user_id
@@ -1841,43 +1841,11 @@ function searchPatterns(query: string): {
   return { exact: escaped, prefix: `${escaped}%`, contains: `%${escaped}%` };
 }
 
-// The catalog supplies immutable card fields and the exact candidate IDs. Read
-// engagement live; only sort the candidate set when there is an actual choice.
-export async function publicLibraryPage(runtime: AppRuntime, rows: LibraryRow[], authors: ReadonlyMap<number, { displayName: string; roleKey: string }[]>,
-  sort: string, offset: number, limit: number) {
-  if (offset >= rows.length) return [];
-  let selected = rows.slice(offset, offset + limit);
-  const ranked = rows.length > 1 && ["comments", "favorites", "views", "players"].includes(sort);
-  const ids = (ranked ? rows : selected).map(row => row.id);
-  const { results } = await runtime.db.prepare(`SELECT w.id,${workCountsSql()} FROM public_works w
-    WHERE w.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Pick<LibraryRow,
-      "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
-  const live = new Map(results.map(row => [row.id, row]));
-  let views: Record<number, number> | undefined, plays: Record<number, number> | undefined;
-  if (ranked) {
-    const byId = new Map(rows.map(row => [row.id, row]));
-    if (sort === "views" || sort === "players") {
-      const rankedRows = await rankWorkStats(runtime, sort === "views" ? "work" : "play", [...live.keys()], limit, offset,
-        Object.fromEntries(results.map(row => [row.id, row.legacy_player_count])));
-      selected = rankedRows.map(row => byId.get(row.id)!);
-      const counts = Object.fromEntries(rankedRows.map(row => [row.id, row.count]));
-      if (sort === "views") views = counts;
-      else plays = counts;
-    } else {
-      const field = sort === "comments" ? "comment_count" : "favorite_count";
-      selected = results.sort((a, b) => b[field] - a[field] || b.id - a.id).slice(offset, offset + limit).map(row => byId.get(row.id)!);
-    }
-  }
-  return hydrateLibrary(runtime, selected.filter(row => live.has(row.id)).map(row => ({ ...row, ...live.get(row.id)! })),
-    views, plays, authors);
-}
-
 async function hydrateLibrary(
   runtime: AppRuntime,
   rows: LibraryRow[],
   knownViewCounts?: Record<number, number>,
   knownPlayCounts?: Record<number, number>,
-  authorsByWork?: ReadonlyMap<number, { displayName: string; roleKey: string }[]>,
 ): Promise<GameLibrarySummary[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
@@ -1886,23 +1854,34 @@ async function hydrateLibrary(
     knownViewCounts ? Promise.resolve(knownViewCounts) : viewCounts(runtime, "work", ids),
     knownPlayCounts ? Promise.resolve(knownPlayCounts) : viewCounts(runtime, "play", ids,
       Object.fromEntries(rows.map((row) => [row.id, row.legacy_player_count]))),
-    authorsByWork ? null : getD1(runtime).prepare(`SELECT ws.work_id,ws.display_name
+    getD1(runtime).prepare(`SELECT ws.work_id,ws.display_name
       FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
       WHERE ws.work_id IN (SELECT value FROM json_each(?)) AND ws.role_key='author'
       ORDER BY ws.work_id,ws.sort_order,c.name`)
       .bind(JSON.stringify(ids)).all<{ work_id: number; display_name: string }>(),
   ]);
-  const byWork = authorsByWork ?? groupRowsByWork(authors!.results, (row) => ({ displayName: row.display_name, roleKey: "author" }));
+  const byWork = groupRowsByWork(authors.results, (row) => ({ displayName: row.display_name, roleKey: "author" }));
   return rows.map((row) => ({
-    ...mapCardRow(row, playerSize, counts[row.id], plays[row.id]),
-    currentArchiveVersionId: row.current_archive_version_id,
-    currentArchiveManifest: row.current_archive_manifest,
-    externalDownloadUrl: isHttpUrl(row.external_download_url) ? row.external_download_url : null,
-    creators: byWork.get(row.id) ?? [],
+    ...mapLibraryRow(row, playerSize, byWork.get(row.id) ?? []),
+    viewCount: counts[row.id], playerCount: plays[row.id], commentCount: row.comment_count, favoriteCount: row.favorite_count,
   }));
 }
 
+export function mapLibraryRow(row: LibraryRow, playerSize: number | null, creators: GameLibrarySummary["creators"]) {
+  return {
+    ...cardMetadata(row, playerSize),
+    currentArchiveVersionId: row.current_archive_version_id,
+    currentArchiveManifest: row.current_archive_manifest,
+    externalDownloadUrl: isHttpUrl(row.external_download_url) ? row.external_download_url : null,
+    creators,
+  };
+}
+
 function mapCardRow(row: CardRow, playerSize: number | null, viewCount: number, playerCount: number): GameCardSummary {
+  return { ...cardMetadata(row, playerSize), viewCount, playerCount, commentCount: row.comment_count, favoriteCount: row.favorite_count };
+}
+
+function cardMetadata(row: CardRow, playerSize: number | null) {
   return {
     id: row.id,
     originalTitle: row.original_title,
@@ -1911,10 +1890,6 @@ function mapCardRow(row: CardRow, playerSize: number | null, viewCount: number, 
     engineFamily: row.engine_family,
     language: row.language,
     coverBlobSha256: row.cover_blob_sha256,
-    viewCount,
-    playerCount,
-    commentCount: row.comment_count,
-    favoriteCount: row.favorite_count,
     totalSizeBytes: row.total_size_bytes ?? 0,
     embeddedPlayerSizeBytes: row.embedded_player_size_bytes ?? 0,
     downloadSizeBytes: row.current_archive_version_id === null

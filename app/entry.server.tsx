@@ -1,14 +1,10 @@
 import { renderToReadableStream } from "react-dom/server";
 import { ServerRouter, type EntryContext, type RouterContextProvider } from "react-router";
-import type { GameLibrarySummary } from "@/lib/dto/db/game-library";
-import { DocumentFragmentContext, PublicCardSlots } from "./components/document-fragment";
+import { DocumentFragmentContext } from "./components/document-fragment";
 import { parseUiLocale } from "@/lib/i18n/locale";
 import { readDocumentShell, storeDocumentShell } from "./.server/storage/document-shell";
 import { runtimeContext } from "./.server/router-context";
 import type { loader as rootLoader } from "./root";
-
-const cardMarkup = new Map<string, { signature: string; html: string }>();
-
 
 export default async function handleRequest(request: Request, status: number, headers: Headers, context: EntryContext,
   loadContext: RouterContextProvider) {
@@ -24,7 +20,7 @@ export default async function handleRequest(request: Request, status: number, he
   const profileSection = /^\/users\/[1-9]\d*\/(?:timeline|comments|history|favorites)$/.test(url.pathname);
   const form = ["/login", "/register", "/forgot-password"].includes(url.pathname) &&
     [...url.searchParams.keys()].every(name => name === "next" || name === "lang");
-  const useShell = form || profileSection || ["/games", "/tags", "/sea"].includes(url.pathname);
+  const useShell = form || profileSection || url.pathname === "/sea";
   const onError = (error: unknown) => { console.error("SSR rendering failed", error); status = 500; };
   if (import.meta.env.PROD && useShell && status === 200 && request.method === "GET" && leaf &&
       root && !root.session && !root.embedded && !request.headers.has("Cookie") && !request.headers.has("Authorization")) {
@@ -32,19 +28,9 @@ export default async function handleRequest(request: Request, status: number, he
     const key = `public-shell/v1/${leaf}/${root.uiLocale}/${parseUiLocale(url.searchParams.get("lang")) ?? "auto"}.json`;
     const shared = await readDocumentShell(runtime, key);
     let shell = shared.shell;
-    const slots = new Map<number, string | null>();
-    const writes = new Map<number, { key: string; signature: string }>();
-    const library = url.pathname === "/games" ? data[leaf] : url.pathname === "/tags" ? data[leaf]?.data : undefined;
-    for (const card of (library?.works ?? []) as GameLibrarySummary[]) {
-      const cardKey = `${root.uiLocale}/${parseUiLocale(url.searchParams.get("lang")) ?? "auto"}/${card.id}`;
-      const signature = JSON.stringify(card);
-      const saved = cardMarkup.get(cardKey);
-      slots.set(card.id, saved?.signature === signature ? saved.html : null);
-      if (saved?.signature !== signature) writes.set(card.id, { key: cardKey, signature });
-    }
-    const fragment = await renderToReadableStream(<DocumentFragmentContext.Provider value={shell ? "fragment" : "capture"}><PublicCardSlots.Provider value={slots}>
+    const fragment = await renderToReadableStream(<DocumentFragmentContext.Provider value={shell ? "fragment" : "capture"}>
       <ServerRouter context={context} url={request.url} />
-    </PublicCardSlots.Provider></DocumentFragmentContext.Provider>, { signal: request.signal, onError });
+    </DocumentFragmentContext.Provider>, { signal: request.signal, onError });
     await fragment.allReady;
     const html = await new Response(fragment).text();
     const before = '<template data-doc-part="before"></template>', after = '<template data-doc-part="after"></template>';
@@ -57,22 +43,8 @@ export default async function handleRequest(request: Request, status: number, he
       shell = { before: html.slice(h + 7, a), after: html.slice(b + after.length, c) };
       if (status === 200) storeDocumentShell(runtime, key, shell);
     }
-    let content = html.slice(a + before.length, b);
-    if (writes.size) {
-      content = content.replace(/<template data-card-start="(\d+)"><\/template>([\s\S]*?)<template data-card-end="\1"><\/template>/g,
-        (_, id: string, markup: string) => {
-          const entry = writes.get(Number(id));
-          if (entry && status === 200) {
-            cardMarkup.set(entry.key, { signature: entry.signature, html: markup });
-            if (cardMarkup.size > 2048) cardMarkup.delete(cardMarkup.keys().next().value!);
-          }
-          return markup;
-        });
-    }
+    const content = html.slice(a + before.length, b);
     headers.append("Server-Timing", `public-shell;desc=${shared.source}`);
-    if (slots.size) headers.append("Server-Timing", `public-cards;desc="${slots.size - writes.size}/${slots.size}"`);
-    if (url.pathname === "/games" && library?.publicEmpty)
-      headers.append("Server-Timing", `library-shell;desc=${shared.source === "MISS" ? "MISS" : "HIT"}`);
     return new Response(html.slice(0, h + 7) + shell.before + content +
       shell.after + html.slice(c + handoff.length), { status, headers });
   }

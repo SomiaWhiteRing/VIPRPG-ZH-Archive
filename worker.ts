@@ -1,8 +1,10 @@
+import { catalogDocument, catalogRouteEnabled } from "./worker/catalog-document";
+import { catalogResponse, catalogRevision, memberCatalogResponse, publicCatalogCounts } from "./app/.server/db/public-game-filter-index";
 import { publicDocumentRoute } from "./worker/public-document-route";
 import { productionDocumentHandler } from "./app/.server/document-handler";
 export { PublicReadModels } from "./worker/public-read-models";
 import { Hono } from "hono";
-import { HttpError } from "./lib/http";
+import { HttpError, json } from "./lib/http";
 import { ingestWindyReport } from "./app/.server/windy-reports";
 import { DurableObject } from "cloudflare:workers";
 import { createRequestHandler, RouterContextProvider } from "react-router";
@@ -41,10 +43,14 @@ const developmentRender = createRequestHandler(
   import.meta.env.MODE,
 );
 async function render(request: Request, context: RouterContextProvider, runtime: AppRuntime) {
-  if (import.meta.env.DEV) return developmentRender(request, context);
   // A function build asks React Router to derive its route matcher on every call.
   // Production builds are immutable for the lifetime of this Worker isolate.
   const url = new URL(request.url);
+  if (/^\/(?:games|tags)\/?$/.test(url.pathname)) {
+    const document = await catalogDocument(runtime, url);
+    if (document) return document;
+  }
+  if (import.meta.env.DEV) return developmentRender(request, context);
   if (request.method === "GET" && url.origin === runtime.origin &&
       !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
       request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
@@ -63,7 +69,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   }
   const { handler, version } = await productionDocumentHandler();
   if (request.method !== "GET" || url.origin !== runtime.origin || url.search
-    || !["/", "/explore", "/games"].includes(url.pathname)
+    || !["/", "/explore", "/games"].includes(url.pathname) || (url.pathname === "/games" && catalogRouteEnabled(runtime.env, "games"))
     || request.headers.has("Authorization")
     || parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME)
     || request.headers.get("Sec-Fetch-Dest") === "iframe") {
@@ -103,6 +109,7 @@ function needsEagerSessionLocale(method: string, path: string): boolean {
   if (/^\/(?:assets\/|icon\/|notification-sw\.js$|play\/runtime\/|play\/sw\.js$|play\/player(?:\.html)?$|robots\.txt$|__manifest$|sitemap\.xml$|sitemaps\/|discussions\/sitemap(?:s\/|\.xml$))/.test(path))
     return false;
   if (method === "GET" || method === "HEAD") {
+    if (/^\/api\/catalog(?:\/counts)?$/.test(path)) return false;
     if (/^\/api\/(?:health(?:\/|$)|media\/blobs\/|comments\/images\/|discussions\/images\/|toy\/gyokuro-netplay\/avatar\/|archive-versions\/[^/]+\/(?:download|file-index|kai-import)$|tool-artifacts\/[^/]+\/download$|tools\/[^/]+\/updates\/)/.test(path))
       return false;
   }
@@ -161,6 +168,12 @@ app.use("*", async (c, next) => {
     await getCurrentUser(runtime);
   }
   await next();
+  if (c.req.method === "POST" && c.res.status >= 200 && c.res.status < 400 &&
+      /^\/api\/(?:works\/(?:external|[1-9]\d*\/(?:owned|delete))|admin\/(?:works\/[1-9]\d*\/(?:update|merge|lifecycle|maintainers)|archive-versions\/[1-9]\d*\/update)|imports\/[1-9]\d*\/commit)\/?$/.test(c.req.path)) {
+    // Preserve the outcome of the committed edit if the subsequent D1 read fails.
+    const revision = await catalogRevision(runtime, true).catch(error => console.error("Catalog revision read failed", error));
+    if (revision) c.header("X-Catalog-Revision", revision);
+  }
   if (runtime.sessionCookieRefresh && c.res.status >= 200 && c.res.status < 400
     && c.req.path !== "/api/inbox/device-notifications"
     && !c.res.headers.getSetCookie().some((cookie) => cookie.startsWith(`${SESSION_COOKIE_NAME}=`))) {
@@ -204,6 +217,22 @@ app.all(
     (await maybeHandleArchiveDownload(c.req.raw, c.env, c.executionCtx)) ??
     c.notFound(),
 );
+app.get("/api/catalog", async c => {
+  const runtime = c.get("runtime");
+  const route = c.req.header("X-Library-Route");
+  if (route && !catalogRouteEnabled(c.env, route))
+    return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
+  const response = await catalogResponse(runtime);
+  response.headers.set("Vary", "Cookie, Authorization, X-Library-Route");
+  if (route && await getCurrentUser(runtime)) response.headers.set("X-Catalog-Member", "1");
+  return response;
+});
+app.get("/api/catalog/member", c => memberCatalogResponse(c.get("runtime")));
+app.get("/api/catalog/counts", async c => {
+  const ids = c.req.query("ids");
+  if (ids !== undefined && !/^[1-9]\d{0,15}(?:,[1-9]\d{0,15}){0,19}$/.test(ids)) return c.body(null, 400);
+  return json(await publicCatalogCounts(c.get("runtime"), ids?.split(",").map(Number)));
+});
 app.route("/", api);
 app.all("*", async (c) => {
   if (

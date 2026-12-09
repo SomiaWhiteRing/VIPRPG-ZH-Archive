@@ -12,6 +12,7 @@ const violations: string[] = [];
 // Only these flows need to inspect a failed response before deciding what state to recover.
 // Ordinary JSON, binary and 204 requests use requestJson/requestJsonValue/requestOk.
 const responseConsumers = new Map<string, readonly string[]>([
+  ["app/components/library/catalog-navigation.ts", ["loadCatalogNavigation"]], // Conditional GET can return 304 without a body.
   ["app/upload/upload-worker.ts", ["commitTask", "readOwnedImportJobState", "requestTerminalTransition", "jsonFetch"]],
   ["app/upload/upload-controller.ts", ["inspectDraftServerState", "resumeDraftOnServer", "cancelOwnedImportJob"]],
   ["app/components/ui/redirect-form.tsx", ["submit"]], // HTML redirects and JSON share this form protocol.

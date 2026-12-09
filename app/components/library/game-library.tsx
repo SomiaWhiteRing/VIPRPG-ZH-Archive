@@ -16,8 +16,9 @@ import { formatDate } from "@/lib/format";
 import { engineLabel, LANGUAGE_OPTIONS, languageLabel } from "@/lib/labels";
 import { referenceDurationLabel, WORK_REFERENCE_DURATIONS } from "@/lib/work-reference-duration";
 import { LayoutGrid, List } from "lucide-react";
-import { PublicCardSlots } from "@/app/components/document-fragment";
-import { useContext, useId, type ReactNode } from "react";
+import type { CatalogCounts } from "@/lib/public-catalog";
+import { requestJsonValue } from "@/lib/ui/api-response";
+import { useEffect, useState, useId, type ReactNode } from "react";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { isFilteredGameList } from "@/lib/crawl-policy";
@@ -32,6 +33,7 @@ export function GameLibrary({
   renderWorkActions,
   sidebar,
   showActiveFilters = true,
+  fillCountIds,
 }: {
   data: GameLibraryData;
   basePath: string;
@@ -40,6 +42,7 @@ export function GameLibrary({
   renderWorkActions?: (work: GameLibrarySummary, isListView: boolean) => ReactNode;
   sidebar?: (releaseFilter: ReactNode) => ReactNode;
   showActiveFilters?: boolean;
+  fillCountIds?: number[];
 }) {
   const t = useMessages();
   const locale = useUiLocale();
@@ -50,14 +53,24 @@ export function GameLibrary({
     original,
     sort,
     page,
-    works,
     total,
     selectedTag,
     favoriteTags,
     activeParams,
     hasFilters,
   } = data;
-  const slots = useContext(PublicCardSlots);
+  const [live, setLive] = useState<{ page: GameLibraryData; counts: CatalogCounts } | null>(null);
+  useEffect(() => {
+    if (!fillCountIds?.length) return;
+    const controller = new AbortController();
+    const ids = fillCountIds.join(",");
+    void requestJsonValue<CatalogCounts>(`/api/catalog/counts?ids=${ids}`, { signal: controller.signal })
+      .then(counts => setLive({ page: data, counts }))
+      .catch(error => { if (!controller.signal.aborted) console.error("Library counts failed", error); });
+    return () => controller.abort();
+  }, [data, fillCountIds]);
+  const works = live?.page === data ? data.works.filter(work => !fillCountIds?.includes(work.id) || live.counts[work.id])
+    .map(work => ({ ...work, ...live.counts[work.id] })) : data.works;
   const [view, setView] = useLibraryViewPreference();
   const isListView = view === "list";
   const isFavoriteLibrary = data.userWorkKind === "favorite";
@@ -183,8 +196,6 @@ export function GameLibrary({
               }
             >
               {works.map((work) => {
-                const card = slots?.get(work.id);
-                if (card) return <div className="min-w-0" key={work.id} dangerouslySetInnerHTML={{ __html: card }} />;
                 const occurredAt = data.occurredTimes?.[work.id];
                 const favorite = isFavoriteLibrary ? data.favoriteDetails?.[work.id] : null;
                 const details = occurredAt ? isFavoriteLibrary ? (
@@ -194,11 +205,9 @@ export function GameLibrary({
                 ) : null;
                 return (
                   <div className="min-w-0" key={work.id}>
-                    {card === null && <template data-card-start={work.id} />}
                     <WorkCard work={work} action={renderWorkActions?.(work, isListView)}>
                       {isListView || !isFavoriteLibrary ? details : null}
                     </WorkCard>
-                    {card === null && <template data-card-end={work.id} />}
                     {isFavoriteLibrary && !isListView ? details : null}
                     {favorite?.note ? (
                       <p className={`w-full whitespace-pre-wrap wrap-anywhere rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px] leading-[1.6] text-black dark:text-foreground shadow-sm ${isListView ? "mb-3.5" : "mt-2"}`}>
