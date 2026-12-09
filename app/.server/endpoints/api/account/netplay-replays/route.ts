@@ -8,7 +8,7 @@ import type { AppRuntime } from "@/app/.server/runtime";
 import { isAdministrator } from "@/lib/authz/roles";
 import { productionNetplaySiteOrigin, productionNetplayHongKongOrigin, stagingNetplayHongKongOrigin } from "@/lib/archive/netplay-ingress";
 import { json } from "@/lib/http";
-import { requestResponse } from "@/lib/ui/api-response";
+import { requestJsonValue } from "@/lib/ui/api-response";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 
 export async function POST(runtime: AppRuntime, request: Request) {
@@ -44,9 +44,9 @@ export async function readNetplayReplayResponse(
   const bindings = keys.length ? (await getWorkNetplayBindings(runtime, workId)).filter(binding => keys.includes(binding.slot_key)) : [];
   if (operation === "available" && input.includeOnline === true) {
     const relay = runtime.origin === productionNetplaySiteOrigin ? productionNetplayHongKongOrigin : stagingNetplayHongKongOrigin;
-    const response = await requestResponse(new URL("/online", relay), { redirect: "error", signal: AbortSignal.timeout(4000) });
-    if (!response.ok) return json({ error: "unavailable" });
-    const counts = await response.json<Record<string, number>>();
+    const counts = await requestJsonValue<Record<string, number>>(new URL("/online", relay), {
+      redirect: "error", signal: AbortSignal.timeout(4000),
+    });
     const online: Record<string, number> = {};
     for (const binding of bindings) {
       if (!binding.external_endpoint) continue;
