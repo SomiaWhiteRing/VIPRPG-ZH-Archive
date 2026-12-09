@@ -8,6 +8,7 @@ import {
   type CharacterPortraitRow,
 } from "./character-portrait-library";
 import { getD1 } from "./d1";
+import { listedCreatorSql } from "./creator-visibility";
 import { hiddenPostAuthorSql } from "./user-blocks";
 import type { WorkAudience } from "@/lib/work-visibility";
 
@@ -20,7 +21,7 @@ const queries = {
   creator: `SELECT 'creator' AS kind,cr.id,cr.name AS title,
     COUNT(*) AS count,MAX(c.created_at) AS activeAt,'public' AS audience,0 AS saged
     FROM comments c JOIN creators cr ON cr.id=c.creator_id
-    WHERE cr.public_at IS NOT NULL GROUP BY cr.id`,
+    WHERE ${listedCreatorSql("cr")} GROUP BY cr.id`,
   character: `SELECT 'character' AS kind,ch.id,ch.primary_name AS title,
     COUNT(*) AS count,MAX(c.created_at) AS activeAt,'public' AS audience,0 AS saged
     FROM comments c JOIN characters ch ON ch.id=c.character_id GROUP BY ch.id`,

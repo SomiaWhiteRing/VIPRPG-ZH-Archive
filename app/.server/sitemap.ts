@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { HttpError, jsonError } from "@/lib/http";
+import { listedCreatorSql } from "./db/creator-visibility";
 import type { AppRuntime } from "./runtime";
 
 type SitemapRuntime = Pick<AppRuntime, "db" | "origin"> & {
@@ -10,7 +11,7 @@ const MAX_SITEMAPS = 50000;
 const SHARD_ROUTE = "/:file{sitemap-[^/]+\\.xml}";
 const sources = {
   games: "public_works",
-  creators: "creators WHERE public_at IS NOT NULL",
+  creators: `creators c WHERE ${listedCreatorSql("c")}`,
   characters: "characters",
   catalogs: "catalogs WHERE status='published'",
   discussions: "forum_public_topics",

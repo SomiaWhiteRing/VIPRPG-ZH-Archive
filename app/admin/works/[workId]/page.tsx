@@ -45,7 +45,7 @@ export async function loader(args: LoaderFunctionArgs) {
   );
   const [work, suggestions] = await Promise.all([
     getWorkForAdminEdit(runtime, workId),
-    loadUploadSuggestions(runtime),
+    loadUploadSuggestions(runtime, "admin"),
   ]);
   if (!work) throwNotFound();
   const canUpdateStatus = hasPermission(adminUser, "work.status.update_any");

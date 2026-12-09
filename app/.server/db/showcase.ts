@@ -8,6 +8,7 @@ import {
   type CharacterPortraitRow,
 } from "@/app/.server/db/character-portrait-library";
 import { getD1 } from "@/app/.server/db/d1";
+import { listedCreatorSql } from "@/app/.server/db/creator-visibility";
 import {
   registerShowcasePortrait,
   showcasePortraitAvailable,
@@ -26,7 +27,7 @@ import {
   type ShowcaseTarget,
 } from "@/lib/showcase";
 
-// Both reads and writes use the same public-detail eligibility rules.
+// Both reads and writes use the same showcase eligibility rules.
 const sources = {
   work: {
     from: "public_works w",
@@ -59,8 +60,7 @@ const sources = {
     name: "c.name",
     columns: "c.avatar_blob_sha256 AS image_sha256",
     joins: "",
-    visible:
-      "c.public_at IS NOT NULL",
+    visible: listedCreatorSql("c"),
     names: ["c.name"],
     alias:
       "SELECT 1 FROM creator_aliases a WHERE a.creator_id=c.id AND instr(lower(a.name),lower(?))>0",

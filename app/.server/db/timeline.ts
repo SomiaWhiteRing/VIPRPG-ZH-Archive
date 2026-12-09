@@ -6,6 +6,7 @@ import { hasPermission, type PermissionKey } from "@/lib/authz/permissions";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { sha256Hex } from "@/lib/sha256";
 import { getD1 } from "@/app/.server/db/d1";
+import { listedCreatorSql } from "@/app/.server/db/creator-visibility";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { emojiText } from "@/lib/face-emojis";
 import { mentionText } from "@/lib/mentions";
@@ -61,7 +62,7 @@ const FROM = `FROM timeline_events e JOIN users u ON u.id=e.user_id
   LEFT JOIN users cat_owner ON cat_owner.id=cat.owner_user_id
   LEFT JOIN comments c ON c.id=(SELECT pc.id FROM public_comments pc WHERE pc.id=e.comment_id)
   LEFT JOIN public_works cw ON cw.id=c.work_id
-  LEFT JOIN creators cr ON cr.id=c.creator_id AND cr.public_at IS NOT NULL
+  LEFT JOIN creators cr ON cr.id=c.creator_id AND ${listedCreatorSql("cr")}
   LEFT JOIN characters ch ON ch.id=c.character_id
   LEFT JOIN catalogs comment_catalog ON comment_catalog.id=c.catalog_id
   LEFT JOIN forum_posts fp ON fp.id=(SELECT pp.id FROM forum_public_posts pp WHERE pp.id=e.forum_post_id)
@@ -72,6 +73,7 @@ const FROM = `FROM timeline_events e JOIN users u ON u.id=e.user_id
     WHEN 'upload' THEN w.id IS NOT NULL
     WHEN 'catalog' THEN e.action='创建了目录' AND u.profile_show_catalogs=1 AND cat.id IS NOT NULL AND cat_owner.status='active' AND cat_owner.profile_show_catalogs=1
     WHEN 'comment' THEN u.profile_show_comments=1 AND c.id IS NOT NULL AND c.root_comment_id IS NULL
+      AND (c.creator_id IS NULL OR cr.id IS NOT NULL)
     WHEN 'discussion' THEN u.profile_show_discussions=1 AND ft.id IS NOT NULL AND fp.post_number=1
     WHEN 'status' THEN 1 WHEN 'join' THEN 1 WHEN 'rename' THEN 1 ELSE 0 END`;
 const COLUMNS = `e.id,e.user_id,e.kind,e.action,e.created_at,e.updated_at,e.body,e.previous_name,e.new_name,e.work_id,e.catalog_id,e.comment_id,e.forum_post_id,

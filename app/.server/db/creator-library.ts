@@ -1,4 +1,5 @@
 import { getD1 } from "@/app/.server/db/d1";
+import { creatorHasListedWorkSql, listedCreatorSql } from "@/app/.server/db/creator-visibility";
 import { getCreditWorkFilters, type CreditCondition } from "@/app/.server/db/work-credit-filters";
 import type { CreditFilters } from "@/lib/work-credit-filters";
 import { workCreditOrder } from "@/app/.server/db/work-credit-order";
@@ -125,9 +126,7 @@ export async function browsePublicCreators(
 }
 
 function publicCreatorFilter(query?: string): { where: string; binds: string[] } {
-  const where = [
-    "c.public_at IS NOT NULL",
-  ];
+  const where = [listedCreatorSql("c")];
   const binds: string[] = [];
   if (query?.trim()) {
     const q = `%${query.trim()}%`;
@@ -191,6 +190,7 @@ export async function browsePublicCreatorWorks(
 }
 export async function listCreatorSuggestions(
   runtime: AppRuntime,
+  scope: "public" | "admin",
 ): Promise<CreatorSuggestion[]> {
   const database = getD1(runtime);
   const [creatorsResult, aliasesResult] = await database.batch([
@@ -198,6 +198,7 @@ export async function listCreatorSuggestions(
       `SELECT c.id,c.name,
         (SELECT COUNT(DISTINCT ws.work_id) FROM work_staff ws WHERE ws.creator_id=c.id) AS work_count
        FROM creators c
+       ${scope === "public" ? `WHERE ${creatorHasListedWorkSql("c.id")}` : ""}
        ORDER BY work_count DESC,c.name ASC
        LIMIT 2000`,
     ),

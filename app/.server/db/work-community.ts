@@ -6,6 +6,7 @@ import { timelineStatement } from "@/app/.server/db/timeline";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { commentRecipientReadSql, commentTargetQuery, commentTargetReadCondition } from "@/app/.server/db/comment-visibility";
+import { creatorHasListedWorkSql } from "@/app/.server/db/creator-visibility";
 import { commentImageGuard, commentImageStatements, commentImagesById, parseCommentImageIds } from "@/app/.server/comments/images";
 import { sha256Hex } from "@/lib/sha256";
 import type { CommentImage } from "@/lib/comment-images";
@@ -532,7 +533,7 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
   // Push the author predicate into the public view instead of enumerating every
   // visible comment. The view retains author, root and target visibility rules.
   const base = input.publicOnly ? "FROM public_comments c" : "FROM comments c JOIN users u ON u.id=c.user_id";
-  const where = (input.publicOnly ? "WHERE c.user_id=?"
+  const where = (input.publicOnly ? `WHERE c.user_id=? AND (c.creator_id IS NULL OR ${creatorHasListedWorkSql("c.creator_id")})`
     : `WHERE c.user_id=? AND c.status<>'deleted' AND ${access.sql}`)
     + (input.kind ? ` AND c.${input.kind}_id IS NOT NULL` : "");
   const binds = [input.userId, ...(input.publicOnly ? [] : access.binds)];

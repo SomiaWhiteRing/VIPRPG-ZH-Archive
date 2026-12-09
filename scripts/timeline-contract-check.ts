@@ -65,6 +65,7 @@ function fixture(preserveDefaults = false, beforeAccountHistory?: (db: DatabaseS
   }
   if (!preserveDefaults) sqlite.exec("UPDATE users SET timeline_enabled=0");
   sqlite.exec(`INSERT INTO creators(id,name,name_key,public_at) VALUES(1,'Creator','creator',CURRENT_TIMESTAMP);
+    INSERT INTO work_staff(work_id,creator_id,display_name,role_key) VALUES(1,1,'Creator','author');
     INSERT INTO characters(id,primary_name,primary_name_key,original_name,original_name_key) VALUES(1,'Character','character','Character','character');
     INSERT INTO blobs(sha256,size_bytes,content_type_hint) VALUES('${coverHash}',${png.length},'image/png');
     INSERT INTO media_assets(id,blob_sha256) VALUES(1,'${coverHash}');

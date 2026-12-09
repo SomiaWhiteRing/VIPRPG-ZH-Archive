@@ -8,11 +8,11 @@ import type { AppRuntime } from "@/app/.server/runtime";
 import type { UploadSuggestions } from "@/app/upload/upload-types";
 import { translate } from "@/lib/i18n/core";
 
-export async function loadUploadSuggestions(runtime: AppRuntime): Promise<UploadSuggestions> {
+export async function loadUploadSuggestions(runtime: AppRuntime, scope: "public" | "admin" = "public"): Promise<UploadSuggestions> {
   const [tags, characters, creators, characterIndex] = await Promise.all([
     listPublicTags(runtime, { limit: 120 }),
     listCharacterSuggestions(runtime),
-    listCreatorSuggestions(runtime),
+    listCreatorSuggestions(runtime, scope),
     readCharacterIndexStructure(runtime),
   ]);
   return {
