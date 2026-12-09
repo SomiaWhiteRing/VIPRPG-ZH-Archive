@@ -105,7 +105,7 @@ type TimelineRow = {
   like_count: number; reply_count: number; liked_by_me: number;
 };
 type Cursor = { at: string; id: number; actor: number | null; kind: TimelineKind | null; followingUserId: number | null; followingRevision: number | null };
-function readCursor(value: string, actor: number | null, kind: TimelineKind | null, followingUserId: number | null, locale: AppRuntime["uiLocale"]): Cursor {
+export function readTimelineCursor(value: string, actor: number | null, kind: TimelineKind | null, followingUserId: number | null, locale: AppRuntime["uiLocale"]): Cursor {
   try {
     if (value.length > 300) throw new Error();
     const cursor = JSON.parse(atob(value)) as Cursor;
@@ -160,7 +160,7 @@ export async function listTimeline(runtime: AppRuntime, input: {
     .prepare("SELECT following_revision FROM users WHERE id=? AND status='active'").bind(followingUserId)
     .first<{ following_revision: number }>())?.following_revision;
   if (followingUserId !== null && followingRevision === undefined) throw new HttpError(401, translate(runtime.uiLocale, "timeline.error.account"), undefined, "timeline.error.account");
-  const cursor = input.cursor ? readCursor(input.cursor, actor, kind, followingUserId, runtime.uiLocale) : null;
+  const cursor = input.cursor ? readTimelineCursor(input.cursor, actor, kind, followingUserId, runtime.uiLocale) : null;
   if (cursor && followingUserId !== null && cursor.followingRevision !== followingRevision) throw new HttpError(409, translate(runtime.uiLocale, "timeline.error.changed"), "timeline_cursor_changed", "timeline.error.changed");
   const args: Bind[] = [];
   let filter = "";

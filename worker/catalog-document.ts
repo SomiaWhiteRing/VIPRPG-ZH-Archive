@@ -1,3 +1,8 @@
+import { findPublicUserById } from "../app/.server/db/users";
+import { readTimelineCursor } from "../app/.server/db/timeline";
+import { TIMELINE_FILTER_KINDS } from "../lib/dto/db/timeline";
+import { parseAccountPage } from "../lib/params";
+import { parseCommentTargetKind } from "../lib/comment-target";
 import { RouterContextProvider } from "react-router";
 import { getSiteAnalyticsConfig } from "../app/.server/analytics";
 import { productionDocumentHandler } from "../app/.server/document-handler";
@@ -13,6 +18,8 @@ import { pageMetaDescriptors } from "../lib/ui/page-metadata";
 const documents = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
 
 export function catalogRouteEnabled(env: CloudflareEnv, route: string) {
+  if (route === "user-timeline") return env.PROFILE_TIMELINE_CLIENT !== "false";
+  if (route === "user-comments") return env.PROFILE_COMMENTS_CLIENT !== "false";
   if (route === "characters") return env.CATALOG_CHARACTERS_CLIENT !== "false";
   if (route === "creators") return env.CATALOG_CREATORS_CLIENT !== "false";
   return route === "games" ? env.CATALOG_GAMES_CLIENT !== "false" : route === "tags" && env.CATALOG_TAGS_CLIENT !== "false";
@@ -20,11 +27,29 @@ export function catalogRouteEnabled(env: CloudflareEnv, route: string) {
 
 export async function catalogDocument(runtime: AppRuntime, url: URL) {
   const credit = /^\/(characters|creators)\/([1-9]\d*)\/works\/?$/.exec(url.pathname);
-  const route = credit?.[1] ?? url.pathname.replace(/^\/|\/$/g, "");
+  const profile = /^\/users\/([1-9]\d*)\/(timeline|comments)\/?$/.exec(url.pathname);
+  const route = profile ? "user-" + profile[2] : credit?.[1] ?? url.pathname.replace(/^\/|\/$/g, "");
   if (!catalogRouteEnabled(runtime.env, route) || url.origin !== runtime.origin || runtime.request.method !== "GET") return;
   const params = url.searchParams;
   const tag = normalizeEntityName(params.get("tag") ?? "");
-  if (credit) {
+  if (profile) {
+    const id = Number(profile[1]);
+    if (!Number.isSafeInteger(id)) return;
+    if (profile[2] === "comments") {
+      if (!parseCommentTargetKind(params.get("kind")) && parseAccountPage(params.get("page") ?? undefined) === 1) return;
+    } else {
+      const kind = TIMELINE_FILTER_KINDS.find(value => value === params.get("kind"));
+      const cursor = params.has("kind") && !kind ? null : params.get("cursor");
+      if (!kind && !cursor) return;
+      if (cursor) {
+        try { readTimelineCursor(cursor, id, kind ?? null, null, runtime.uiLocale); }
+        catch { return; } // The route owns the original cursor error response.
+      }
+    }
+    const user = await findPublicUserById(runtime, id);
+    if (!user || (profile[2] === "comments" && !user.profileVisibility.comments)) return;
+    runtime.catalogSubjectName = user.displayName;
+  } else if (credit) {
     if (!Number.isSafeInteger(Number(credit[2])) || (!isFilteredCreditWorkList(params) && !(Number(params.get("page")) > 1))) return;
     const character = route === "characters";
     const name = await runtime.db.withSession("first-primary").prepare(character
@@ -69,8 +94,11 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
     documents.set(key, saved);
     if (documents.size > 128) documents.delete(documents.keys().next().value!);
   }
-  const title = credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
-  const [meta] = pageMetaDescriptors({ title, page: Number.parseInt(params.get("page") ?? "", 10) }, undefined, locale);
+  const title = profile ? [runtime.catalogSubjectName!, translate(locale, profile[2] === "comments" ? "timeline.feed.kind.comment" : "timeline.settings.title")]
+    : credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
+  const page = profile ? (profile[2] === "comments" ? parseAccountPage(params.get("page") ?? undefined) : undefined)
+    : Number.parseInt(params.get("page") ?? "", 10);
+  const [meta] = pageMetaDescriptors({ title, page }, undefined, locale);
   const rewriter = new HTMLRewriter().on("title", { element(el) { if ("title" in meta) el.setInnerContent(String(meta.title)); } });
   const analytics = getSiteAnalyticsConfig(runtime);
   if (analytics) rewriter.on('meta[name="viprpg-edge-context"]', {

@@ -1,3 +1,4 @@
+import { useCatalogRevalidation } from "@/app/components/library/catalog-navigation";
 import { data, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { listTimeline } from "@/app/.server/db/timeline";
@@ -11,6 +12,8 @@ import { useMessages } from "@/lib/i18n/react";
 
 export async function loader({ request, context, params }: LoaderFunctionArgs) {
   const runtime = context.get(runtimeContext);
+  if (runtime.catalogShell) return data({ shell: true as const, locale: runtime.uiLocale, displayName: runtime.catalogSubjectName },
+    { headers: { "Cache-Control": "private, no-store" } });
   const user = await requirePublicUser(runtime, params.userId!);
   const viewer = await getCurrentUser(runtime);
   const query = new URL(request.url).searchParams;
@@ -19,7 +22,7 @@ export async function loader({ request, context, params }: LoaderFunctionArgs) {
   const empty = !viewer && !cursor && !await runtime.db.prepare(`SELECT 1 FROM timeline_events WHERE user_id=?
     AND hidden_at IS NULL${kind ? " AND kind=?" : ""} LIMIT 1`).bind(user.id, ...(kind ? [kind] : [])).first();
   const page = empty ? { items: [], nextCursor: null } : await listTimeline(runtime, { actorUserId: user.id, viewerId: viewer?.id, cursor, kind });
-  return data({ page, viewerId: viewer?.id ?? null, settings: null, kind, hasCursor: !!cursor, basePath: `/users/${user.id}/timeline`, displayName: user.displayName, locale: runtime.uiLocale }, { headers: { "Cache-Control": "private, no-store" } });
+  return data({ shell: false as const, page, viewerId: viewer?.id ?? null, settings: null, kind, hasCursor: !!cursor, basePath: `/users/${user.id}/timeline`, displayName: user.displayName, locale: runtime.uiLocale }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export function headers() { return { "Cache-Control": "private, no-store" }; }
@@ -31,6 +34,8 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 export default function UserTimelinePage() {
   const t = useMessages();
   const values = useLoaderData<typeof loader>();
+  useCatalogRevalidation(values.shell, false);
+  if (values.shell) return null;
   return <section aria-label={t("timeline.settings.personal")}><TimelineWorkspace {...values} profile showAuthor={false} /></section>;
 }
 

@@ -30,6 +30,8 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({ currentUrl, nextUrl
 
 export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
+  if (runtime.catalogShell) return data({ shell: true as const, displayName: runtime.catalogSubjectName, locale: runtime.uiLocale },
+    { headers: { "Cache-Control": "private, no-store" } });
   const { params } = routeInput(args);
 
   const user = await requirePublicUser(runtime, (await params).userId);
@@ -43,20 +45,22 @@ export async function loader(args: LoaderFunctionArgs) {
     viewer && viewer.id !== user.id ? readUserBlockSettings(runtime, viewer.id, user.id) : null,
     viewer && viewer.id !== user.id ? readInteractionRestrictions(runtime.db, viewer.id, user.id) : null,
   ]);
-  return data({ locale: runtime.uiLocale, user, viewerId: viewer?.id ?? null, canMessage: !!viewer && viewer.id !== user.id && user.canReceivePrivateMessages && hasPermission(viewer, "message.send"), followSummary, friends, timelineItems: timeline?.items ?? null, isOverview, blockSettings, interactionRestrictions }, { headers: { "Cache-Control": "private, no-store" } });
+  return data({ shell: false as const, locale: runtime.uiLocale, user, viewerId: viewer?.id ?? null, canMessage: !!viewer && viewer.id !== user.id && user.canReceivePrivateMessages && hasPermission(viewer, "message.send"), followSummary, friends, timelineItems: timeline?.items ?? null, isOverview, blockSettings, interactionRestrictions }, { headers: { "Cache-Control": "private, no-store" } });
 }
 export function headers() { return { "Cache-Control": "private, no-store" }; }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
   const title = translate(locale, "publicProfile.title");
-  const name = loaderData?.user.displayName;
+  const name = loaderData?.shell ? loaderData.displayName : loaderData?.user.displayName;
   return pageMetaDescriptors({ title: name ? [name, title] : title }, error, locale);
 };
 
 export default function PublicUserLayout() {
   const t = useMessages();
-  const { user, viewerId, canMessage, followSummary, friends, timelineItems, isOverview, blockSettings, interactionRestrictions } = useLoaderData<typeof loader>();
+  const result = useLoaderData<typeof loader>();
+  if (result.shell) return <Outlet />;
+  const { user, viewerId, canMessage, followSummary, friends, timelineItems, isOverview, blockSettings, interactionRestrictions } = result;
   const hasSidebar = isOverview && hasProfileOverviewSections(user.profileVisibility);
   const timelineSection = timelineItems !== null ? <AccountSection href={`/users/${user.id}/timeline`} title={t("timeline.settings.title")} divided={false}>
     <TimelineWorkspace page={{ items: timelineItems, nextCursor: null }} viewerId={viewerId} settings={null} basePath={`/users/${user.id}/timeline`} profile showAuthor={false} readOnlyInteractions expandReplies={false} />

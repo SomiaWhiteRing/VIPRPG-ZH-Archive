@@ -1,5 +1,7 @@
 interface CloudflareEnv {
   DOWNLOAD_CORE_BYTES?: string;
+  PROFILE_TIMELINE_CLIENT?: string;
+  PROFILE_COMMENTS_CLIENT?: string;
   CATALOG_CHARACTERS_CLIENT?: string;
   CATALOG_CREATORS_CLIENT?: string;
   CATALOG_GAMES_CLIENT?: string;

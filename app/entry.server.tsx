@@ -20,7 +20,7 @@ export default async function handleRequest(request: Request, status: number, he
   const profileSection = /^\/users\/[1-9]\d*\/(?:timeline|comments|history|favorites)$/.test(url.pathname);
   const form = ["/login", "/register", "/forgot-password"].includes(url.pathname) &&
     [...url.searchParams.keys()].every(name => name === "next" || name === "lang");
-  const useShell = form || profileSection || url.pathname === "/sea";
+  const useShell = (form || profileSection || url.pathname === "/sea") && !loadContext.get(runtimeContext).catalogShell;
   const onError = (error: unknown) => { console.error("SSR rendering failed", error); status = 500; };
   if (import.meta.env.PROD && useShell && status === 200 && request.method === "GET" && leaf &&
       root && !root.session && !root.embedded && !request.headers.has("Cookie") && !request.headers.has("Authorization")) {

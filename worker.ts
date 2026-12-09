@@ -48,7 +48,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   // A function build asks React Router to derive its route matcher on every call.
   // Production builds are immutable for the lifetime of this Worker isolate.
   const url = new URL(request.url);
-  if (/^\/(?:(?:games|tags)|(?:characters|creators)\/[1-9]\d*\/works)\/?$/.test(url.pathname)) {
+  if (/^\/(?:(?:games|tags)|(?:characters|creators)\/[1-9]\d*\/works|users\/[1-9]\d*\/(?:timeline|comments))\/?$/.test(url.pathname)) {
     const document = await catalogDocument(runtime, url);
     if (document) return document;
   }
