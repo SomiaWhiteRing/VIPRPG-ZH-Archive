@@ -11,6 +11,7 @@ export type AppRuntime = {
   origin: string;
   uiLocale: UiLocale;
   memo: Map<string, unknown>;
+  catalogSubjectName?: string;
   catalogShell?: boolean;
   publicDocumentVersion?: string;
   temporaryPlayIdentity?: boolean;

@@ -6,7 +6,7 @@ import { readJsonResponse, requestJsonValue, requestResponse } from "@/lib/ui/ap
 
 let cached: PublicCatalog | undefined;
 
-export async function loadCatalogNavigation(request: Request, route: "games" | "tags") {
+export async function readNavigationCatalog(request: Request, route: "games" | "tags" | "characters" | "creators") {
   const previous = cached;
   const headers = new Headers({ "X-Library-Route": route });
   if (previous) headers.set("If-None-Match", `W/"${previous.revision}"`);
@@ -33,6 +33,13 @@ export async function loadCatalogNavigation(request: Request, route: "games" | "
         characters: { ...publicData.characters, ...delta.catalog.characters }, uploaders: { ...publicData.uploaders, ...delta.catalog.uploaders } };
     }
   }
+  return { catalog, memberCounts, member: response.headers.get("X-Catalog-Member") === "1" };
+}
+
+export async function loadCatalogNavigation(request: Request, route: "games" | "tags") {
+  const result = await readNavigationCatalog(request, route);
+  if (!result) return null;
+  const { catalog, memberCounts } = result;
   const params = new URL(request.url).searchParams;
   const query = libraryQuery(Object.fromEntries([...new Set(params.keys())].map(name => [name, params.get(name)!])));
   const matches = catalogMatches(catalog, query);

@@ -1,3 +1,5 @@
+import { creditCatalogResponse } from "./app/.server/db/credit-catalog";
+import { positiveIdOrNull } from "./lib/params";
 import { catalogDocument, catalogRouteEnabled } from "./worker/catalog-document";
 import { catalogResponse, catalogRevision, memberCatalogResponse, publicCatalogCounts } from "./app/.server/db/public-game-filter-index";
 import { publicDocumentRoute } from "./worker/public-document-route";
@@ -46,7 +48,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
   // A function build asks React Router to derive its route matcher on every call.
   // Production builds are immutable for the lifetime of this Worker isolate.
   const url = new URL(request.url);
-  if (/^\/(?:games|tags)\/?$/.test(url.pathname)) {
+  if (/^\/(?:(?:games|tags)|(?:characters|creators)\/[1-9]\d*\/works)\/?$/.test(url.pathname)) {
     const document = await catalogDocument(runtime, url);
     if (document) return document;
   }
@@ -226,6 +228,11 @@ app.get("/api/catalog", async c => {
   response.headers.set("Vary", "Cookie, Authorization, X-Library-Route");
   if (route && await getCurrentUser(runtime)) response.headers.set("X-Catalog-Member", "1");
   return response;
+});
+app.get("/api/catalog/credits/:subject/:id", c => {
+  const subject = c.req.param("subject"), id = positiveIdOrNull(c.req.param("id"));
+  if (!id || (subject !== "character" && subject !== "creator")) return c.notFound();
+  return creditCatalogResponse(c.get("runtime"), subject, id);
 });
 app.get("/api/catalog/member", c => memberCatalogResponse(c.get("runtime")));
 app.get("/api/catalog/counts", async c => {

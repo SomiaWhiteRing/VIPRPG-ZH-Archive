@@ -1,6 +1,6 @@
 import { creditFilterKeys, type CreditFacets, type CreditFilters, type CreditMatch, type CreditOption, type CreditSubject } from "@/lib/work-credit-filters";
 
-const staffJob = "CASE WHEN s.role_key='other' AND s.role_label<>'' THEN 'custom:' || s.role_label ELSE s.role_key END";
+export const staffJob = "CASE WHEN s.role_key='other' AND s.role_label<>'' THEN 'custom:' || s.role_label ELSE s.role_key END";
 
 export type CreditCondition = { sql: string; binds: (string | number)[] };
 
@@ -24,7 +24,7 @@ function workCondition(subject: CreditSubject, id: number, filters: CreditFilter
   return { sql: clauses.map(clause => ` AND ${clause}`).join(""), binds };
 }
 
-export async function getCreditWorkFilters(db: D1Database, subject: CreditSubject, id: number, filters: CreditFilters, overall: number) {
+export async function getCreditWorkFilters(db: D1Database, subject: CreditSubject, id: number, filters: CreditFilters, overall: number, membership?: "public_works" | "member_works") {
   const isCharacter = subject === "character";
   const condition = workCondition(subject, id, filters);
   const keys = creditFilterKeys[subject];
@@ -68,9 +68,10 @@ export async function getCreditWorkFilters(db: D1Database, subject: CreditSubjec
     const matched = rest.sql ? `CASE WHEN 1=1${rest.sql} THEN w.id END` : "w.id";
     return db.prepare(`${scopeCte}
       SELECT ${value} AS value,${label} AS label,COALESCE(${aliases},'') AS aliases,COUNT(DISTINCT ${matched}) AS count
-      FROM scope CROSS JOIN member_works w ON w.id=scope.work_id ${joins}
+        ${membership ? ",json_group_array(DISTINCT w.id) AS workIds" : ""}
+      FROM scope CROSS JOIN ${membership ?? "member_works"} w ON w.id=scope.work_id ${joins}
       WHERE ${extra}
-      GROUP BY value HAVING count>0 OR value=? ORDER BY count DESC,label COLLATE NOCASE,value`)
+      GROUP BY value HAVING count>0 OR value=? ORDER BY ${membership ? "" : "count DESC,"}label COLLATE NOCASE,value`)
       .bind(id, ...rest.binds, ...whereBinds, filters[key] ?? "");
   });
   if (condition.sql) {

@@ -28,7 +28,7 @@ type DetailRow = CharacterPortraitRow & {
   workCount: number;
 };
 
-async function readPublicCharacter(
+export async function readPublicCharacter(
   runtime: AppRuntime,
   id: number,
 ) {

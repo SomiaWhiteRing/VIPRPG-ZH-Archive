@@ -4,7 +4,7 @@ import { productionDocumentHandler } from "../app/.server/document-handler";
 import { runtimeContext } from "../app/.server/router-context";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
 import { parseCookie, SESSION_COOKIE_NAME } from "../app/.server/auth/session-token";
-import { isFilteredGameList } from "../lib/crawl-policy";
+import { isFilteredCreditWorkList, isFilteredGameList } from "../lib/crawl-policy";
 import { normalizeEntityName } from "../lib/entity-name";
 import { parseUiLocale } from "../lib/i18n/locale";
 import { translate } from "../lib/i18n/core";
@@ -13,15 +13,26 @@ import { pageMetaDescriptors } from "../lib/ui/page-metadata";
 const documents = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
 
 export function catalogRouteEnabled(env: CloudflareEnv, route: string) {
+  if (route === "characters") return env.CATALOG_CHARACTERS_CLIENT !== "false";
+  if (route === "creators") return env.CATALOG_CREATORS_CLIENT !== "false";
   return route === "games" ? env.CATALOG_GAMES_CLIENT !== "false" : route === "tags" && env.CATALOG_TAGS_CLIENT !== "false";
 }
 
 export async function catalogDocument(runtime: AppRuntime, url: URL) {
-  const route = url.pathname.replace(/^\/|\/$/g, "");
+  const credit = /^\/(characters|creators)\/([1-9]\d*)\/works\/?$/.exec(url.pathname);
+  const route = credit?.[1] ?? url.pathname.replace(/^\/|\/$/g, "");
   if (!catalogRouteEnabled(runtime.env, route) || url.origin !== runtime.origin || runtime.request.method !== "GET") return;
   const params = url.searchParams;
   const tag = normalizeEntityName(params.get("tag") ?? "");
-  if (route === "games") {
+  if (credit) {
+    if (!Number.isSafeInteger(Number(credit[2])) || (!isFilteredCreditWorkList(params) && !(Number(params.get("page")) > 1))) return;
+    const character = route === "characters";
+    const name = await runtime.db.withSession("first-primary").prepare(character
+      ? "SELECT primary_name FROM characters WHERE id=?" : "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL")
+      .bind(Number(credit[2])).first<string>(character ? "primary_name" : "name");
+    if (name === null) return;
+    runtime.catalogSubjectName = name;
+  } else if (route === "games") {
     if (!isFilteredGameList(params) || tag || params.has("tag_source")) return;
   } else {
     if (!tag || ([...params.keys()].every(key => ["tag", "lang", "page"].includes(key)) &&
@@ -38,16 +49,17 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   const lang = parseUiLocale(params.get("lang"));
   const locale = runtime.uiLocale;
   const { handler, version } = await productionDocumentHandler();
-  const key = [url.origin, version, route, locale, lang].join("/");
+  const key = JSON.stringify([url.origin, version, url.pathname, runtime.catalogSubjectName, locale, lang]);
   let saved = documents.get(key);
   if (!saved) {
     // Only the build's anonymous chrome and empty outlet enter this cache.
-    const template = new URL("/" + route, url.origin);
+    const template = new URL(url.pathname, url.origin);
     template.searchParams.set("sort", "title");
     if (lang) template.searchParams.set("lang", lang);
     const request = new Request(template, { headers: { "Accept-Language": locale } });
     const clean = createRuntime(request, runtime.env, runtime.execution);
     clean.catalogShell = true;
+    clean.catalogSubjectName = runtime.catalogSubjectName;
     clean.publicDocumentVersion = version;
     const context = new RouterContextProvider();
     context.set(runtimeContext, clean);
@@ -55,8 +67,9 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
     if (response.status !== 200 || response.headers.has("Set-Cookie")) return;
     saved = { bytes: await response.arrayBuffer(), headers: new Headers(response.headers) };
     documents.set(key, saved);
+    if (documents.size > 128) documents.delete(documents.keys().next().value!);
   }
-  const title = route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
+  const title = credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
   const [meta] = pageMetaDescriptors({ title, page: Number.parseInt(params.get("page") ?? "", 10) }, undefined, locale);
   const rewriter = new HTMLRewriter().on("title", { element(el) { if ("title" in meta) el.setInnerContent(String(meta.title)); } });
   const analytics = getSiteAnalyticsConfig(runtime);

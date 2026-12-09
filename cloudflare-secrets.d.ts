@@ -1,4 +1,6 @@
 interface CloudflareEnv {
+  CATALOG_CHARACTERS_CLIENT?: string;
+  CATALOG_CREATORS_CLIENT?: string;
   CATALOG_GAMES_CLIENT?: string;
   CATALOG_TAGS_CLIENT?: string;
   CATALOG_REVISION_REUSE_MS?: string;

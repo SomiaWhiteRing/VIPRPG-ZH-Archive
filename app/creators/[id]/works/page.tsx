@@ -1,3 +1,6 @@
+import { loadCreditNavigation } from "@/app/components/work/credit-navigation";
+import { useCatalogRevalidation } from "@/app/components/library/catalog-navigation";
+import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { translate } from "@/lib/i18n/core";
 import { readCreditFilters } from "@/lib/work-credit-filters";
 import { getMatchingStaff } from "@/app/.server/db/work-credit-filters";
@@ -11,11 +14,12 @@ import { parsePositiveId } from "@/app/.server/http/request";
 import { runtimeContext } from "@/app/.server/router-context";
 import { CreatorWorkList } from "@/app/creators/creator-work-list";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { ClientLoaderFunctionArgs, LoaderFunctionArgs, MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 
 export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
+  if (runtime.catalogShell) return { shell: true as const, name: runtime.catalogSubjectName, locale: runtime.uiLocale };
   const id = parsePositiveId(args.params.id ?? "", "creator id");
   const { searchParams } = new URL(args.request.url);
   const sort = parseWorkCreditSort(searchParams.get("sort"));
@@ -26,17 +30,26 @@ export async function loader(args: LoaderFunctionArgs) {
     sort, filters,
   });
   if (!result) throwNotFound();
+  if (!await getCurrentUser(runtime)) result.items = result.items.filter(work => work.audience === "public");
   const matchingStaff = await getMatchingStaff(getD1(runtime), result.items.map(work => work.workId), filters.creator);
-  return { ...result, sort, filters, matchingStaff, locale: runtime.uiLocale };
+  return { shell: false as const, ...result, sort, filters, matchingStaff, locale: runtime.uiLocale };
+}
+
+export async function clientLoader({ request, params, serverLoader }: ClientLoaderFunctionArgs) {
+  const page = await loadCreditNavigation(request, "creator", params.id!);
+  return page?.kind === "creator" ? { ...page, shell: false as const } : serverLoader<typeof loader>();
 }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
-  return pageMetaDescriptors({ title: [loaderData?.creator.name || translate(locale, "work.credit.author"), translate(locale, "creator.credits")], page: loaderData?.page }, error, locale);
+  return pageMetaDescriptors({ title: [(loaderData?.shell ? loaderData.name : loaderData?.creator.name) || translate(locale, "work.credit.author"), translate(locale, "creator.credits")], page: loaderData?.shell ? Number(new URLSearchParams(location.search).get("page")) : loaderData?.page }, error, locale);
 };
 
 export default function CreatorWorksPage() {
-  const { creator, items, matchingStaff, ...data } = useLoaderData<typeof loader>();
+  const result = useLoaderData<typeof clientLoader>();
+  useCatalogRevalidation(result.shell, true);
+  if (result.shell) return null;
+  const { creator, items, matchingStaff, ...data } = result;
   return (
     <CreditWorkBrowser key={creator.id} {...data} items={items} subject="creator" id={creator.id} name={creator.name} overall={creator.workCreditCount}
       portrait={<CreatorPortrait avatarBlobSha256={creator.avatarBlobSha256} name={creator.name} size={48} decorative className="size-12 text-2xl" />}>

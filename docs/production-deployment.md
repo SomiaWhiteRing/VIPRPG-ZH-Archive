@@ -24,6 +24,8 @@
 
 目录显示依赖需要迁移 `0076_public_catalog_display.sql`。按完整的可比 24 小时窗口验收时，保留原始业务访问分母，将列表文档、路由数据、`/api/catalog`、`/api/catalog/member` 和 `/api/catalog/counts` 的 Workers CPU 一起核算，另记计数 DO 的 CPU。
 
+角色和作者作品页分别使用 `CATALOG_CHARACTERS_CLIENT` 和 `CATALOG_CREATORS_CLIENT`，设为 `false` 恢复该路由的服务端列表。按实体读取的 `/api/catalog/credits/:subject/:id` 使用文档版本、角色索引版本和目录版本核对署名、别名、剧透等级及稳定播放器依赖。游客与会员作品混排时，游客只收到会员项的分页位置。核算净 CPU 时计入该接口。
+
 ## 单人 GitHub 发布
 
 `Deploy` 的 `checks` 与 `candidate` job 在独立运行器中使用隔离配置执行既有检查，没有正式写凭据；前者执行类型、静态及领域检查，后者执行完整浏览器流程。手动选择 `target=production` 并点击 `Run workflow` 即确认发布该次固定 SHA；候选摘要记录 SHA、迁移清单及规范化 LF 后的 SHA-256。两组检查都通过后才进入正式 job，签出同一 SHA，生成并核对资源配置，构建、发布，最后执行正式 smoke。任何一组失败都会停止发布，没有第二次 Environment 审批。Codex 代为触发须已获得用户对本次发布的明确授权。
