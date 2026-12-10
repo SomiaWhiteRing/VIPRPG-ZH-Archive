@@ -4,13 +4,13 @@ import { Miniflare } from "miniflare";
 import { UI_LOCALES } from "../lib/i18n/locale.ts";
 import { getSiteAnalyticsConfig } from "../app/.server/analytics.ts";
 
-export async function buildGamesShells(buildDirectory) {
+export async function buildCatalogShells(buildDirectory) {
   const server = resolve(buildDirectory, "server");
   const config = JSON.parse(readFileSync(join(server, "wrangler.json"), "utf8"));
   const { APP_ORIGIN, SITE_NOINDEX, GA_MEASUREMENT_ID, GA_GATEWAY_PATH, GA_ENABLED } = config.vars;
   const publicVars = { APP_ORIGIN, SITE_NOINDEX, GA_MEASUREMENT_ID, GA_GATEWAY_PATH, GA_ENABLED };
   const analytics = getSiteAnalyticsConfig({ env: publicVars, origin: APP_ORIGIN, request: new Request(APP_ORIGIN) });
-  const filename = "games-shells.generated.mjs";
+  const routes = ["games", "tags"];
   const modules = {};
   for (const file of readdirSync(server, { recursive: true })) {
     const name = file.replaceAll("\\", "/");
@@ -19,34 +19,42 @@ export async function buildGamesShells(buildDirectory) {
   }
   // Render with the finished server and client manifests. Only this isolated
   // instance has an empty shell module and only public configuration bindings.
-  modules[filename] = { type: "esm", contents: "export const shells = {};" };
-  const shells = {};
+  const shells = { games: {}, tags: {} };
+  for (const route of routes) {
+    modules[`${route}-shells.generated.mjs`] = { type: "esm", contents: "export const shells = {};" };
+  }
   for (const enabled of analytics ? [false, true] : [false]) {
     const vars = { ...publicVars, GA_ENABLED: String(enabled) };
     const runner = new Miniflare({ cf: false, workers: [{ config: {
-      type: "worker", name: "render-games-shell", compatibilityDate: config.compatibility_date,
+      type: "worker", name: "render-catalog-shell", compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags, manifest: { mainModule: config.main, modules },
       env: Object.fromEntries(Object.entries(vars).filter(([, value]) => value !== undefined)
         .map(([name, value]) => [name, { type: "text", value }])),
     } }] });
     try {
-      for (const locale of Object.keys(UI_LOCALES)) {
-        for (const lang of [null, locale]) {
-          const url = new URL("/games?sort=title", APP_ORIGIN);
-          if (lang) url.searchParams.set("lang", lang);
-          const headers = { "Accept-Language": locale };
-          const response = await runner.dispatchFetch(url.href, { headers });
-          const html = await response.text();
-          if (response.status !== 200 || response.headers.has("Set-Cookie") ||
-              !html.includes(`<html lang="${locale}"`) || !html.includes('name="robots" content="noindex, follow"') ||
-              !html.includes("window.__reactRouterContext") || html.includes('name="viprpg-edge-context"') !== enabled)
-            throw new Error(`Invalid anonymous games shell for ${locale} (lang=${lang}, analytics=${enabled})`);
-          shells[JSON.stringify([locale, lang, enabled ? GA_MEASUREMENT_ID : null, enabled ? GA_GATEWAY_PATH : null])] = html;
+      for (const route of routes) {
+        for (const locale of Object.keys(UI_LOCALES)) {
+          for (const lang of [null, locale]) {
+            const url = new URL(`/${route}?sort=title`, APP_ORIGIN);
+            if (route === "tags") url.searchParams.set("tag", "template");
+            if (lang) url.searchParams.set("lang", lang);
+            const headers = { "Accept-Language": locale };
+            const response = await runner.dispatchFetch(url.href, { headers });
+            const html = await response.text();
+            if (response.status !== 200 || response.headers.has("Set-Cookie") ||
+                !html.includes(`<html lang="${locale}"`) ||
+                (route === "games" && !html.includes('name="robots" content="noindex, follow"')) ||
+                !html.includes("window.__reactRouterContext") || html.includes('name="viprpg-edge-context"') !== enabled)
+              throw new Error(`Invalid anonymous ${route} shell for ${locale} (lang=${lang}, analytics=${enabled})`);
+            shells[route][JSON.stringify([locale, lang, enabled ? GA_MEASUREMENT_ID : null, enabled ? GA_GATEWAY_PATH : null])] = html;
+          }
         }
       }
     } finally {
       await runner.dispose();
     }
   }
-  writeFileSync(join(server, filename), `export const shells = ${JSON.stringify(shells)};\n`);
+  for (const route of routes) {
+    writeFileSync(join(server, `${route}-shells.generated.mjs`), `export const shells = ${JSON.stringify(shells[route])};\n`);
+  }
 }

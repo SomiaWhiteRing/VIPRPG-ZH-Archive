@@ -7,3 +7,7 @@ declare module "virtual:react-router/server-build" {
 declare module "virtual:games-shells" {
   export const shells: Record<string, string>;
 }
+
+declare module "virtual:tags-shells" {
+  export const shells: Record<string, string>;
+}

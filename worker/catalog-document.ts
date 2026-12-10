@@ -75,11 +75,11 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   const locale = runtime.uiLocale;
   const analytics = getSiteAnalyticsConfig(runtime);
   let response: Response | undefined;
-  if (route === "games") {
-    const { shells } = await import("virtual:games-shells");
+  if (route === "games" || route === "tags") {
+    const { shells } = route === "games" ? await import("virtual:games-shells") : await import("virtual:tags-shells");
     const html = shells[JSON.stringify([locale, lang, analytics?.measurementId, analytics?.gatewayPath])];
     if (html) response = new Response(html, { headers: {
-      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": "games-shell;desc=built",
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": `${route}-shell;desc=built`,
     } });
   }
   response ??= await renderCatalogShell(runtime, url, lang);

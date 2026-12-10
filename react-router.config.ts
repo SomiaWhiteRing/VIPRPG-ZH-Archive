@@ -4,7 +4,7 @@ export default {
   ssr: true,
   routeDiscovery: { mode: "initial" },
   async buildEnd({ reactRouterConfig }) {
-    const { buildGamesShells } = await import("./scripts/build-games-shells.mjs");
-    await buildGamesShells(reactRouterConfig.buildDirectory);
+    const { buildCatalogShells } = await import("./scripts/build-catalog-shells.mjs");
+    await buildCatalogShells(reactRouterConfig.buildDirectory);
   },
 } satisfies Config;

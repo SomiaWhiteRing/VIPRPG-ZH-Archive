@@ -18,7 +18,7 @@
 
 ### 作品库与标签筛选
 
-`/games` 的无筛选首页和分页、单标签首页继续输出完整 HTML。带组合筛选的文档在水合后取数，构建时用当前发布包预生成匿名 `/games` 外壳，按界面语言、显式语言参数和分析配置选择 Worker 私有模块中的 HTML。响应的 `Server-Timing` 包含 `games-shell;desc=built`，若同时标记 `worker-first-fetch`，该请求是此实例的首次 HTTP 调用。会话、iframe 和授权请求沿用各自的渲染路径。标签筛选的外壳在 Worker 内存中复用。两个路由可分别在目标环境的 Worker vars 中设置 `CATALOG_GAMES_CLIENT=false`、`CATALOG_TAGS_CLIENT=false` 恢复服务端列表，未设置时启用客户端路径。
+`/games` 的无筛选首页和分页、单标签首页继续输出完整 HTML。带组合筛选的文档在水合后取数，构建时用当前发布包预生成匿名 `/games` 外壳，按界面语言、显式语言参数和分析配置选择 Worker 私有模块中的 HTML。响应的 `Server-Timing` 包含 `games-shell;desc=built`，若同时标记 `worker-first-fetch`，该请求是此实例的首次 HTTP 调用。会话、iframe 和授权请求沿用各自的渲染路径。标签组合筛选和翻页使用同样的构建外壳，响应标记为 `tags-shell;desc=built`，标签与页码标题由当前请求填入。两个路由可分别在目标环境的 Worker vars 中设置 `CATALOG_GAMES_CLIENT=false`、`CATALOG_TAGS_CLIENT=false` 恢复服务端列表，未设置时启用客户端路径。
 
 浏览器向固定的 `/api/catalog` 发送条件请求，D1 主库版本相同返回 304。版本包含 DTO、公开目录、卡片版本和当前共享播放器大小。默认每次读取主库。可通过 `CATALOG_REVISION_REUSE_MS` 选择 0 至 3000 毫秒的复用窗口，设为正数时其他请求最多在该窗口内读到旧版本。作品新增、编辑、合并和撤下的成功响应通过 `X-Catalog-Revision` 返回最新版本。登录用户另从要求会话的 `/api/catalog/member` 读取会员增量。客户端只合并同一版本，私有响应使用 `private, no-store`。
 

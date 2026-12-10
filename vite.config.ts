@@ -11,9 +11,10 @@ export default defineConfig({
   plugins: [
     styleNamespace(),
     {
-      name: "games-shell-module",
+      name: "catalog-shell-modules",
       resolveId(id) {
-        if (id === "virtual:games-shells") return { id: "./games-shells.generated.mjs", external: true };
+        if (id === "virtual:games-shells" || id === "virtual:tags-shells")
+          return { id: `./${id.slice("virtual:".length)}.generated.mjs`, external: true };
       },
     },
     cloudflare({
