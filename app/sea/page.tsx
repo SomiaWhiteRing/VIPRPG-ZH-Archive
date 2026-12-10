@@ -12,7 +12,7 @@ import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
 import { Textarea } from "@/app/components/ui/textarea";
 import { RpgDialogue, RpgFace } from "@/app/components/ui/rpg-dialogue";
-import { layoutSeaBody, limitSeaBodyInput, SEA_ASSETS, seaBitmap, seaBodyByteBudget } from "@/lib/ui/eternal-sea";
+import { layoutSeaBody, limitSeaBodyInput, SEA_ASSETS, SEA_FONT_ATLAS, seaBitmap, seaBodyByteBudget } from "@/lib/ui/eternal-sea";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 import { runtimeContext } from "@/app/.server/router-context";
@@ -20,7 +20,6 @@ import { prepareSeaActor } from "@/app/.server/sea/identity";
 import { seaRoom } from "@/app/.server/sea/service";
 import { useSeaRoom } from "@/app/components/sea/use-sea-room";
 import { useIsPostAuthorHidden } from "@/app/components/use-is-post-author-hidden";
-import { loadSeaFont } from "@/app/components/sea/font";
 import { useToast } from "@/app/components/ui/toast";
 import { HttpError } from "@/lib/http";
 import { SEA_ANONYMOUS_NAME, SEA_ANONYMOUS_NAME_LIMIT, SEA_FACE_COUNT, type SeaSubmission } from "@/lib/dto/sea";
@@ -57,7 +56,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
   let cookie: string | undefined;
   try { cookie = (await prepareSeaActor(runtime)).cookie; }
   catch (error) { if (!(error instanceof HttpError) || error.status !== 401) throw error; }
-  return data({ ...await seaRoom(runtime).snapshot(), locale: runtime.uiLocale }, { headers: cookie ? { "Set-Cookie": cookie } : undefined });
+  return data({ ...await seaRoom(runtime).textSnapshot(), locale: runtime.uiLocale }, { headers: cookie ? { "Set-Cookie": cookie } : undefined });
 }
 export const headers: HeadersFunction = ({ loaderHeaders }) => {
   const headers = new Headers(loaderHeaders);
@@ -85,7 +84,7 @@ export default function EternalSeaPage() {
       ? { faceSheetId: anonymousPortrait.faceSheetId, row: anonymousPortrait.row, column: anonymousPortrait.column }
       : undefined,
   } satisfies Omit<SeaSubmission, "clientMessageId" | "body">;
-  const { messages, font, refresh } = useSeaRoom(useLoaderData<typeof loader>(), locale);
+  const { messages, refresh } = useSeaRoom(useLoaderData<typeof loader>(), locale);
   const isPostAuthorHidden = useIsPostAuthorHidden();
   const toast = useToast();
   const [sending, setSending] = useState(false);
@@ -159,14 +158,12 @@ export default function EternalSeaPage() {
     let frame = 0;
     const images = new Set([
       ...["window.png", "faces.png"].map(file => `${SEA_ASSETS}/${file}`),
+      SEA_FONT_ATLAS,
       ...messages.flatMap(message => message.portrait ? [`/api/media/blobs/${message.portrait.blobSha256}`]
         : message.avatarUrl ? [message.avatarUrl] : []),
       ...(accountAvatar ? [accountAvatar] : []),
     ]);
-    void Promise.all([
-      Promise.allSettled([...images].map(url => seaBitmap(url).then(image => image.decode()))),
-      loadSeaFont(font),
-    ]).then(() => document.fonts.ready).then(() => {
+    void Promise.allSettled([...images].map(url => seaBitmap(url).then(image => image.decode()))).then(() => document.fonts.ready).then(() => {
       if (!active) return;
       // Dialogue effects draw while hidden; allow fallback state and initial
       // scrolling to settle before revealing the complete room in one frame.
@@ -175,7 +172,7 @@ export default function EternalSeaPage() {
       });
     }).catch(() => undefined);
     return () => { active = false; cancelAnimationFrame(frame); };
-  }, [dialoguesStarted, roomReady, messages, font, accountAvatar]);
+  }, [dialoguesStarted, roomReady, messages, accountAvatar]);
 
   useLayoutEffect(() => {
     if (environment === null) return;
@@ -203,6 +200,27 @@ export default function EternalSeaPage() {
     return () => window.removeEventListener("scroll", trackDocumentScroll);
   }, [native]);
 
+  useEffect(() => {
+    function copyDialogue(event: ClipboardEvent) {
+      if (event.defaultPrevented || !event.clipboardData) return;
+      if (event.target instanceof Element && event.target.closest('input,textarea,[contenteditable="true"]')) return;
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0);
+      if (!logRef.current?.contains(range.commonAncestorContainer)) return;
+      const content = range.cloneContents();
+      for (const source of content.querySelectorAll(".sea-dialogue-source")) source.remove();
+      for (const body of content.querySelectorAll("p + p")) body.previousElementSibling?.append("\n");
+      for (const dialogue of content.querySelectorAll(".sea-dialogue")) {
+        dialogue.append("\n");
+      }
+      event.clipboardData.setData("text/plain", content.textContent ?? "");
+      event.preventDefault();
+    }
+    document.addEventListener("copy", copyDialogue);
+    return () => document.removeEventListener("copy", copyDialogue);
+  }, []);
+
   function commitDraft(input: HTMLTextAreaElement, previous: string) {
     const { value, selectionEnd } = input;
     const next = limitSeaBodyInput(value, selectionEnd, previous, byteBudget);
@@ -227,7 +245,7 @@ export default function EternalSeaPage() {
     sendingRef.current = true;
     setSending(true);
     try {
-      await requestJson(`/api/sea/messages?${UI_LOCALE_PARAM}=${locale}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission) }, t("sea.sendFailed"));
+      await requestJson(`/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission) }, t("sea.sendFailed"));
       followingRef.current = true;
       await refresh();
       submissionRef.current = null;
@@ -353,7 +371,7 @@ export default function EternalSeaPage() {
           }}>
           <div className="sea-messages">
             {messages.map(message => message.anonymous !== true && isPostAuthorHidden(message.publicAuthorId)
-              ? null : <RpgDialogue key={message.id} {...message} font={font} />)}
+              ? null : <RpgDialogue key={message.id} {...message} />)}
           </div>
         </div>}
       </div>}

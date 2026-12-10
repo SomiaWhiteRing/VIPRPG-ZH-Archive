@@ -2,7 +2,7 @@ import { zlibSync, unzlibSync } from "fflate";
 import tables from "./font-template.json";
 import glyphs from "@/lib/ui/eternal-sea-glyphs.json";
 import { layoutSeaDialogue } from "@/lib/ui/eternal-sea";
-import type { SeaFont, SeaMessage } from "@/lib/dto/sea";
+import type { LegacySeaMessage, SeaFont, SeaMessage } from "@/lib/dto/sea";
 import { base64UrlDecodeBytes } from "@/app/.server/crypto/encoding";
 
 const DAY = 86400000;
@@ -10,7 +10,6 @@ const OFFSET = 5 * 3600000; // Hong Kong 03:00 = UTC 19:00 on the previous day.
 const FIRST_CHARACTER = 0x3400;
 export const SEA_FONT_GLYPH_COUNT = glyphs.length;
 export type SeaFontState = { day: number; id: string; order: Uint16Array };
-export type SeaOriginalMessage = Omit<SeaMessage, "glyphs">;
 
 export function seaFontDay(now: number) { return Math.floor((now + OFFSET) / DAY); }
 export function seaFontDeadline(day: number) { return (day + 1) * DAY - OFFSET; }
@@ -102,9 +101,11 @@ export function seaFontCodec(state: SeaFontState) {
   return {
     font,
     bytes: () => bytes ??= buildFont(state.order),
-    message(message: SeaOriginalMessage): SeaMessage {
+    message(message: SeaMessage): LegacySeaMessage {
       return { ...message, name: encode(message.name), body: encode(message.body),
-        glyphs: layoutSeaDialogue(message.name, message.body).map(glyph => ({ ...glyph, character: encode(glyph.character) })) };
+        glyphs: layoutSeaDialogue(message.name, message.body).placements
+          .filter(glyph => glyph.width > 0 || glyph.character === "\n")
+          .map(glyph => ({ ...glyph, character: encode(glyph.character) })) };
     },
   };
 }

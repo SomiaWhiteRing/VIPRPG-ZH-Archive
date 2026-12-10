@@ -3,26 +3,21 @@ import { SEA_ROOM_LIMIT, type SeaEvent, type SeaWindow } from "@/lib/dto/sea";
 import { requestJson } from "@/lib/ui/api-response";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM, type UiLocale } from "@/lib/i18n/locale";
-import { loadSeaFont } from "./font";
 
 export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
   const [window, setWindow] = useState(initial);
   const current = useRef(initial);
-  const apply = useCallback(async (next: SeaWindow) => {
-    const previous = current.current;
-    if (next.revision < previous.revision || next.font.expiresAt < previous.font.expiresAt) return;
-    const target = { revision: next.revision, font: next.font, messages: next.messages.slice(-SEA_ROOM_LIMIT) };
+  const apply = useCallback((next: SeaWindow) => {
+    if (next.revision < current.current.revision) return;
+    const target = { revision: next.revision, messages: next.messages.slice(-SEA_ROOM_LIMIT) };
     current.current = target;
-    try {
-      await loadSeaFont(next.font);
-    } catch (error) {
-      if (current.current === target) current.current = previous;
-      throw error;
-    }
-    if (current.current === target) setWindow(target);
+    setWindow(target);
   }, []);
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    await apply(await requestJson<SeaWindow>(`/api/sea/messages?${UI_LOCALE_PARAM}=${locale}`, { signal, cache: "no-store" }, translate(locale, "sea.sync")));
+    const detail = translate(locale, "sea.sync");
+    const next = await requestJson<SeaWindow>(`/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`, { signal, cache: "no-store" }, detail);
+    if ("font" in next) throw new Error(detail);
+    apply(next);
   }, [apply, locale]);
 
   useEffect(() => {
@@ -60,17 +55,16 @@ export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
         buffered.push(event);
         return;
       }
-      if (event.type === "snapshot") { resync(); return; }
       const previous = current.current;
       if (event.type === "sync") {
-        if (event.revision === previous.revision && event.fontId === previous.font.id) finishSync();
+        if (event.revision === previous.revision) finishSync();
         else resync();
         return;
       }
       if (event.revision <= previous.revision) return;
       if (event.revision !== previous.revision + 1) { resync(); return; }
       const messages = [...previous.messages.filter(message => message.id !== event.message.id), event.message].sort((a, b) => a.id - b.id);
-      void apply({ revision: event.revision, font: previous.font, messages }).catch(() => { socket?.close(); });
+      apply({ revision: event.revision, messages });
     }
     function connect() {
       if (!active) return;
@@ -78,7 +72,7 @@ export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
       syncing = false;
       buffered = [];
       const url = new URL("/api/sea/socket", location.href);
-      url.searchParams.set("sync", "1");
+      url.searchParams.set("format", "text");
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const connection = new WebSocket(url);
       socket = connection;
@@ -88,8 +82,10 @@ export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
         if (event.data === "pong") { receivedAt = Date.now(); return; }
         try {
           const value = JSON.parse(String(event.data)) as SeaEvent;
-          if (!Number.isSafeInteger(value.revision) || !["snapshot", "sync", "message"].includes(value.type)) return;
-          if (value.type !== "message") { clearTimeout(bootstrap); attempt = 0; }
+          if (!Number.isSafeInteger(value.revision)) return;
+          // An open tab may reconnect to the previous deployment after rollback.
+          if (value.type === "sync" && !("fontId" in value)) { clearTimeout(bootstrap); attempt = 0; }
+          else if (value.type !== "message" || "glyphs" in value.message) return;
           receive(value);
         } catch { connection.close(); }
       };
@@ -117,5 +113,5 @@ export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
       socket?.close();
     };
   }, [apply, refresh]);
-  return { messages: window.messages, font: window.font, refresh };
+  return { messages: window.messages, refresh };
 }

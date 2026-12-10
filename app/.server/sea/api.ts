@@ -55,7 +55,11 @@ seaApi.get("/api/sea/fonts/:id", async c => {
   if (!bytes) throw new HttpError(404, "资源不存在");
   return new Response(bytes, { headers: { "Content-Type": "font/woff", "Cache-Control": "public, max-age=86400, immutable" } });
 });
-seaApi.get("/api/sea/messages", async c => json({ ok: true, ...await seaRoom(c.get("runtime")).snapshot() }));
+seaApi.get("/api/sea/messages", async c => {
+  const room = seaRoom(c.get("runtime"));
+  const window = c.req.query("format") === "text" ? await room.textSnapshot() : await room.snapshot();
+  return json({ ok: true, ...window });
+});
 seaApi.post("/api/sea/messages", async c => {
   const runtime = c.get("runtime");
   try { assertSameOrigin(runtime, c.req.raw); }
@@ -65,7 +69,7 @@ seaApi.post("/api/sea/messages", async c => {
   }
   const { actor, cookie } = await prepareSeaActor(runtime);
   const input = await seaSubmission(await readJsonObject(c.req.raw, translate(runtime.uiLocale, "sea.payload"), { maximumBytes: SEA_MESSAGE_REQUEST_BYTES, requireJsonContentType: true, fatalUtf8: true }), actor, runtime.env.DB, runtime.uiLocale);
-  const result = await seaRoom(runtime).publish(actor, input);
+  const result = await seaRoom(runtime).publish(actor, input, c.req.query("format") === "text");
   if (!result.ok) throw new HttpError(result.status, result.detail, result.code);
   return json(result, { status: result.repeated ? 200 : 201, headers: cookie ? { "Set-Cookie": cookie } : undefined });
 });

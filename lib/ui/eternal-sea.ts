@@ -9,6 +9,7 @@ export const SEA_LINE_HEIGHT = 16;
 export const SEA_MAX_LINES = 4;
 export const SEA_MAX_BODY_LINES = SEA_MAX_LINES - 1;
 export const SEA_ASSETS = "/assets/eternal-sea";
+export const SEA_FONT_ATLAS = `${SEA_ASSETS}/font.png?v=20261210`;
 export type SeaDialogueSide = "left" | "right";
 
 export function seaTextLeft(side: SeaDialogueSide) {
@@ -66,12 +67,12 @@ function* seaBodyTokens(text: string) {
   }
 }
 
-function layoutSeaText(text: string, body: boolean, byteBudget = Infinity) {
+function layoutSeaText(text: string, body: boolean, byteBudget = Infinity, translated = false) {
   const opening = seaGlyph("「");
   const closing = seaGlyph("」");
   const placements: SeaGlyph[] = body ? [{ character: "「", x: 0, row: 0, width: opening.width }] : [];
   const indentWidth = body ? seaGlyph("　").advance : 0;
-  const lastRow = body ? SEA_MAX_BODY_LINES - 1 : Infinity;
+  const lastRow = body && !translated ? SEA_MAX_BODY_LINES - 1 : Infinity;
   const countBytes = text.length * 6 > byteBudget;
   let width = body ? opening.advance : 0;
   let row = 0;
@@ -79,12 +80,12 @@ function layoutSeaText(text: string, body: boolean, byteBudget = Infinity) {
   let color: number | undefined;
   let hasContent = false;
   let previous: SeaGlyph | undefined = placements[0];
-  for (const source of body && text.includes("\\") ? seaBodyTokens(text) : text) {
+  for (const source of body && !translated && text.includes("\\") ? seaBodyTokens(text) : text) {
     if (countBytes) {
       byteBudget -= utf8.encode(JSON.stringify(source)).length - 2;
       if (byteBudget < 0) break;
     }
-    if (body && source.startsWith("\\") && source !== "\\\\") {
+    if (body && !translated && source.startsWith("\\") && source !== "\\\\") {
       const colorCode = colorCommand.exec(source);
       if (colorCode) {
         const index = Number(colorCode[1]);
@@ -119,6 +120,8 @@ function layoutSeaText(text: string, body: boolean, byteBudget = Infinity) {
       if (glyph.width > 0) placements.push({ character,
         x: previous ? previous.x + ("͜͟͢͝͞͠͡".includes(character) ? previous.width - glyph.width / 2 : Math.floor((previous.width - glyph.width) / 2)) : width,
         row: previous?.row ?? row, width: glyph.width, color });
+      // Keep invisible format characters in the selectable and translatable text.
+      else placements.push({ character, x: width, row, width: 0 });
       continue;
     }
     previous = { character, x: width, row, width: glyph.width, color };
@@ -140,11 +143,15 @@ export function layoutSeaBody(body: string, byteBudget?: number) {
 }
 
 /** Keep the name on its own row and preserve explicit body line breaks. */
-export function layoutSeaDialogue(name: string, body: string) {
-  const layout = layoutSeaBody(body);
+export function layoutSeaDialogue(name: string, body: string, translatedBody?: string) {
+  const layout = translatedBody === undefined ? layoutSeaBody(body)
+    : layoutSeaText(translatedBody, true, Infinity, true);
   const heading = `${seaDisplayName(name)}：`;
   const nameLayout = layoutSeaText(`${heading}\n`, false);
-  return [...nameLayout.placements, ...layout.placements.map((glyph) => ({ ...glyph, row: glyph.row + 1 }))];
+  return {
+    placements: [...nameLayout.placements, ...layout.placements.map((glyph) => ({ ...glyph, row: glyph.row + 1 }))],
+    bodyText: layout.placements.slice(1, -1).map(glyph => glyph.character).join(""),
+  };
 }
 
 export function seaBodyByteBudget(fields: Omit<SeaSubmission, "clientMessageId" | "body">) {
@@ -174,8 +181,7 @@ export function limitSeaBodyInput(body: string, caret: number, previous: string,
 }
 
 const bitmaps = new Map<string, Promise<HTMLImageElement>>();
-const fontBitmaps = new Map<string, Map<string, HTMLCanvasElement>>();
-let fontMask: HTMLCanvasElement | undefined;
+const coloredGlyphs = new Map<string, HTMLCanvasElement>();
 // Each 12px text mask in the RTP 2000 System/システム.png is uniform across a row.
 const textPalettes = [
   [0xF0FAFF, 0xF0FAFF, 0xD5ECFD, 0xD5ECFD, 0xBBDEFC, 0xBBDEFC, 0xA1D0FB, 0xA1D0FB, 0x87C3FA, 0x6CB5F8, 0x52A7F7, 0x3899F6],
@@ -218,9 +224,8 @@ export function seaBitmap(url: string) {
 
 export function drawSeaDialogue(
   canvas: HTMLCanvasElement,
-  images: { window: HTMLImageElement; faces?: HTMLImageElement },
+  images: { window: HTMLImageElement; font: HTMLImageElement; faces?: HTMLImageElement },
   placements: SeaGlyph[],
-  fontFamily: string,
   faceIndex: number,
   side: SeaDialogueSide = "left",
 ) {
@@ -236,48 +241,43 @@ export function drawSeaDialogue(
     context.drawImage(images.faces, (faceIndex % 4) * 48, Math.floor(faceIndex / 4) * 48, 48, 48, 0, 0, 48, 48);
     context.restore();
   }
-  let rendered = fontBitmaps.get(fontFamily);
-  if (!rendered) {
-    rendered = new Map();
-    fontBitmaps.set(fontFamily, rendered);
-    if (fontBitmaps.size > 2) fontBitmaps.delete(fontBitmaps.keys().next().value!);
-  }
-  fontMask ??= document.createElement("canvas");
-  if (fontMask.width !== 120) { fontMask.width = 120; fontMask.height = 120; }
-  const maskContext = fontMask.getContext("2d")!;
-  maskContext.font = `120px "${fontFamily}"`;
-  maskContext.textBaseline = "alphabetic";
   for (const placement of placements) {
-    if (placement.character === "\n") continue;
-    const key = placement.color ? `${placement.color}:${placement.character}` : placement.character;
-    let bitmap = rendered.get(key);
-    if (!bitmap) {
-      // Sample inside enlarged font pixels, then apply the original System
-      // palette and shadow. This avoids browser antialiasing changing the RTP art.
-      maskContext.clearRect(0, 0, 120, 120);
-      maskContext.fillText(placement.character, 0, 120);
-      bitmap = document.createElement("canvas");
-      bitmap.width = 14; bitmap.height = 14;
-      const pixels = bitmap.getContext("2d", { willReadFrequently: true })!;
-      pixels.imageSmoothingEnabled = false;
-      pixels.drawImage(fontMask, 0, 0, 120, 120, 0, 0, 12, 12);
-      const mask = pixels.getImageData(0, 0, 14, 14).data;
-      const image = pixels.createImageData(14, 14);
-      for (let y = 0; y < 12; y++) for (let x = 0; x < placement.width; x++) {
-        if (mask[(y * 14 + x) * 4 + 3] >= 128) image.data.set([29, 29, 30, 255], ((y + 1) * 14 + x + 1) * 4);
-      }
-      const colors = textPalettes[placement.color ?? 0];
-      for (let y = 0; y < 12; y++) {
-        const color = colors[y];
-        const rgba = [color >> 16, color >> 8 & 0xFF, color & 0xFF, 255];
-        for (let x = 0; x < placement.width; x++) {
-          if (mask[(y * 14 + x) * 4 + 3] >= 128) image.data.set(rgba, (y * 14 + x) * 4);
+    if (!placement.width) continue;
+    const { index, width } = seaGlyph(placement.character);
+    const sx = (index % 128) * 14;
+    const sy = Math.floor(index / 128) * 14;
+    const dx = seaTextLeft(side) + placement.x;
+    const dy = SEA_TEXT_TOP + placement.row * SEA_LINE_HEIGHT;
+    if (placement.color === undefined) {
+      context.drawImage(images.font, sx, sy, width + 1, 13, dx, dy, width + 1, 13);
+    } else {
+      const key = `${placement.color}:${index}`;
+      let bitmap = coloredGlyphs.get(key);
+      if (!bitmap) {
+        bitmap = document.createElement("canvas");
+        bitmap.width = width + 1;
+        bitmap.height = 13;
+        const pixels = bitmap.getContext("2d", { willReadFrequently: true })!;
+        pixels.drawImage(images.font, sx, sy, bitmap.width, bitmap.height, 0, 0, bitmap.width, bitmap.height);
+        const image = pixels.getImageData(0, 0, bitmap.width, bitmap.height);
+        // The atlas already contains the original shadow and opacity.
+        const colors = textPalettes[placement.color];
+        for (let y = 0; y < 12; y++) {
+          const color = colors[y];
+          for (let x = 0; x < width; x++) {
+            const offset = (y * bitmap.width + x) * 4;
+            const [r, g, b, alpha] = image.data.subarray(offset, offset + 4);
+            if (alpha && (r !== 29 || g !== 29 || b !== 30)) {
+              image.data[offset] = color >> 16;
+              image.data[offset + 1] = color >> 8 & 0xFF;
+              image.data[offset + 2] = color & 0xFF;
+            }
+          }
         }
+        pixels.putImageData(image, 0, 0);
+        coloredGlyphs.set(key, bitmap);
       }
-      pixels.putImageData(image, 0, 0);
-      rendered.set(key, bitmap);
+      context.drawImage(bitmap, dx, dy);
     }
-    context.drawImage(bitmap, 0, 0, placement.width + 1, 13,
-      seaTextLeft(side) + placement.x, SEA_TEXT_TOP + placement.row * SEA_LINE_HEIGHT, placement.width + 1, 13);
   }
 }

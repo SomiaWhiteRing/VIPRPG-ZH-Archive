@@ -54,11 +54,9 @@ body:has(.eternal-sea-page) {
   aspect-ratio: 4;
   flex-shrink: 0;
   container-type: inline-size;
-  cursor: default;
-  user-select: none;
 }
 
-.sea-dialogue canvas {
+.sea-dialogue canvas:not([hidden]) {
   position: absolute;
   inset: 0;
   display: block;
@@ -66,6 +64,51 @@ body:has(.eternal-sea-page) {
   height: 100%;
   image-rendering: pixelated;
   pointer-events: none;
+}
+
+.sea-dialogue-source {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 3.125cqw 3.75cqw 1.875cqw 25cqw;
+  font-family: monospace;
+  font-size: 3.75cqw;
+  line-height: 5cqw;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: none;
+  pointer-events: none;
+}
+
+.sea-dialogue-source p,
+.sea-dialogue-fallback p { margin: 0; }
+.sea-dialogue[data-side="right"] .sea-dialogue-source { padding-inline: 2.5cqw 26.25cqw; }
+
+.sea-dialogue-text {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  color: transparent;
+  font-family: monospace;
+  font-size: 3.75cqw;
+  line-height: 5cqw;
+  text-shadow: none;
+  user-select: text;
+  cursor: text;
+  content-visibility: auto;
+}
+
+.sea-dialogue-text .sea-text-glyph {
+  position: absolute;
+  display: block;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.sea-dialogue-text::selection,
+.sea-dialogue-text .sea-text-glyph::selection {
+  color: transparent;
+  background: rgb(160 205 255 / 40%);
 }
 
 .sea-dialogue-avatar {
@@ -117,6 +160,8 @@ body:has(.eternal-sea-page) {
   padding: 16px;
   background: #17422a;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
 }
 
 .sea-composer {

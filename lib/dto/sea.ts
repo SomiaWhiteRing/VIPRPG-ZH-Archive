@@ -13,7 +13,6 @@ export type SeaMessage = {
   publicAuthorId?: number;
   name: string;
   body: string;
-  glyphs: SeaGlyph[];
   faceIndex: number;
   avatarUrl?: string;
   anonymous?: boolean;
@@ -21,10 +20,11 @@ export type SeaMessage = {
   side: "left" | "right";
   createdAt: string;
 };
-export type SeaWindow = { revision: number; font: SeaFont; messages: SeaMessage[] };
+export type SeaWindow = { revision: number; messages: SeaMessage[] };
+export type LegacySeaMessage = SeaMessage & { glyphs: SeaGlyph[] };
+export type LegacySeaWindow = { revision: number; font: SeaFont; messages: LegacySeaMessage[] };
 export type SeaEvent =
-  | ({ type: "snapshot" } & Omit<SeaWindow, "font">)
-  | { type: "sync"; revision: number; fontId: string }
+  | { type: "sync"; revision: number }
   | { type: "message"; revision: number; message: SeaMessage };
 export type SeaSubmission = {
   clientMessageId: string;
@@ -36,7 +36,7 @@ export type SeaSubmission = {
 };
 export type SeaMuteScope = "identity" | "ip";
 export type SeaMute = { messageId: number; name: string; until: number; scope: SeaMuteScope; reason: string };
-export type SeaModerationMessage = Omit<SeaMessage, "glyphs"> & {
+export type SeaModerationMessage = SeaMessage & {
   authorName: string;
   authorAvatarBlobSha256: string | null;
   guest: boolean;

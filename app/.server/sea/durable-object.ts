@@ -1,14 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
-import { SEA_ANONYMOUS_NAME, SEA_ROOM_LIMIT, type SeaAvatarMode, type SeaEvent, type SeaMessage, type SeaModeration, type SeaMuteScope, type SeaSubmission, type SeaWindow } from "@/lib/dto/sea";
+import { SEA_ANONYMOUS_NAME, SEA_ROOM_LIMIT, type LegacySeaMessage, type LegacySeaWindow, type SeaAvatarMode, type SeaEvent, type SeaMessage, type SeaModeration, type SeaMuteScope, type SeaSubmission, type SeaWindow } from "@/lib/dto/sea";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 import type { CharacterPortrait } from "@/lib/character-names";
 import type { SeaActor } from "./identity";
-import { createSeaFontState, seaFontCodec, seaFontDay, seaFontDeadline, SEA_FONT_GLYPH_COUNT, type SeaFontState, type SeaOriginalMessage } from "./font";
+import { createSeaFontState, seaFontCodec, seaFontDay, seaFontDeadline, SEA_FONT_GLYPH_COUNT, type SeaFontState } from "./font";
 
 type Row = { id: number; actor_key: string; ip_key: string | null; user_id: number | null; name: string; body: string; avatar_mode: SeaAvatarMode; avatar_blob_sha256: string | null; anonymous_name: string | null; face_index: number; portrait: string | null; created_at: number; hidden_at: number | null };
 type Profile = { id: number; display_name: string; avatar_blob_sha256: string | null; status: string };
 type Fault = { ok: false; status: number; detail: string; code: string };
-type Published = { ok: true; revision: number; font: SeaWindow["font"]; message: SeaMessage; repeated: boolean };
+type Published = { ok: true; revision: number; repeated: boolean } &
+  ({ message: SeaMessage } | { font: LegacySeaWindow["font"]; message: LegacySeaMessage });
+const textSocketTag = "text";
 const fault = (status: number, detail: string, code: string): Fault => ({ ok: false, status, detail, code });
 
 export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
@@ -113,7 +115,7 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
       : [];
     return new Map(profiles.map(user => [user.id, user]));
   }
-  private decorate(rows: Row[]): SeaOriginalMessage[] {
+  private decorate(rows: Row[]): SeaMessage[] {
     return rows.map(row => {
       return {
         id: row.id, name: row.avatar_mode === "alex" ? row.anonymous_name ?? SEA_ANONYMOUS_NAME : row.name,
@@ -126,23 +128,39 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
       };
     });
   }
-  private publicWindow?: SeaWindow;
-  async snapshot(): Promise<SeaWindow> {
-    const { current } = await this.fonts();
+  private textWindow?: SeaWindow;
+  private legacyWindow?: LegacySeaWindow;
+  textSnapshot(): SeaWindow {
     const revision = this.revision();
-    if (this.publicWindow?.revision === revision && this.publicWindow.font.id === current.font.id) return this.publicWindow;
+    if (this.textWindow?.revision === revision) return this.textWindow;
     const rows = this.ctx.storage.sql.exec<Row>("SELECT * FROM messages WHERE hidden_at IS NULL ORDER BY id DESC LIMIT ?", SEA_ROOM_LIMIT).toArray().reverse();
-    return this.publicWindow = { revision, font: current.font, messages: this.decorate(rows).map(message => current.message(message)) };
+    return this.textWindow = { revision, messages: this.decorate(rows) };
+  }
+  async snapshot(): Promise<LegacySeaWindow> {
+    const { current } = await this.fonts();
+    const { revision, messages } = this.textSnapshot();
+    if (this.legacyWindow?.revision === revision && this.legacyWindow.font.id === current.font.id) return this.legacyWindow;
+    return this.legacyWindow = { revision, font: current.font, messages: messages.map(current.message) };
   }
   private async syncSockets(sockets: WebSocket[]) {
-    const { current } = await this.fonts();
-    const sync = JSON.stringify({ type: "sync", revision: this.revision(), fontId: current.font.id } satisfies SeaEvent);
-    let snapshot: string | undefined;
+    const text = JSON.stringify({ type: "sync", revision: this.revision() } satisfies SeaEvent);
+    const legacy: WebSocket[] = [];
     for (const socket of sockets) {
+      if (this.ctx.getTags(socket).includes(textSocketTag)) {
+        try { socket.send(text); } catch { this.close(socket, 1011, "连接已失效"); }
+      } else {
+        legacy.push(socket);
+      }
+    }
+    if (!legacy.length) return;
+    const { current } = await this.fonts();
+    const sync = JSON.stringify({ type: "sync", revision: this.revision(), fontId: current.font.id });
+    let snapshot: string | undefined;
+    for (const socket of legacy) {
       const versioned = this.ctx.getTags(socket).includes("sync-v1");
       if (!versioned && snapshot === undefined) {
         const { revision, messages } = await this.snapshot();
-        snapshot = JSON.stringify({ type: "snapshot", revision, messages } satisfies SeaEvent);
+        snapshot = JSON.stringify({ type: "snapshot", revision, messages });
       }
       try { socket.send(versioned ? sync : snapshot!); } catch { this.close(socket, 1011, "连接已失效"); }
     }
@@ -176,8 +194,9 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
         .map(row => ({ messageId: row.message_id, name: row.name, until: row.until, scope: row.actor_key.startsWith("ip:") ? "ip" : "identity", reason: row.reason })),
     };
   }
-  async publish(actor: SeaActor, input: SeaSubmission & { portrait?: CharacterPortrait }): Promise<Published | Fault> {
-    const { current } = await this.fonts();
+  async publish(actor: SeaActor, input: SeaSubmission & { portrait?: CharacterPortrait }, text = false): Promise<Published | Fault> {
+    const current = !text || this.ctx.getWebSockets().length !== this.ctx.getWebSockets(textSocketTag).length
+      ? (await this.fonts()).current : undefined;
     const now = Date.now();
     const portrait = input.portrait ? JSON.stringify(input.portrait) : null;
     const result = this.ctx.storage.transactionSync(() => {
@@ -210,9 +229,13 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
       return { row: this.row(id)!, revision: this.advance(), repeated: false };
     });
     if ("ok" in result) return result;
-    const message = current.message(this.decorate([result.row])[0]);
-    if (!result.repeated) this.broadcast({ type: "message", revision: result.revision, message });
-    return { ok: true, revision: result.revision, font: current.font, message, repeated: result.repeated };
+    const message = this.decorate([result.row])[0];
+    const legacy = current?.message(message);
+    const { revision, repeated } = result;
+    if (!repeated) this.broadcast({ type: "message", revision, message }, legacy);
+    return !text && current && legacy
+      ? { ok: true, revision, repeated, font: current.font, message: legacy }
+      : { ok: true, revision, repeated, message };
   }
   async hide(id: number, operatorId: number) {
     const found = this.ctx.storage.transactionSync(() => {
@@ -240,10 +263,13 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
       return true;
     });
   }
-  private broadcast(event: SeaEvent) {
+  private broadcast(event: Extract<SeaEvent, { type: "message" }>, legacyMessage?: LegacySeaMessage) {
     const text = JSON.stringify(event);
+    const legacy = legacyMessage && JSON.stringify({ ...event, message: legacyMessage });
     for (const socket of this.ctx.getWebSockets()) {
-      try { socket.send(text); } catch { this.close(socket, 1011, "连接已失效"); }
+      const payload = this.ctx.getTags(socket).includes(textSocketTag) ? text : legacy;
+      if (!payload) continue;
+      try { socket.send(payload); } catch { this.close(socket, 1011, "连接已失效"); }
     }
   }
   private close(socket: WebSocket, code: number, reason: string) {
@@ -257,8 +283,11 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
     if (this.ctx.getWebSockets(ip).length >= 20 || this.ctx.getWebSockets().length >= 1000)
       return new Response("连接过多", { status: 429 });
     const pair = new WebSocketPair();
-    const versioned = new URL(request.url).searchParams.get("sync") === "1";
-    this.ctx.acceptWebSocket(pair[1], versioned ? [ip, "sync-v1"] : [ip]);
+    const params = new URL(request.url).searchParams;
+    const tags = [ip];
+    if (params.get("format") === "text") tags.push(textSocketTag);
+    else if (params.get("sync") === "1") tags.push("sync-v1");
+    this.ctx.acceptWebSocket(pair[1], tags);
     this.ctx.waitUntil(this.syncSockets([pair[1]]).catch(() => this.close(pair[1], 1011, "同步失败")));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
