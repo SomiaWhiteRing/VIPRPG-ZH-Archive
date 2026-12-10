@@ -10,6 +10,12 @@ export default defineConfig({
   define: { "import.meta.env.VITE_DOCUMENT_BUILD": JSON.stringify(randomUUID()) },
   plugins: [
     styleNamespace(),
+    {
+      name: "games-shell-module",
+      resolveId(id) {
+        if (id === "virtual:games-shells") return { id: "./games-shells.generated.mjs", external: true };
+      },
+    },
     cloudflare({
       viteEnvironment: { name: "ssr" },
     }),

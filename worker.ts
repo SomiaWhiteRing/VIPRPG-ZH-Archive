@@ -263,11 +263,19 @@ app.all("*", async (c) => {
   });
 });
 
+// Record the isolate's first HTTP invocation before any await; a new connection
+// or a repeated Cloudflare colo alone cannot identify a cold request.
+let firstFetch = true;
 export default {
   async fetch(request, env, ctx) {
-    return (await maybeHandleNetplayRoom(request, env, ctx))
+    const first = firstFetch;
+    firstFetch = false;
+    const response = (await maybeHandleNetplayRoom(request, env, ctx))
       ?? (await maybeHandleEasyRpgAsset(request, env.ASSETS))
-      ?? app.fetch(request, env, ctx);
+      ?? await app.fetch(request, env, ctx);
+    if (first && response.headers.get("Server-Timing") === "games-shell;desc=built")
+      response.headers.append("Server-Timing", "worker-first-fetch");
+    return response;
   },
   async queue(batch, env, ctx) {
     await consumeWebPush(batch, createRuntime(new Request(env.APP_ORIGIN), env, ctx));

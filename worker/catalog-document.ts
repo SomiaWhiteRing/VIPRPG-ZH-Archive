@@ -73,15 +73,39 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   }
   const lang = parseUiLocale(params.get("lang"));
   const locale = runtime.uiLocale;
+  const analytics = getSiteAnalyticsConfig(runtime);
+  let response: Response | undefined;
+  if (route === "games") {
+    const { shells } = await import("virtual:games-shells");
+    const html = shells[JSON.stringify([locale, lang, analytics?.measurementId, analytics?.gatewayPath])];
+    if (html) response = new Response(html, { headers: {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": "games-shell;desc=built",
+    } });
+  }
+  response ??= await renderCatalogShell(runtime, url, lang);
+  if (!response) return;
+  const title = profile ? [runtime.catalogSubjectName!, translate(locale, profile[2] === "comments" ? "timeline.feed.kind.comment" : "timeline.settings.title")]
+    : credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
+  const page = profile ? (profile[2] === "comments" ? parseAccountPage(params.get("page") ?? undefined) : undefined)
+    : Number.parseInt(params.get("page") ?? "", 10);
+  const [meta] = pageMetaDescriptors({ title, page }, undefined, locale);
+  const rewriter = new HTMLRewriter().on("title", { element(el) { if ("title" in meta) el.setInnerContent(String(meta.title)); } });
+  if (analytics) rewriter.on('meta[name="viprpg-edge-context"]', {
+    element(el) { el.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
+  });
+  return rewriter.transform(response);
+}
+
+async function renderCatalogShell(runtime: AppRuntime, url: URL, lang: ReturnType<typeof parseUiLocale>) {
   const { handler, version } = await productionDocumentHandler();
-  const key = JSON.stringify([url.origin, version, url.pathname, runtime.catalogSubjectName, locale, lang]);
+  const key = JSON.stringify([url.origin, version, url.pathname, runtime.catalogSubjectName, runtime.uiLocale, lang]);
   let saved = documents.get(key);
   if (!saved) {
     // Only the build's anonymous chrome and empty outlet enter this cache.
     const template = new URL(url.pathname, url.origin);
     template.searchParams.set("sort", "title");
     if (lang) template.searchParams.set("lang", lang);
-    const request = new Request(template, { headers: { "Accept-Language": locale } });
+    const request = new Request(template, { headers: { "Accept-Language": runtime.uiLocale } });
     const clean = createRuntime(request, runtime.env, runtime.execution);
     clean.catalogShell = true;
     clean.catalogSubjectName = runtime.catalogSubjectName;
@@ -94,15 +118,5 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
     documents.set(key, saved);
     if (documents.size > 128) documents.delete(documents.keys().next().value!);
   }
-  const title = profile ? [runtime.catalogSubjectName!, translate(locale, profile[2] === "comments" ? "timeline.feed.kind.comment" : "timeline.settings.title")]
-    : credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
-  const page = profile ? (profile[2] === "comments" ? parseAccountPage(params.get("page") ?? undefined) : undefined)
-    : Number.parseInt(params.get("page") ?? "", 10);
-  const [meta] = pageMetaDescriptors({ title, page }, undefined, locale);
-  const rewriter = new HTMLRewriter().on("title", { element(el) { if ("title" in meta) el.setInnerContent(String(meta.title)); } });
-  const analytics = getSiteAnalyticsConfig(runtime);
-  if (analytics) rewriter.on('meta[name="viprpg-edge-context"]', {
-    element(el) { el.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
-  });
-  return rewriter.transform(new Response(saved.bytes, { headers: saved.headers }));
+  return new Response(saved.bytes, { headers: saved.headers });
 }

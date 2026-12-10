@@ -3,3 +3,7 @@ declare module "virtual:react-router/server-build" {
   const build: import("react-router").ServerBuild;
   export = build;
 }
+
+declare module "virtual:games-shells" {
+  export const shells: Record<string, string>;
+}
