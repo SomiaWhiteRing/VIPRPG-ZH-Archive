@@ -24,7 +24,7 @@
 
 目录显示依赖需要迁移 `0076_public_catalog_display.sql`。按完整的可比 24 小时窗口验收时，保留原始业务访问分母，将列表文档、路由数据、`/api/catalog`、`/api/catalog/member` 和 `/api/catalog/counts` 的 Workers CPU 一起核算，另记计数 DO 的 CPU。
 
-角色和作者作品页分别使用 `CATALOG_CHARACTERS_CLIENT` 和 `CATALOG_CREATORS_CLIENT`，设为 `false` 恢复该路由的服务端列表。按实体读取的 `/api/catalog/credits/:subject/:id` 使用文档版本、角色索引版本和目录版本核对署名、别名、剧透等级及稳定播放器依赖。游客与会员作品混排时，游客只收到会员项的分页位置。核算净 CPU 时计入该接口。
+角色和作者作品的默认页继续 SSR。匿名筛选和翻页共用构建外壳，在 D1 主库核对实体公开状态后填入实时名称，响应分别标记为 `characters-shell;desc=built` 和 `creators-shell;desc=built`。两个入口分别使用 `CATALOG_CHARACTERS_CLIENT` 和 `CATALOG_CREATORS_CLIENT`，设为 `false` 恢复该路由的服务端列表。按实体读取的 `/api/catalog/credits/:subject/:id` 使用文档版本、角色索引版本和目录版本核对署名、别名、剧透等级及稳定播放器依赖。游客与会员作品混排时，游客只收到会员项的分页位置。核算净 CPU 时计入该接口。
 
 用户动态的类型筛选、游标翻页和用户评论的分类、翻页走客户端路由数据加载。无筛选首屏仍输出完整 HTML。请求先检查用户状态、评论栏公开设置和动态游标。将 `PROFILE_TIMELINE_CLIENT` 或 `PROFILE_COMMENTS_CLIENT` 设为 `false` 可独立恢复对应子页的逐请求渲染。
 

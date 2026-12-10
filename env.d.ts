@@ -11,3 +11,11 @@ declare module "virtual:games-shells" {
 declare module "virtual:tags-shells" {
   export const shells: Record<string, string>;
 }
+
+declare module "virtual:characters-shells" {
+  export const shells: Record<string, [string, string]>;
+}
+
+declare module "virtual:creators-shells" {
+  export const shells: Record<string, [string, string]>;
+}

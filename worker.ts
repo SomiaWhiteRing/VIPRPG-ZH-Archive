@@ -273,7 +273,7 @@ export default {
     const response = (await maybeHandleNetplayRoom(request, env, ctx))
       ?? (await maybeHandleEasyRpgAsset(request, env.ASSETS))
       ?? await app.fetch(request, env, ctx);
-    if (first && /^(?:games|tags)-shell;desc=built$/.test(response.headers.get("Server-Timing") ?? ""))
+    if (first && /^(?:games|tags|characters|creators)-shell;desc=built$/.test(response.headers.get("Server-Timing") ?? ""))
       response.headers.append("Server-Timing", "worker-first-fetch");
     return response;
   },

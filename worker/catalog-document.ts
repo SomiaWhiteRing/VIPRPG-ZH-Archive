@@ -1,3 +1,4 @@
+import { encodeCreditShellName } from "./credit-shell";
 import { findPublicUserById } from "../app/.server/db/users";
 import { readTimelineCursor } from "../app/.server/db/timeline";
 import { TIMELINE_FILTER_KINDS } from "../lib/dto/db/timeline";
@@ -74,20 +75,24 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   const lang = parseUiLocale(params.get("lang"));
   const locale = runtime.uiLocale;
   const analytics = getSiteAnalyticsConfig(runtime);
-  let response: Response | undefined;
+  const shellKey = JSON.stringify([locale, lang, analytics?.measurementId, analytics?.gatewayPath]);
+  let html: string | undefined;
   if (route === "games" || route === "tags") {
     const { shells } = route === "games" ? await import("virtual:games-shells") : await import("virtual:tags-shells");
-    const html = shells[JSON.stringify([locale, lang, analytics?.measurementId, analytics?.gatewayPath])];
-    if (html) response = new Response(html, { headers: {
-      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": `${route}-shell;desc=built`,
-    } });
+    html = shells[shellKey];
+  } else if (credit) {
+    const { shells } = route === "characters" ? await import("virtual:characters-shells") : await import("virtual:creators-shells");
+    const parts = shells[shellKey];
+    if (parts) html = parts[0] + encodeCreditShellName(runtime.catalogSubjectName!) + parts[1];
   }
-  response ??= await renderCatalogShell(runtime, url, lang);
+  const response = html ? new Response(html, { headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": `${route}-shell;desc=built`,
+  } }) : await renderCatalogShell(runtime, url, lang);
   if (!response) return;
   const title = profile ? [runtime.catalogSubjectName!, translate(locale, profile[2] === "comments" ? "timeline.feed.kind.comment" : "timeline.settings.title")]
     : credit ? [runtime.catalogSubjectName!, translate(locale, route === "characters" ? "character.works" : "creator.credits")] : route === "games" ? translate(locale, "core.nav.games") : translate(locale, "tags.ui.selected", { name: tag });
   const page = profile ? (profile[2] === "comments" ? parseAccountPage(params.get("page") ?? undefined) : undefined)
-    : Number.parseInt(params.get("page") ?? "", 10);
+    : credit ? Number(params.get("page")) : Number.parseInt(params.get("page") ?? "", 10);
   const [meta] = pageMetaDescriptors({ title, page }, undefined, locale);
   const rewriter = new HTMLRewriter().on("title", { element(el) { if ("title" in meta) el.setInnerContent(String(meta.title)); } });
   if (analytics) rewriter.on('meta[name="viprpg-edge-context"]', {
