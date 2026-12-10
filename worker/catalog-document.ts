@@ -1,5 +1,4 @@
-import { encodeCreditShellName } from "./credit-shell";
-import { findPublicUserById } from "../app/.server/db/users";
+import { encodeDocumentShellName } from "./document-shell-name";
 import { readTimelineCursor } from "../app/.server/db/timeline";
 import { TIMELINE_FILTER_KINDS } from "../lib/dto/db/timeline";
 import { parseAccountPage } from "../lib/params";
@@ -47,9 +46,11 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
         catch { return; } // The route owns the original cursor error response.
       }
     }
-    const user = await findPublicUserById(runtime, id);
-    if (!user || (profile[2] === "comments" && !user.profileVisibility.comments)) return;
-    runtime.catalogSubjectName = user.displayName;
+    const name = await runtime.db.withSession("first-primary").prepare(
+      `SELECT display_name FROM users WHERE id=? AND status IN ('active','deleted')${route === "user-comments" ? " AND profile_show_comments=1" : ""}`,
+    ).bind(id).first<string>("display_name");
+    if (name === null) return;
+    runtime.catalogSubjectName = name;
   } else if (credit) {
     if (!Number.isSafeInteger(Number(credit[2])) || (!isFilteredCreditWorkList(params) && !(Number(params.get("page")) > 1))) return;
     const character = route === "characters";
@@ -80,10 +81,13 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   if (route === "games" || route === "tags") {
     const { shells } = route === "games" ? await import("virtual:games-shells") : await import("virtual:tags-shells");
     html = shells[shellKey];
-  } else if (credit) {
-    const { shells } = route === "characters" ? await import("virtual:characters-shells") : await import("virtual:creators-shells");
+  } else {
+    const { shells } = route === "characters" ? await import("virtual:characters-shells")
+      : route === "creators" ? await import("virtual:creators-shells")
+      : route === "user-timeline" ? await import("virtual:user-timeline-shells")
+      : await import("virtual:user-comments-shells");
     const parts = shells[shellKey];
-    if (parts) html = parts[0] + encodeCreditShellName(runtime.catalogSubjectName!) + parts[1];
+    if (parts) html = parts[0] + encodeDocumentShellName(runtime.catalogSubjectName!) + parts[1];
   }
   const response = html ? new Response(html, { headers: {
     "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": `${route}-shell;desc=built`,

@@ -1,4 +1,4 @@
-export function encodeCreditShellName(name: string): string {
+export function encodeDocumentShellName(name: string): string {
   // React Router enqueues a JSON string containing the serialized route data.
   // Encode the name in both layers, then escape characters unsafe in script HTML.
   return JSON.stringify(JSON.stringify(name)).slice(1, -1)

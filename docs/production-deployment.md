@@ -26,7 +26,7 @@
 
 角色和作者作品的默认页继续 SSR。匿名筛选和翻页共用构建外壳，在 D1 主库核对实体公开状态后填入实时名称，响应分别标记为 `characters-shell;desc=built` 和 `creators-shell;desc=built`。两个入口分别使用 `CATALOG_CHARACTERS_CLIENT` 和 `CATALOG_CREATORS_CLIENT`，设为 `false` 恢复该路由的服务端列表。按实体读取的 `/api/catalog/credits/:subject/:id` 使用文档版本、角色索引版本和目录版本核对署名、别名、剧透等级及稳定播放器依赖。游客与会员作品混排时，游客只收到会员项的分页位置。核算净 CPU 时计入该接口。
 
-用户动态的类型筛选、游标翻页和用户评论的分类、翻页走客户端路由数据加载。无筛选首屏仍输出完整 HTML。请求先检查用户状态、评论栏公开设置和动态游标。将 `PROFILE_TIMELINE_CLIENT` 或 `PROFILE_COMMENTS_CLIENT` 设为 `false` 可独立恢复对应子页的逐请求渲染。
+匿名用户动态的类型筛选、游标翻页和用户评论的分类、翻页使用构建外壳，水合后通过客户端路由载入数据。无筛选首屏仍输出完整 HTML。请求先检查动态游标，并用 D1 主库核对用户状态、评论栏公开设置与当前显示名。响应分别标记 `user-timeline-shell;desc=built` 和 `user-comments-shell;desc=built`。将 `PROFILE_TIMELINE_CLIENT` 或 `PROFILE_COMMENTS_CLIENT` 设为 `false` 可独立恢复对应子页的逐请求渲染。
 
 ### 下载流单变量对照
 

@@ -13,7 +13,7 @@ export default defineConfig({
     {
       name: "catalog-shell-modules",
       resolveId(id) {
-        if (/^virtual:(?:games|tags|characters|creators)-shells$/.test(id))
+        if (/^virtual:(?:games|tags|characters|creators|user-timeline|user-comments)-shells$/.test(id))
           return { id: `./${id.slice("virtual:".length)}.generated.mjs`, external: true };
       },
     },

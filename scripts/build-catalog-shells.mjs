@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { UI_LOCALES } from "../lib/i18n/locale.ts";
-import { encodeCreditShellName } from "../worker/credit-shell.ts";
+import { encodeDocumentShellName } from "../worker/document-shell-name.ts";
 import { getSiteAnalyticsConfig } from "../app/.server/analytics.ts";
 
 export async function buildCatalogShells(buildDirectory) {
@@ -11,9 +11,16 @@ export async function buildCatalogShells(buildDirectory) {
   const { APP_ORIGIN, SITE_NOINDEX, GA_MEASUREMENT_ID, GA_GATEWAY_PATH, GA_ENABLED } = config.vars;
   const publicVars = { APP_ORIGIN, SITE_NOINDEX, GA_MEASUREMENT_ID, GA_GATEWAY_PATH, GA_ENABLED };
   const analytics = getSiteAnalyticsConfig({ env: publicVars, origin: APP_ORIGIN, request: new Request(APP_ORIGIN) });
-  const routes = { games: "/games", tags: "/tags", characters: "/characters/1/works", creators: "/creators/1/works" };
-  const creditName = "VIPRPG_BUILD_CREDIT_NAME_078FA2";
-  const creditSlot = encodeCreditShellName(creditName);
+  const routes = {
+    games: "/games?sort=title",
+    tags: "/tags?tag=template&sort=title",
+    characters: "/characters/1/works?sort=release",
+    creators: "/creators/1/works?sort=release",
+    "user-timeline": "/users/1/timeline?kind=status",
+    "user-comments": "/users/1/comments?kind=work",
+  };
+  const subjectName = "VIPRPG_BUILD_SUBJECT_NAME_078FA2";
+  const subjectSlot = encodeDocumentShellName(subjectName);
   const modules = {};
   for (const file of readdirSync(server, { recursive: true })) {
     const name = file.replaceAll("\\", "/");
@@ -33,9 +40,11 @@ export async function buildCatalogShells(buildDirectory) {
       if (mode !== "first-primary") throw new Error("Unexpected D1 session in catalog shell build");
       return { prepare(sql) {
         if (sql !== "SELECT primary_name FROM characters WHERE id=?" &&
-            sql !== "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL")
+            sql !== "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL" &&
+            sql !== "SELECT display_name FROM users WHERE id=? AND status IN ('active','deleted')" &&
+            sql !== "SELECT display_name FROM users WHERE id=? AND status IN ('active','deleted') AND profile_show_comments=1")
           throw new Error("Unexpected SQL in catalog shell build: " + sql);
-        return { bind() { return { first: () => ${JSON.stringify(creditName)} }; } };
+        return { bind() { return { first: () => ${JSON.stringify(subjectName)} }; } };
       } };
     } };
     export default { fetch(request, env, ctx) {
@@ -52,11 +61,10 @@ export async function buildCatalogShells(buildDirectory) {
     } }] });
     try {
       for (const [route, pathname] of Object.entries(routes)) {
-        const credit = route === "characters" || route === "creators";
+        const hasSubject = route !== "games" && route !== "tags";
         for (const locale of Object.keys(UI_LOCALES)) {
           for (const lang of [null, locale]) {
-            const url = new URL(pathname + "?sort=title", APP_ORIGIN);
-            if (route === "tags") url.searchParams.set("tag", "template");
+            const url = new URL(pathname, APP_ORIGIN);
             if (lang) url.searchParams.set("lang", lang);
             const headers = { "Accept-Language": locale };
             const response = await runner.dispatchFetch(url.href, { headers });
@@ -67,8 +75,8 @@ export async function buildCatalogShells(buildDirectory) {
                 !html.includes("window.__reactRouterContext") || html.includes('name="viprpg-edge-context"') !== enabled)
               throw new Error(`Invalid anonymous ${route} shell for ${locale} (lang=${lang}, analytics=${enabled})`);
             const key = JSON.stringify([locale, lang, enabled ? GA_MEASUREMENT_ID : null, enabled ? GA_GATEWAY_PATH : null]);
-            if (credit) {
-              const parts = html.split(creditSlot);
+            if (hasSubject) {
+              const parts = html.split(subjectSlot);
               if (parts.length !== 2 || !/window\.__reactRouterContext\.streamController\.enqueue\("[^<]*$/.test(parts[0]))
                 throw new Error(`Invalid hydration name slot for ${route} (${locale})`);
               shells[route][key] = parts;

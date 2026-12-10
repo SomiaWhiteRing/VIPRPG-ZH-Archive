@@ -19,3 +19,11 @@ declare module "virtual:characters-shells" {
 declare module "virtual:creators-shells" {
   export const shells: Record<string, [string, string]>;
 }
+
+declare module "virtual:user-timeline-shells" {
+  export const shells: Record<string, [string, string]>;
+}
+
+declare module "virtual:user-comments-shells" {
+  export const shells: Record<string, [string, string]>;
+}
