@@ -60,6 +60,7 @@ import type {
   GameCreatorCredit,
   GameExternalLink,
   GameMediaAsset,
+  GameSearchItem,
   GameTag,
   GameTranslationRelation,
   GameWorkDetail,
@@ -512,36 +513,67 @@ export async function countGameWorks(
 
 export async function searchGameWorks(
   runtime: AppRuntime,
-  input: {
-    query: string;
-    page?: number;
-    pageSize?: number;
-  },
-): Promise<PaginatedGameSearch> {
-  const pageSize = clamp(input.pageSize ?? 24, 1, 100);
-  const page = clamp(input.page ?? 1, 1, 9999);
+  input: { query: string; page: number },
+) {
+  const pageSize = 24;
+  const page = clamp(input.page, 1, 9999);
+  const viewer = await getCurrentUser(runtime);
+  const includeCounts = viewer?.preferences.showGameCardInteractionData ?? false;
   const filters = { query: input.query, workSource: await listedWorksSource(runtime) };
-  const database = getD1(runtime);
-  const [countResult, rowsResult] = await database.batch([
-    gameWorksCountStatement(database, filters),
-    gameWorksListStatement(database, {
-      ...filters,
-      sort: "relevance",
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    }),
-  ]);
-  const total = Number(
-    (countResult.results?.[0] as { count?: number } | undefined)?.count ?? 0,
-  );
-  return {
-    items: await hydrate(runtime, (rowsResult.results ?? []) as SummaryRow[]),
-    total,
-    page,
-    pageSize,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
-  };
+  const { where, binds } = buildWhere(filters);
+  const { order, orderBinds } = gameWorksOrder({ ...filters, sort: "relevance" });
+  // Rank IDs first. Only the current page needs covers, credits and optional interaction data.
+  const rows = await runtime.db.prepare(`WITH page AS MATERIALIZED (
+      SELECT w.id, ${order} AS relevance FROM works w WHERE ${where}
+      ORDER BY relevance, w.id DESC LIMIT ? OFFSET ?
+    )
+    SELECT w.id,w.original_title,w.chinese_title,w.original_release_date,w.engine_family,w.language,w.description,
+      ${includeCounts ? workCountsSql() + "," : ""}
+      (SELECT ma.blob_sha256 FROM work_media_assets wma JOIN media_assets ma ON ma.id=wma.media_asset_id
+       WHERE wma.work_id=w.id AND wma.role='cover' ORDER BY wma.sort_order LIMIT 1) AS cover_blob_sha256,
+      (SELECT group_concat(display_name,'、') FROM (
+        SELECT trim(ws.display_name) AS display_name FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
+        WHERE ws.work_id=w.id AND ws.role_key='author' AND trim(ws.display_name)<>''
+        ORDER BY ws.sort_order,c.name
+      )) AS authors,
+      (SELECT wc.display_name FROM work_characters wc WHERE wc.work_id=w.id
+       ORDER BY wc.sort_order,wc.id LIMIT 1) AS character,
+      (SELECT json_group_array(name) FROM (
+        SELECT t.name FROM work_tags wt JOIN tags t ON t.name=wt.tag_name
+        WHERE wt.work_id=w.id ORDER BY wt.sort_order,t.name LIMIT 2
+      )) AS tags
+    FROM page JOIN works w ON w.id=page.id ORDER BY page.relevance,page.id DESC`)
+    .bind(...orderBinds, ...binds, pageSize, (page - 1) * pageSize)
+    .all<Pick<SummaryRow, "id" | "original_title" | "chinese_title" | "original_release_date" |
+      "engine_family" | "language" | "description" | "cover_blob_sha256" |
+      "legacy_player_count" | "comment_count" | "favorite_count"> & {
+      authors: string | null; character: string | null; tags: string;
+    }>();
+  const ids = rows.results.map((row) => row.id);
+  const counts = includeCounts && ids.length ? await Promise.all([
+    viewCounts(runtime, "work", ids),
+    viewCounts(runtime, "play", ids, Object.fromEntries(rows.results.map((row) => [row.id, row.legacy_player_count]))),
+  ]) : null;
+  const items = rows.results.map((row): GameSearchItem => ({
+    id: row.id,
+    originalTitle: row.original_title,
+    chineseTitle: row.chinese_title,
+    originalReleaseDate: row.original_release_date,
+    engineFamily: row.engine_family,
+    language: row.language,
+    coverBlobSha256: row.cover_blob_sha256,
+    description: row.description?.trim().replace(/\s+/gu, " ").replace(/^(.{320}).+$/u, "$1…") ?? null,
+    authors: row.authors ?? "",
+    character: row.character,
+    tags: JSON.parse(row.tags),
+    stats: counts ? {
+      viewCount: counts[0][row.id], playerCount: counts[1][row.id],
+      commentCount: row.comment_count, favoriteCount: row.favorite_count,
+    } : null,
+  }));
+  return { items, pageSize, page };
 }
+
 export async function getGameWorkDetail(
   runtime: AppRuntime,
   id: number,
@@ -1686,31 +1718,20 @@ function gameWorksOrder(input: ListInput): {
   orderBinds: string[];
 } {
   if (input.sort === "relevance" && input.query) {
-    const { exact, prefix, contains } = searchPatterns(input.query);
+    // The filter guarantees a title match, so only an alternate title can reach ELSE.
     return {
       order: `CASE
-        WHEN w.chinese_title LIKE ? ESCAPE '\\' THEN 0
-        WHEN w.original_title LIKE ? ESCAPE '\\' THEN 1
-        WHEN EXISTS(SELECT 1 FROM work_titles wte WHERE wte.work_id=w.id AND wte.title LIKE ? ESCAPE '\\') THEN 2
-        WHEN w.chinese_title LIKE ? ESCAPE '\\' THEN 3
-        WHEN w.original_title LIKE ? ESCAPE '\\' THEN 4
-        WHEN EXISTS(SELECT 1 FROM work_titles wtp WHERE wtp.work_id=w.id AND wtp.title LIKE ? ESCAPE '\\') THEN 5
-        WHEN w.chinese_title LIKE ? ESCAPE '\\' THEN 6
-        WHEN w.original_title LIKE ? ESCAPE '\\' THEN 7
-        WHEN EXISTS(SELECT 1 FROM work_titles wtc WHERE wtc.work_id=w.id AND wtc.title LIKE ? ESCAPE '\\') THEN 8
-        ELSE 9
+        WHEN w.chinese_title = ? COLLATE NOCASE THEN 0
+        WHEN w.original_title = ? COLLATE NOCASE THEN 1
+        WHEN EXISTS(SELECT 1 FROM work_titles wte WHERE wte.work_id=w.id AND wte.title = ? COLLATE NOCASE) THEN 2
+        WHEN instr(lower(w.chinese_title),lower(?)) = 1 THEN 3
+        WHEN instr(lower(w.original_title),lower(?)) = 1 THEN 4
+        WHEN EXISTS(SELECT 1 FROM work_titles wtp WHERE wtp.work_id=w.id AND instr(lower(wtp.title),lower(?)) = 1) THEN 5
+        WHEN instr(lower(w.chinese_title),lower(?)) > 0 THEN 6
+        WHEN instr(lower(w.original_title),lower(?)) > 0 THEN 7
+        ELSE 8
       END`,
-      orderBinds: [
-        exact,
-        exact,
-        exact,
-        prefix,
-        prefix,
-        prefix,
-        contains,
-        contains,
-        contains,
-      ],
+      orderBinds: Array<string>(8).fill(input.query),
     };
   }
   if (input.sort === "title") {
@@ -1737,7 +1758,7 @@ function gameWorksOrder(input: ListInput): {
   return { order: "w.id DESC", orderBinds: [] };
 }
 
-function gameWorksCountStatement(
+export function gameWorksCountStatement(
   database: D1Database,
   input: Filters,
 ): D1PreparedStatement {
@@ -1762,11 +1783,12 @@ function buildWhere(input: Filters, orderedList = false): {
     ],
     binds: Array<string | number> = [];
   if (input.query) {
-    const { contains } = searchPatterns(input.query);
+    // D1 limits LIKE patterns to 50 bytes. Match the entire literal query with instr.
     clauses.push(
-      `(w.original_title LIKE ? ESCAPE '\\' OR w.chinese_title LIKE ? ESCAPE '\\' OR EXISTS(SELECT 1 FROM work_titles wtq WHERE wtq.work_id=w.id AND wtq.title LIKE ? ESCAPE '\\'))`,
+      `(instr(lower(w.original_title),lower(?)) > 0 OR instr(lower(w.chinese_title),lower(?)) > 0
+        OR EXISTS(SELECT 1 FROM work_titles wtq WHERE wtq.work_id=w.id AND instr(lower(wtq.title),lower(?)) > 0))`,
     );
-    binds.push(contains, contains, contains);
+    binds.push(input.query, input.query, input.query);
   }
   const release = normalizeReleasePeriod(input.release);
   if (release) {
@@ -1830,15 +1852,6 @@ function buildWhere(input: Filters, orderedList = false): {
     binds.push(input.uploader, input.uploader);
   }
   return { where: clauses.join(" AND "), binds };
-}
-
-function searchPatterns(query: string): {
-  exact: string;
-  prefix: string;
-  contains: string;
-} {
-  const escaped = query.replace(/[\\%_]/g, (match) => `\\${match}`);
-  return { exact: escaped, prefix: `${escaped}%`, contains: `%${escaped}%` };
 }
 
 async function hydrateLibrary(

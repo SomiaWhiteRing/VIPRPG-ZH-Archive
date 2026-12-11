@@ -116,17 +116,23 @@ export async function paginateCatalogsContainingWork(
   };
 }
 
+export const publishedCatalogsSql = `FROM catalogs c
+  JOIN users u ON u.id = c.owner_user_id
+  WHERE c.status = 'published'`;
+export const catalogSearchSql = "(instr(lower(c.title),lower(?)) > 0 OR instr(lower(c.description),lower(?)) > 0)";
+
 export async function searchCatalogs(
   runtime: AppRuntime,
   query: string,
-  limit = 300,
+  limit: number,
+  offset: number,
 ): Promise<CatalogSummary[]> {
-  const like = `%${query.trim()}%`;
   const rows = await getD1(runtime)
     .prepare(
-      `${CATALOG_SUMMARY_SELECT} AND (c.title LIKE ? OR c.description LIKE ?) ORDER BY c.updated_at DESC,c.id DESC LIMIT ?`,
+      `${CATALOG_SUMMARY_SELECT} AND ${catalogSearchSql}
+       ORDER BY c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?`,
     )
-    .bind(like, like, Math.max(1, Math.min(300, limit)))
+    .bind(query, query, limit, offset)
     .all<Row>();
   return (rows.results ?? []).map(mapSummary);
 }
@@ -509,6 +515,4 @@ const CATALOG_SUMMARY_SELECT = `
     )) AS cover_blob_sha256,
     c.created_at,
     c.updated_at
-  FROM catalogs c
-  JOIN users u ON u.id = c.owner_user_id
-  WHERE c.status = 'published'`;
+  ${publishedCatalogsSql}`;

@@ -31,13 +31,10 @@ export function DiscussionSearch({
         <EmptyState title={t("forum.searchEmpty", { query })} />
       ) : (
         <>
-          <p role="status" className="my-6 text-sm text-muted">
-            {t("forum.searchCount", { count: result.total })}
-          </p>
           {visibleHits.map((hit) => (
             <article
               key={`${hit.kind}-${hit.id}`}
-              className="border-b border-border py-4"
+              className="border-b border-border py-4 first:pt-0"
             >
               <Link
                 className="mt-1 block wrap-anywhere font-bold text-primary"

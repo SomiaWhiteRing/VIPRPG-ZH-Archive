@@ -242,13 +242,10 @@ export async function publicCommentPage(
   };
 }
 
-export async function indexedForumSearch(
+export function forumSearchStatements(
   ctx: ForumRuntime,
-  input: { query: string; tags: number[]; featured: boolean; page: number; locale?: UiLocale },
-): Promise<PublicSearchPage> {
-  if (input.tags.length > 5) throw new HttpError(400, "最多选择 5 个 TAG。");
-  if (!input.query.trim())
-    return { items: [], total: 0, page: 1, pageSize: FORUM_SEARCH_PAGE_SIZE };
+  input: { query: string; tags: number[]; featured: boolean },
+) {
   const phrase = `{title body}:${forumSearchPhrase(input.query)} AND scope:public`;
   const source = `FROM forum_search_index f JOIN forum_search_documents d ON d.id=f.rowid
     LEFT JOIN forum_posts p ON p.id=d.post_id LEFT JOIN forum_post_comments c ON c.id=d.comment_id
@@ -257,18 +254,23 @@ export async function indexedForumSearch(
     WHERE forum_search_index MATCH ?
       AND (EXISTS(SELECT 1 FROM forum_public_posts visible_post WHERE visible_post.id=p.id)
         OR EXISTS(SELECT 1 FROM forum_public_comments visible_comment WHERE visible_comment.id=c.id))
-      AND (?=0 OR t.featured_at IS NOT NULL)
-      AND (SELECT COUNT(*) FROM forum_topic_tags x JOIN forum_tags g ON g.id=x.tag_id WHERE x.topic_id=t.id AND g.status<>'hidden' AND x.tag_id IN(SELECT value FROM json_each(?)))=?`;
-  const bindings = [
-    phrase,
-    input.featured ? 1 : 0,
-    JSON.stringify(input.tags),
-    input.tags.length,
-  ];
-  const total = (await ctx.db
-    .prepare(`SELECT COUNT(*) AS total ${source}`)
-    .bind(...bindings)
-    .first<{ total: number }>())!.total;
+      ${input.featured ? "AND t.featured_at IS NOT NULL" : ""}
+      ${input.tags.length ? `AND (SELECT COUNT(*) FROM forum_topic_tags x JOIN forum_tags g ON g.id=x.tag_id
+        WHERE x.topic_id=t.id AND g.status<>'hidden' AND x.tag_id IN(SELECT value FROM json_each(?)))=?` : ""}`;
+  const bindings = input.tags.length ? [phrase, JSON.stringify(input.tags), input.tags.length] : [phrase];
+  const count = ctx.db.prepare(`SELECT COUNT(*) AS count ${source}`).bind(...bindings);
+  return { source, bindings, count };
+}
+
+export async function indexedForumSearch(
+  ctx: ForumRuntime,
+  input: { query: string; tags: number[]; featured: boolean; page: number; locale?: UiLocale },
+): Promise<PublicSearchPage> {
+  if (input.tags.length > 5) throw new HttpError(400, "最多选择 5 个 TAG。");
+  if (!input.query.trim())
+    return { items: [], total: 0, page: 1, pageSize: FORUM_SEARCH_PAGE_SIZE };
+  const { source, bindings, count } = forumSearchStatements(ctx, input);
+  const total = (await count.first<{ count: number }>())!.count;
   const page = Math.min(
     forumPage(input.page),
     Math.max(1, Math.ceil(total / FORUM_SEARCH_PAGE_SIZE)),

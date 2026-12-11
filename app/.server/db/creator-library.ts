@@ -52,16 +52,23 @@ type CreditRow = {
 
 export async function listPublicCreators(
   runtime: AppRuntime,
-  input: { query?: string; limit?: number } = {},
-): Promise<PublicCreatorSummary[]> {
+  input: { query: string; limit: number; offset: number },
+) {
   const { where, binds } = publicCreatorFilter(input.query);
   const rows = await getD1(runtime)
     .prepare(
-      `${summarySql()} FROM creators c WHERE ${where} ORDER BY latest_work_credit_at DESC,c.name ASC LIMIT ?`,
+      `${summarySql()} FROM creators c WHERE ${where}
+       ORDER BY latest_work_credit_at DESC,c.name ASC,c.id ASC LIMIT ? OFFSET ?`,
     )
-    .bind(...binds, limitValue(input.limit ?? 120, 300))
+    .bind(...binds, input.limit, input.offset)
     .all<CreatorRow>();
-  return (rows.results ?? []).map(mapSummary);
+  return rows.results.map((row) => ({
+    id: row.id,
+    name: row.name,
+    avatarBlobSha256: row.avatar_blob_sha256,
+    bio: bio(row.extra_json),
+    workCreditCount: row.work_credit_count,
+  }));
 }
 
 export async function browsePublicCreators(
@@ -114,9 +121,9 @@ export async function browsePublicCreators(
   const aliasesResult = await database
     .prepare(
       `SELECT creator_id,name FROM creator_aliases WHERE creator_id IN (${placeholders})
-       ORDER BY creator_id,CASE WHEN name LIKE ? THEN 0 ELSE 1 END,name COLLATE NOCASE,name`,
+       ORDER BY creator_id,CASE WHEN instr(lower(name),lower(?)) > 0 THEN 0 ELSE 1 END,name COLLATE NOCASE,name`,
     )
-    .bind(...ids, `%${input.query?.trim() ?? ""}%`)
+    .bind(...ids, input.query?.trim() ?? "")
     .all<{ creator_id: number; name: string }>();
   const byId = new Map(items.map((item) => [item.id, item]));
   for (const alias of aliasesResult.results ?? []) {
@@ -125,13 +132,13 @@ export async function browsePublicCreators(
   return { items, total, page, pageSize };
 }
 
-function publicCreatorFilter(query?: string): { where: string; binds: string[] } {
+export function publicCreatorFilter(query?: string): { where: string; binds: string[] } {
   const where = [listedCreatorSql("c")];
   const binds: string[] = [];
-  if (query?.trim()) {
-    const q = `%${query.trim()}%`;
+  const q = query?.trim();
+  if (q) {
     where.push(
-      "(c.name LIKE ? OR EXISTS(SELECT 1 FROM creator_aliases ca WHERE ca.creator_id=c.id AND ca.name LIKE ?))",
+      "(instr(lower(c.name),lower(?)) > 0 OR EXISTS(SELECT 1 FROM creator_aliases ca WHERE ca.creator_id=c.id AND instr(lower(ca.name),lower(?)) > 0))",
     );
     binds.push(q, q);
   }

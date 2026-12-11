@@ -6,15 +6,17 @@ import { normalizeEntityName } from "@/lib/entity-name";
 import { HttpError } from "@/lib/http";
 import { tagNameKey, type CombinedTagSummary, type UserTagSummary, type WorkFavorite, type WorkTagSummary } from "@/lib/user-tags";
 
+export const combinedTagSearchSql = "instr(lower(s.name),lower(?)) > 0";
+
 export async function listCombinedTags(
   runtime: AppRuntime,
-  input: { query?: string; name?: string; limit?: number; source?: "user" } = {},
+  input: { query?: string; name?: string; limit?: number; offset?: number; source?: "user" } = {},
 ): Promise<CombinedTagSummary[]> {
   const where: string[] = [];
   const binds: Array<string | number> = [];
   if (input.source === "user") where.push("s.user_count > 0");
   if (input.query?.trim()) {
-    where.push("instr(lower(s.name),lower(?)) > 0");
+    where.push(combinedTagSearchSql);
     binds.push(normalizeEntityName(input.query));
   }
   if (input.name) {
@@ -26,8 +28,8 @@ export async function listCombinedTags(
             s.public_count + s.user_count AS usageCount
      FROM tag_usage_stats s LEFT JOIN tags t ON t.name=s.name
      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-     ORDER BY (s.public_count + s.user_count) DESC,s.name ASC LIMIT ?`,
-  ).bind(...binds, Math.max(1, Math.min(input.limit ?? 120, 300)))
+     ORDER BY (s.public_count + s.user_count) DESC,s.name ASC LIMIT ? OFFSET ?`,
+  ).bind(...binds, Math.max(1, Math.min(input.limit ?? 120, 300)), input.offset ?? 0)
     .all<CombinedTagSummary>();
   return rows.results;
 }

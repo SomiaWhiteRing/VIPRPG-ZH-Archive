@@ -187,6 +187,16 @@ export type AdminWorkEdit = WorkVisibility & {
   } | null;
 };
 
+export type GameSearchItem = Pick<GameWorkSummary,
+  "id" | "originalTitle" | "chineseTitle" | "originalReleaseDate" |
+  "engineFamily" | "language" | "coverBlobSha256" | "description"
+> & {
+  authors: string;
+  character: string | null;
+  tags: string[];
+  stats: Pick<GameWorkSummary, "viewCount" | "playerCount" | "commentCount" | "favoriteCount"> | null;
+};
+
 export type GameCardSummary = Pick<GameWorkSummary,
   "id" | "originalTitle" | "chineseTitle" | "originalReleaseDate" |
   "engineFamily" | "language" | "coverBlobSha256" | "distribution" |

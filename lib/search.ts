@@ -10,7 +10,7 @@ export const SEARCH_SCOPES = [
   ["catalogs", "目录"],
 ] as const;
 
-type SearchScope = (typeof SEARCH_SCOPES)[number][0];
+export type SearchScope = (typeof SEARCH_SCOPES)[number][0];
 const searchScopeKeys = {
   works: "search.scopes.works",
   discussions: "core.nav.discussions",

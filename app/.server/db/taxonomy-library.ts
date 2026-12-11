@@ -60,65 +60,25 @@ type TagRow = {
   updated_at: string;
 };
 
-export async function listPublicCharacters(
-  runtime: AppRuntime,
-  input: { query?: string; limit?: number } = {},
-): Promise<PublicCharacterSummary[]> {
-  const binds: Array<string | number> = [];
-  // Character identities are public even when they have no published works.
-  const where: string[] = [];
-  if (input.query?.trim()) {
-    const q = input.query.trim();
-    where.push(
-      "(instr(lower(ch.primary_name),lower(?)) > 0 OR instr(lower(ch.original_name),lower(?)) > 0 OR EXISTS(SELECT 1 FROM character_aliases ca WHERE ca.character_id=ch.id AND instr(lower(ca.name),lower(?)) > 0))",
-    );
-    binds.push(q, q, q);
-  }
-  const rows = await getD1(runtime)
-    .prepare(
-      `${characterSql(true)}${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY work_count DESC,ch.primary_name ASC LIMIT ?`,
-    )
-    .bind(...binds, limitValue(input.limit ?? 120, 300))
-    .all<CharacterRow>();
-  return (rows.results ?? []).map(mapCharacter);
-}
+// Character identities are public even when they have no published works.
+export const characterSearchSql =
+  "(instr(lower(ch.primary_name),lower(?)) > 0 OR instr(lower(ch.original_name),lower(?)) > 0 OR EXISTS(SELECT 1 FROM character_aliases ca WHERE ca.character_id=ch.id AND instr(lower(ca.name),lower(?)) > 0))";
 
 export async function searchPublicCharacters(
   runtime: AppRuntime,
-  input: { query?: string; page?: number; pageSize?: number } = {},
-) {
-  const pageSize = limitValue(input.pageSize ?? 20, 100);
-  const page = Math.max(1, Math.floor(input.page ?? 1));
-  const binds: string[] = [];
-  const where: string[] = [];
-  if (input.query?.trim()) {
-    const q = input.query.trim();
-    where.push(
-      "(instr(lower(ch.primary_name),lower(?)) > 0 OR instr(lower(ch.original_name),lower(?)) > 0 OR EXISTS(SELECT 1 FROM character_aliases ca WHERE ca.character_id=ch.id AND instr(lower(ca.name),lower(?)) > 0))",
-    );
-    binds.push(q, q, q);
-  }
-  const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
-  const database = getD1(runtime);
-  const [rows, count] = await database.batch([
-    database
-      .prepare(
-        `${characterSql(true)}${clause} ORDER BY work_count DESC,ch.primary_name ASC,ch.id ASC LIMIT ? OFFSET ?`,
-      )
-      .bind(...binds, pageSize, (page - 1) * pageSize),
-    database
-      .prepare(`SELECT COUNT(*) AS count FROM characters ch${clause}`)
-      .bind(...binds),
-  ]);
-  return {
-    items: (rows.results ?? []).map((row) => mapCharacter(row as CharacterRow)),
-    total: Number(
-      (count.results?.[0] as { count?: number } | undefined)?.count ?? 0,
-    ),
-    page,
-    pageSize,
-  };
+  input: { query: string; limit: number; offset: number },
+): Promise<PublicCharacterSummary[]> {
+  const { query, limit, offset } = input;
+  const rows = await getD1(runtime)
+    .prepare(
+      `${characterSql(true)} WHERE ${characterSearchSql}
+       ORDER BY work_count DESC,ch.primary_name ASC,ch.id ASC LIMIT ? OFFSET ?`,
+    )
+    .bind(query, query, query, limit, offset)
+    .all<CharacterRow>();
+  return rows.results.map(mapCharacter);
 }
+
 export async function getPublicCharacterSummary(
   runtime: AppRuntime,
   id: number,
