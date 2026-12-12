@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import type {
   HeaderNavigationEntry,
   HeaderNavigationLink,
@@ -266,28 +267,30 @@ export function SiteHeaderNav({ session, loginLink }: Props) {
           </span>
         </Link>
 
-        <HeaderNavigation
-          ariaLabel={inAdmin ? t("header.adminNav") : t("header.siteNav")}
-          entries={inAdmin ? visibleAdminEntries : publicLinks}
-          overflowAriaLabel={inAdmin ? t("header.overflowAdminNav") : t("header.overflowNav")}
-          overflowOpen={menuOpen}
-          menuButtonRef={menuButtonRef}
-          menuButtonLabel={menuOpen ? t("header.closeMenu") : t("header.openMenu")}
-          onToggleMenu={() => setOpenPanel(menuOpen ? null : "menu")}
-          onCloseMenu={() => setOpenPanel(null)}
-          pathname={pathname}
-          overflowFooter={
-            !session ? (
-              <Link
-                className="block border-t border-border/50 px-3 py-2.5 text-sm font-semibold hover:bg-muted/15 sm:hidden"
-                to="/register"
-                onClick={() => setOpenPanel(null)}
-              >
-                {t("auth.register")}
-              </Link>
-            ) : null
-          }
-        />
+        <SharedSection name="navigation" inputs={[pathname, !!session, inAdmin ? visibleAdminEntries : publicLinks]}>
+          <HeaderNavigation
+            ariaLabel={inAdmin ? t("header.adminNav") : t("header.siteNav")}
+            entries={inAdmin ? visibleAdminEntries : publicLinks}
+            overflowAriaLabel={inAdmin ? t("header.overflowAdminNav") : t("header.overflowNav")}
+            overflowOpen={menuOpen}
+            menuButtonRef={menuButtonRef}
+            menuButtonLabel={menuOpen ? t("header.closeMenu") : t("header.openMenu")}
+            onToggleMenu={() => setOpenPanel(menuOpen ? null : "menu")}
+            onCloseMenu={() => setOpenPanel(null)}
+            pathname={pathname}
+            overflowFooter={
+              !session ? (
+                <Link
+                  className="block border-t border-border/50 px-3 py-2.5 text-sm font-semibold hover:bg-muted/15 sm:hidden"
+                  to="/register"
+                  onClick={() => setOpenPanel(null)}
+                >
+                  {t("auth.register")}
+                </Link>
+              ) : null
+            }
+          />
+        </SharedSection>
 
         {/* 中等宽度起保留完整搜索框。 */}
         {!inAdmin ? (

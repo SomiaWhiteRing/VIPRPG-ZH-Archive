@@ -119,6 +119,13 @@ async function readCounts(runtime: AppRuntime, source: CatalogSource, ids?: numb
     const keys = batch.map(row => row.id);
     const [views, plays] = await Promise.all([stats.counts("work", keys),
       stats.counts("play", keys, Object.fromEntries(batch.map(row => [row.id, row.legacy_player_count])))]);
+    if (runtime.publicCounts) {
+      for (const row of batch) {
+        const id = row.id;
+        runtime.publicCounts.set("work/" + id, { kind: "work", id, count: views[id], fallback: 0 });
+        runtime.publicCounts.set("play/" + id, { kind: "play", id, count: plays[id], fallback: row.legacy_player_count });
+      }
+    }
     for (const row of batch) counts[row.id] = { viewCount: views[row.id], playerCount: plays[row.id],
       commentCount: row.comment_count, favoriteCount: row.favorite_count };
   }

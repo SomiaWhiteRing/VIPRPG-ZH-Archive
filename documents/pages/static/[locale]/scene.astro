@@ -1,0 +1,21 @@
+---
+import Frame from "../../../Frame.astro";
+import { UI_LOCALES } from "@/lib/i18n/locale";
+import { render } from "../../../render";
+
+export const prerender = true;
+export function getStaticPaths() {
+  return Object.keys(UI_LOCALES).map(locale => ({ params: { locale } }));
+}
+const { locale } = Astro.params;
+// The scene is initially hidden until its images load. No messages, viewer
+// identity or cookies are baked into the scene.
+const [head, content] = (await render("__PAGE_HEAD__\n__SEA_BODY__\n__PAGE_CONTENT__", {
+  path: "/sea", locale, failure: null, actionData: null,
+  loaderData: {
+    root: { session: null, embedded: false, analytics: null, uiLocale: locale, serverTime: undefined, publicDocument: false },
+    "sea/page": { revision: 0, messages: [], locale },
+  },
+})).split("\n__SEA_BODY__\n");
+---
+<Frame {locale} {head} {content} />

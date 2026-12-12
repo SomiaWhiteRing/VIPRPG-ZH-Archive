@@ -17,6 +17,7 @@ const tags = pageMetaDescriptors(metadata, undefined, location.locale);
       : <meta name={tag.name} content={tag.content} />)}
     <link rel="stylesheet" href="/assets/fonts/site-fonts-5af26311f0c39afc.css" />
     <link rel="icon" href="/icon/windI.png" />
+    {Astro.props.noIndex && <meta name="robots" content="noindex" />}
     <meta name="viprpg-analytics" content="" />
   </head>
   <body class={documentBodyClassName}>

@@ -1,3 +1,6 @@
+import { SharedSection } from "@/app/documents/section";
+import { useArchiveDownload } from "@/app/components/use-archive-download";
+import { useShowGameCardInteractionData } from "@/app/components/work/work-popularity-stats";
 import { useMessages } from "@/lib/i18n/react";
 import { requestJson } from "@/lib/ui/api-response";
 import type { HomePageData } from "@/app/.server/home-page-data";
@@ -169,6 +172,8 @@ function HomeWorkGrid({
   titleAs?: "h2" | "h3";
 }) {
   const t = useMessages();
+  const { includePlayer } = useArchiveDownload();
+  const showCounts = useShowGameCardInteractionData();
   if (!works.length) {
     return (
       <EmptyState
@@ -180,23 +185,25 @@ function HomeWorkGrid({
   }
 
   return (
-    <div className="@container min-w-0">
-      <div
-        className={`grid grid-cols-2 gap-x-2.5 gap-y-3 @min-[609px]:grid-cols-3 @min-[609px]:gap-3.5 @min-[889px]:grid-cols-4 @min-[889px]:gap-4 ${
-          original || singleRow
-            ? "@min-[609px]:@max-[889px]:[&>*:nth-child(n+4)]:hidden"
-            : "@max-[609px]:[&>*:nth-child(n+7)]:hidden @max-[889px]:[&>*:nth-child(n+10)]:hidden"
-        }`}
-      >
-        {works.map((work, index) => (
-          <GameCard
-            key={work.id}
-            work={work}
-            imagePriority={prioritizeImages && index < 4}
-            titleAs={titleAs}
-          />
-        ))}
+    <SharedSection name="home-cards" inputs={[original, singleRow, prioritizeImages, titleAs, includePlayer, showCounts, works]}>
+      <div className="@container min-w-0">
+        <div
+          className={`grid grid-cols-2 gap-x-2.5 gap-y-3 @min-[609px]:grid-cols-3 @min-[609px]:gap-3.5 @min-[889px]:grid-cols-4 @min-[889px]:gap-4 ${
+            original || singleRow
+              ? "@min-[609px]:@max-[889px]:[&>*:nth-child(n+4)]:hidden"
+              : "@max-[609px]:[&>*:nth-child(n+7)]:hidden @max-[889px]:[&>*:nth-child(n+10)]:hidden"
+          }`}
+        >
+          {works.map((work, index) => (
+            <GameCard
+              key={work.id}
+              work={work}
+              imagePriority={prioritizeImages && index < 4}
+              titleAs={titleAs}
+            />
+          ))}
+        </div>
       </div>
-    </div>
+    </SharedSection>
   );
 }

@@ -1,3 +1,4 @@
+import { ClientOnly } from "@/app/components/ui/client-only";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
@@ -55,6 +56,15 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
     if (page !== undefined) params.set("page", String(page));
     void navigate({ search: params.toString(), hash: page === undefined ? hash : "#sec-comments" }, { preventScrollReset: true });
   }
+  const panel = (comments || keepEditor) && <CommentPanel
+    inactive={!comments}
+    onChanged={() => { void revalidator.revalidate(); }}
+    currentUserId={currentUserId}
+    canPin={canPin}
+    initialComments={comments?.items ?? []}
+    initialTotal={comments?.total ?? 0}
+    target={{ kind: "work", id: workId }}
+  />;
   return (
     <section
       aria-labelledby="comments-title"
@@ -67,15 +77,7 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
           <TabsTrigger value="collections">{t("discussion.tabNotes", { count: collections.total })}</TabsTrigger>
         </TabsList>
         <TabsContent value="comments" forceMount={keepEditor ? true : undefined} className="data-[state=inactive]:hidden">
-          {(comments || keepEditor) && <CommentPanel
-            inactive={!comments}
-            onChanged={() => { void revalidator.revalidate(); }}
-            currentUserId={currentUserId}
-            canPin={canPin}
-            initialComments={comments?.items ?? []}
-            initialTotal={comments?.total ?? 0}
-            target={{ kind: "work", id: workId }}
-          />}
+          {currentUserId ? <ClientOnly>{panel}</ClientOnly> : panel}
         </TabsContent>
         <TabsContent value="collections">
           {collections.items.length ? (

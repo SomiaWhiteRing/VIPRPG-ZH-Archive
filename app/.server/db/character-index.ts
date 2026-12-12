@@ -34,15 +34,18 @@ function structureStatements(database: D1Database) {
 
 const settledIndexes = new WeakMap<D1Database, { stamp: string; data: CharacterIndexData }>();
 
-export function readCharacterIndex(
-  runtime: AppRuntime,
-): Promise<CharacterIndexData> {
+export function characterIndexStamp(runtime: AppRuntime) {
+  return memoizeRequest(runtime, "character-index-stamp", () => runtime.db.withSession("first-primary")
+    .prepare(`SELECT 'v1/' || d.shared_display_revision || '/' || t.revision || '/' || c.revision AS stamp
+      FROM public_document_revision d,character_index_revision t,public_catalog_revision c
+      WHERE d.id=1 AND t.id=1 AND c.id=1`).first<string>("stamp"));
+}
+
+export function readCharacterIndex(runtime: AppRuntime): Promise<CharacterIndexData> {
   return memoizeRequest(runtime, "character-index", async () => {
     const shared = runtime.env.PUBLIC_READ_MODELS;
     if (!shared) return loadCharacterIndex(runtime);
-    const stamp = await runtime.db.prepare(`SELECT d.shared_display_revision || '/' || t.revision || '/' || c.revision AS stamp
-      FROM public_document_revision d,character_index_revision t,public_catalog_revision c
-      WHERE d.id=1 AND t.id=1 AND c.id=1`).first<string>("stamp");
+    const stamp = await characterIndexStamp(runtime);
     const cached = settledIndexes.get(runtime.db);
     if (stamp === null) return loadCharacterIndex(runtime);
     if (cached?.stamp === stamp) return cached.data;

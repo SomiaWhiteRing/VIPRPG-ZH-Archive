@@ -14,6 +14,7 @@ export type AppRuntime = {
   catalogSubjectName?: string;
   catalogShell?: boolean;
   publicDocumentVersion?: string;
+  homeWorksVersion?: string;
   temporaryPlayIdentity?: boolean;
   publicCounts?: Map<string, { kind: import("@/lib/view-stats").StatKind; id: number; fallback: number; count: number }>;
   sessionCookieRefresh?: SessionCookieRefresh;

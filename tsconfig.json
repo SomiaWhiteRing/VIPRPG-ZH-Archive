@@ -24,6 +24,7 @@
     "app/**/*.ts",
     "app/.server/**/*.ts",
     "app/**/*.tsx",
+    "documents/**/*.tsx",
     "lib/**/*.ts",
     "scripts/**/*.ts",
     "scripts/**/*.mjs",

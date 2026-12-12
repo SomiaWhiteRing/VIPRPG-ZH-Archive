@@ -1,6 +1,7 @@
 ---
 import Layout from "../../../../Layout.astro";
 import { About } from "@/app/documents/about";
+import { LocalLibrary, MaterialSearch, Search } from "@/app/documents/tools";
 import { AccountForm } from "@/app/documents/account";
 import { UI_LOCALES } from "@/lib/i18n/locale";
 import { translate } from "@/lib/i18n/core";
@@ -8,14 +9,17 @@ import { translate } from "@/lib/i18n/core";
 export const prerender = true;
 export function getStaticPaths() {
   return Object.keys(UI_LOCALES).flatMap(locale => ["auto", "lang"].flatMap(mode =>
-    ["about", "login", "register", "forgot-password"].map(page => ({ params: { locale, mode, page } }))));
+    ["about", "login", "register", "forgot-password", "installed", "material-search", "search"].map(page => ({ params: { locale, mode, page } }))));
 }
 const { locale, mode, page } = Astro.params;
 const location = { path: "/" + page + (mode === "lang" ? "?lang=" + locale : ""), locale };
-const titles = { about: "about.title", login: "core.login", register: "auth.signUp", "forgot-password": "auth.forgot" };
+const titles = { search: "search.title", installed: "installed.list.title", "material-search": "material.title", about: "about.title", login: "core.login", register: "auth.signUp", "forgot-password": "auth.forgot" };
 ---
-<Layout location={location} metadata={{ title: translate(locale, titles[page]) }}>
+<Layout location={location} noIndex={page === "installed"} metadata={{ title: translate(locale, titles[page]) }}>
   {page === "about"
     ? <About {...location} />
-    : <AccountForm {...location} page={page} nextPath={page === "forgot-password" ? "/login" : "/"} client:load />}
+    : page === "installed" ? <LocalLibrary {...location} client:load />
+    : page === "material-search" ? <MaterialSearch {...location} client:load />
+    : page === "search" ? <Search {...location} client:load />
+    : <AccountForm {...location} page={page} encodedNext={encodeURIComponent("/__viprpg_return__")} client:load />}
 </Layout>

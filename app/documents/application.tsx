@@ -1,3 +1,4 @@
+import { savedIndex, rememberIndex, type PublicIndex } from "@/app/characters/index-client";
 import { requestPageData } from "@/lib/ui/api-response";
 import type { ComponentType } from "react";
 import {
@@ -47,8 +48,17 @@ const navigate: DataStrategyFunction = async ({ request, matches, params, contex
     const target = new URL(request.url);
     target.pathname = target.pathname === "/" ? "/_root.data" : target.pathname.replace(/\/$/, "") + ".data";
     target.searchParams.set("_routes", routes.join(","));
-    const data = await requestPageData<PageState & { redirect?: string }>(new Request(target, request));
+    const next = new Request(target, request);
+    const index = target.pathname === "/characters.data" && routes.includes("characters/page")
+      ? savedIndex() : null;
+    if (index?.stamp && index.data) next.headers.set("X-Character-Index", index.stamp);
+    const data = await requestPageData<PageState & { redirect?: string }>(next);
     if (data.redirect) throw redirect(data.redirect);
+    const characters = data.loaderData?.["characters/page"] as PublicIndex | undefined;
+    if (characters) {
+      if (index && !characters.data && index.stamp === characters.stamp) characters.data = index.data;
+      else rememberIndex(characters);
+    }
     return method === "GET" ? data.loaderData : data.actionData ?? {};
   }
   const resolved = await Promise.all(pending.map(async match => {

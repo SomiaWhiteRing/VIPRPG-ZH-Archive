@@ -3,6 +3,7 @@ import { positiveIdOrNull } from "./lib/params";
 import { catalogDocument, catalogRouteEnabled } from "./worker/catalog-document";
 import { catalogResponse, catalogRevision, memberCatalogResponse, publicCatalogCounts } from "./app/.server/db/public-game-filter-index";
 import { publicDocumentRoute } from "./worker/public-document-route";
+import { sanitizeRedirectPath } from "./app/.server/auth/redirect";
 import { parseUiLocale } from "./lib/i18n/locale";
 import { applicationDocument } from "./app/.server/document-handler";
 export { PublicReadModels } from "./worker/public-read-models";
@@ -48,21 +49,31 @@ async function render(request: Request, runtime: AppRuntime) {
   if (request.method === "GET" && url.origin === runtime.origin &&
       !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
       request.headers.get("Sec-Fetch-Dest") !== "iframe") {
-    const staticPage = ["/about", "/login", "/register", "/forgot-password"].includes(url.pathname) &&
-      [...url.searchParams.keys()].every(key => key === "lang");
+    const account = ["/login", "/register", "/forgot-password"].includes(url.pathname);
+    const staticPage = (account || ["/about", "/installed", "/material-search", "/search"].includes(url.pathname)) &&
+      [...url.searchParams.keys()].every(key => key === "lang" || (account && key === "next"));
     if (staticPage) {
       const { default: documents } = await import("virtual:astro-static");
       const mode = parseUiLocale(url.searchParams.get("lang")) ? "lang" : "auto";
-      const response = new Response(documents[`${runtime.uiLocale}/${mode}${url.pathname}`], {
+      let html = documents[`${runtime.uiLocale}/${mode}${url.pathname}`];
+      if (account) {
+        const next = sanitizeRedirectPath(url.searchParams.get("next"), url.pathname === "/forgot-password" ? "/login" : "/");
+        // The form's value is an HTML attribute. Links and island props use
+        // the encoded form. Replace in one pass so input never becomes a slot.
+        const attribute = next.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+        const encoded = encodeURIComponent(next).replaceAll("'", "%27");
+        html = html.replace(/(%2F|\/)__viprpg_return__/g, (_, prefix) => prefix === "/" ? attribute : encoded);
+      }
+      const response = new Response(html, {
         headers: { "Content-Type": "text/html; charset=utf-8", "Server-Timing": "astro;desc=static" },
       });
       return withAnalytics(runtime, response);
     }
-    if (!url.search && ["/catalogs", "/creators", "/resources"].includes(url.pathname)) {
-      const { renderIndex } = await import("./worker/astro-documents");
-      return withAnalytics(runtime, await renderIndex(runtime, url.pathname));
-    }
-    if (publicDocumentRoute(url)) {
+    if (publicDocumentRoute(url) && (url.pathname !== "/games" || catalogRouteEnabled(runtime.env, "games"))) {
+      if (!runtime.env.PUBLIC_READ_MODELS && ["/catalogs", "/creators", "/resources"].includes(url.pathname)) {
+        const { renderIndex } = await import("./worker/astro-documents");
+        return withAnalytics(runtime, await renderIndex(runtime, url.pathname));
+      }
       runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
       const response = runtime.env.PUBLIC_READ_MODELS
         ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}${url.search}`)

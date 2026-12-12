@@ -49,19 +49,21 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
       : section === "users" ? "users" : section === "creators" ? "creators" : "characters";
     const visible = id ? ` AND EXISTS(SELECT 1 FROM ${table} WHERE id=?1${section === "creators" ? " AND public_at IS NOT NULL" :
       section === "users" ? " AND status IN ('active','deleted')" : ""})` : "";
-    const forumStamp = section === "discussions" ? "COALESCE((SELECT revision FROM forum_document_revisions WHERE topic_id=?1),0)" :
+    const forumStamp = section === "discussions" && id ? "COALESCE((SELECT revision FROM forum_document_revisions WHERE topic_id=?1),0)" :
       section === "users" ? "d.profile_sources_revision || '/' || d.forum_revision || '/' || COALESCE((SELECT revision FROM profile_page_revisions WHERE user_id=?1),0)" :
-      !section || section === "explore" ? "d.forum_revision" : "0";
+      !section || section === "explore" || section === "discussions" ? "d.forum_revision" : "0";
     const started = Date.now();
-    const revision = section === "discussions" || (section === "characters" && !id) ? "d.shared_display_revision" : "d.revision";
+    const home = !section || section === "explore";
+    const revision = (section === "games" && !id) || home ? "d.revision || '/' || d.library_revision" :
+      ((section === "discussions" && id) || (section === "characters" && !id)) ? "d.shared_display_revision" : "d.revision";
     const state = await this.env.DB.prepare(`SELECT ${revision} AS revision,c.revision AS catalog,t.revision AS taxonomy,${forumStamp} AS forum
       FROM public_document_revision d,public_catalog_revision c,character_index_revision t
       WHERE d.id=1 AND c.id=1 AND t.id=1${visible}`)
-      .bind(...(id ? [id] : [])).first<{ revision: number; catalog: number; taxonomy: number; forum: number }>();
+      .bind(...(id ? [id] : [])).first<{ revision: string | number; catalog: number; taxonomy: number; forum: string | number }>();
     const gateMs = Date.now() - started;
     const render = async () => {
       if (import.meta.env.PROD && state && !url.search) {
-        if (!id) {
+        if (!id && section !== "games" && section !== "discussions") {
           const { renderIndex } = await import("./astro-documents");
           return renderIndex(runtime, url.pathname);
         }
@@ -76,7 +78,11 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     if (!state) return render();
 
     // Anonymous homepage draws also change at UTC midnight.
-    const stamp = [runtime.publicDocumentVersion, state.revision, section === "discussions" ? 0 : state.catalog, state.taxonomy, state.forum, !section || section === "explore" ? Math.floor(Date.now() / 86400000) : 0].join("/");
+    const day = home || (section === "discussions" && !id) ? Math.floor(Date.now() / 86400000) : 0;
+    const version = [runtime.publicDocumentVersion, state.revision, section === "discussions" ? 0 : state.catalog,
+      state.taxonomy, day].join("/");
+    if (home) runtime.homeWorksVersion = version;
+    const stamp = version + "/" + state.forum;
     const key = `public-html/v1/${runtime.uiLocale}${url.pathname.replace(/\/$/, "")}${url.search ? "/variants/" + encodeURIComponent(url.search.slice(1)) : ""}/index.html`;
     const saved = await this.ctx.storage.get<DocumentState>("document");
     if (saved?.stamp === stamp && await this.countsMatch(runtime, saved)) {

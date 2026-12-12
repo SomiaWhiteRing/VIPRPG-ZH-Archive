@@ -1,7 +1,7 @@
 // Only canonical public browsing options can identify a reusable document.
 export function publicDocumentRoute(url: URL) {
   const path = url.pathname;
-  if (!url.search && ["/", "/explore", "/characters"].includes(path)) return { section: path.slice(1), id: 0 };
+  if (!url.search && ["/", "/explore", "/characters", "/games", "/discussions", "/catalogs", "/creators", "/resources"].includes(path)) return { section: path.slice(1), id: 0 };
   const m = /^\/(games|creators|characters|discussions|play|users)\/([1-9]\d*)(\/works)?$/.exec(path);
   if (!m || (m[3] && m[1] !== "characters") || !Number.isSafeInteger(Number(m[2]))) return null;
   if (url.search) {

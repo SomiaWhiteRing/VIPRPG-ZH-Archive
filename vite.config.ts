@@ -55,6 +55,10 @@ export default defineConfig({
           const key = name.replaceAll("\\", "/").match(/^(.+)\/index\.html$/)?.[1];
           if (key) documents[key] = readFileSync(`${root}/${name}`, "utf8");
         }
+        for (const name of ["LANGUAGE", "THEME", "HEAD", "CONTENT", "STATE"]) {
+          if (documents.frame?.split("__PAGE_" + name + "__").length !== 2)
+            this.error("Invalid Astro document template slot: " + name);
+        }
         return "export default " + JSON.stringify(documents);
       },
     },

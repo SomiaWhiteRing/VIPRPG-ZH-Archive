@@ -4,7 +4,7 @@ import { loadCreatorDetail } from "../app/creators/[id]/detail.server";
 import { loadCharacterDetail } from "../app/characters/[id]/detail.server";
 import { renderDocument } from "virtual:astro-documents";
 import { readHomePage } from "../app/.server/home-page-data";
-import { readCharacterIndex } from "../app/.server/db/character-index";
+import { characterIndexStamp, readCharacterIndex } from "../app/.server/db/character-index";
 import { readCreatorsPage } from "../app/.server/creators-page";
 import { listCatalogs } from "../app/.server/db/catalogs";
 import { listPublicResources } from "../app/.server/resources/data";
@@ -14,7 +14,7 @@ const loaders = { games: loadGameDetail, creators: loadCreatorDetail, characters
 export async function renderIndex(runtime: AppRuntime, path: string) {
   const locale = runtime.uiLocale;
   const data = path === "/" || path === "/explore" ? { locale, ...await readHomePage(runtime) }
-    : path === "/characters" ? { locale, data: await readCharacterIndex(runtime), query: "", canEdit: false, canEditIndex: false }
+    : path === "/characters" ? { locale, stamp: await characterIndexStamp(runtime), data: await readCharacterIndex(runtime), query: "", canEdit: false, canEditIndex: false }
     : path === "/creators" ? await readCreatorsPage(runtime, {})
     : path === "/catalogs" ? { locale, catalogs: await listCatalogs(runtime), isLoggedIn: false }
     : path === "/resources" ? { locale, resources: await listPublicResources(runtime) }

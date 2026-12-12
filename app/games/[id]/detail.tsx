@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import type { WorkFavoriteUpdate } from "@/lib/user-tags";
 import { DetailPageLayout, DetailPageShell } from "@/app/components/ui/detail-page-layout";
 import { WorkOverviewSidebar } from "@/app/components/work/work-overview-sidebar";
@@ -108,7 +109,9 @@ export function GameDetail({ data, children, castCount, relationCount }: {
                 </div>
               ) : null}
               {work.description ? (
-                <WorkDescription key={work.description} description={work.description} />
+                <SharedSection name="work-description" inputs={work.description}>
+                  <WorkDescription key={work.description} description={work.description} />
+                </SharedSection>
               ) : (
                 <p className="text-sm text-muted">{t("work.noDescription")}</p>
               )}
@@ -144,7 +147,9 @@ export function GameDetail({ data, children, castCount, relationCount }: {
                     {t("work.galleryCount", { count: media.length })}
                   </span>
                 </div>
-                <WorkMediaGallery items={media} title={title} />
+                <SharedSection name="work-gallery" inputs={[media, title]}>
+                  <WorkMediaGallery items={media} title={title} />
+                </SharedSection>
               </section>
             ) : null}
 

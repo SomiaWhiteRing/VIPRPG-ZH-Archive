@@ -6,7 +6,7 @@ import { Island, type DocumentLocation } from "./island";
 
 const forms = { login: LoginForm, register: RegisterForm, "forgot-password": ForgotPasswordForm };
 
-export function AccountForm({ page, nextPath, ...location }: DocumentLocation & { page: keyof typeof forms; nextPath: string }) {
+export function AccountForm({ page, encodedNext, ...location }: DocumentLocation & { page: keyof typeof forms; encodedNext: string }) {
   const Form = forms[page];
-  return <Island {...location}><ToastProvider><Form params={{}} nextPath={nextPath} /></ToastProvider></Island>;
+  return <Island {...location}><ToastProvider><Form params={{}} nextPath={decodeURIComponent(encodedNext)} /></ToastProvider></Island>;
 }

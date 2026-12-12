@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
@@ -17,6 +18,8 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 export default function GameDetailPage() {
   const data = useLoaderData<typeof loader>();
   return <GameDetail data={data} castCount={data.work.characters.length} relationCount={data.relationCards.length}>
-    <GameCredits work={data.work} relationCards={data.relationCards} />
+    <SharedSection name="work-credits" inputs={[data.work.id, data.work.characters, data.relationCards]}>
+      <GameCredits work={data.work} relationCards={data.relationCards} />
+    </SharedSection>
   </GameDetail>;
 }

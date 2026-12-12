@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
@@ -1013,55 +1014,57 @@ export function DiscussionWorkspace({
                   <span className="hidden w-[72px] shrink-0 lg:block">{t("work.stats.viewsShort")}</span>
                   <span className="w-[96px] shrink-0">{t("forum.active")}</span>
                 </div>
-                {visibleTopics.map((item) => (
-                  <article
-                    className="grid min-w-0 grid-cols-1 gap-2 border-b border-border py-4 hover:bg-[#e1ece5] focus-within:bg-[#e1ece5] dark:hover:bg-primary/15 dark:focus-within:bg-primary/15 md:grid-cols-[minmax(0,1fr)_72px_96px] md:items-center lg:grid-cols-[minmax(0,1fr)_72px_72px_96px]"
-                    key={item.id}
-                  >
-                    <div className="min-w-0 flex-1">
-                      {item.tags.length > 0 || item.featured || item.pinned || item.locked || item.saged ? (
-                        <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-[3px] text-sm leading-[21px]">
-                          {item.tags.map((tag) => (
-                            <DiscussionTagLink key={tag.id} tag={tag} />
-                          ))}
-                          {item.featured || item.pinned || item.locked || item.saged ? (
-                            <TopicStatus topic={item} compact />
+                <SharedSection name="topic-list" inputs={[listHref, visibleTopics, visibleTopics.map(item => isPostAuthorHidden(item.lastAuthor?.id))]}>
+                  {visibleTopics.map((item) => (
+                    <article
+                      className="grid min-w-0 grid-cols-1 gap-2 border-b border-border py-4 hover:bg-[#e1ece5] focus-within:bg-[#e1ece5] dark:hover:bg-primary/15 dark:focus-within:bg-primary/15 md:grid-cols-[minmax(0,1fr)_72px_96px] md:items-center lg:grid-cols-[minmax(0,1fr)_72px_72px_96px]"
+                      key={item.id}
+                    >
+                      <div className="min-w-0 flex-1">
+                        {item.tags.length > 0 || item.featured || item.pinned || item.locked || item.saged ? (
+                          <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-[3px] text-sm leading-[21px]">
+                            {item.tags.map((tag) => (
+                              <DiscussionTagLink key={tag.id} tag={tag} />
+                            ))}
+                            {item.featured || item.pinned || item.locked || item.saged ? (
+                              <TopicStatus topic={item} compact />
+                            ) : null}
+                          </div>
+                        ) : null}
+                        <Link
+                          className="line-clamp-2 wrap-anywhere text-base font-bold leading-6 text-foreground hover:text-primary"
+                          to={forumHref(`/discussions/${item.id}`, {
+                            from: listHref === "/discussions" ? null : listHref,
+                          })}
+                        >
+                          {item.title}
+                        </Link>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs leading-[18px] text-muted">
+                          <ForumAuthorName author={item.author} />
+                          <span className="inline-flex flex-wrap items-center gap-x-1.5 md:hidden">
+                            <span>{t("forum.replyCount", { count: item.replies })}</span>
+                            <Timestamp liveOnly value={item.activeAt} format="duration" />
+                          </span>
+                          {item.lastAuthor && !isPostAuthorHidden(item.lastAuthor.id) ? (
+                            <span className="hidden md:inline">
+                              {t("forum.lastReply")}
+                              <ForumAuthorName author={item.lastAuthor} />
+                            </span>
                           ) : null}
                         </div>
-                      ) : null}
-                      <Link
-                        className="line-clamp-2 wrap-anywhere text-base font-bold leading-6 text-foreground hover:text-primary"
-                        to={forumHref(`/discussions/${item.id}`, {
-                          from: listHref === "/discussions" ? null : listHref,
-                        })}
-                      >
-                        {item.title}
-                      </Link>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs leading-[18px] text-muted">
-                        <ForumAuthorName author={item.author} />
-                        <span className="inline-flex flex-wrap items-center gap-x-1.5 md:hidden">
-                          <span>{t("forum.replyCount", { count: item.replies })}</span>
-                          <Timestamp value={item.activeAt} format="duration" />
-                        </span>
-                        {item.lastAuthor && !isPostAuthorHidden(item.lastAuthor.id) ? (
-                          <span className="hidden md:inline">
-                            {t("forum.lastReply")}
-                            <ForumAuthorName author={item.lastAuthor} />
-                          </span>
-                        ) : null}
                       </div>
-                    </div>
-                    <span className="hidden w-[72px] shrink-0 text-right font-mono text-sm tabular-nums md:block">
-                      {item.replies}
-                    </span>
-                    <span className="hidden w-[72px] shrink-0 text-right font-mono text-sm tabular-nums lg:block">
-                      {item.views}
-                    </span>
-                    <span className="hidden w-[96px] shrink-0 text-right text-muted md:flex md:items-center md:justify-end">
-                      <Timestamp value={item.activeAt} format="duration" className="leading-5" />
-                    </span>
-                  </article>
-                ))}
+                      <span className="hidden w-[72px] shrink-0 text-right font-mono text-sm tabular-nums md:block">
+                        {item.replies}
+                      </span>
+                      <span className="hidden w-[72px] shrink-0 text-right font-mono text-sm tabular-nums lg:block">
+                        {item.views}
+                      </span>
+                      <span className="hidden w-[96px] shrink-0 text-right text-muted md:flex md:items-center md:justify-end">
+                        <Timestamp liveOnly value={item.activeAt} format="duration" className="leading-5" />
+                      </span>
+                    </article>
+                  ))}
+                </SharedSection>
               </section>
             ) : (
               <EmptyState
@@ -1313,14 +1316,14 @@ function ForumFloorView({
       <div className="min-w-0 flex-1">
         {hidePost && <span className="font-mono text-xs text-muted">#{post.postNumber}</span>}
         {!hidePost && (post.body !== null ? (
-          <>
-            <ForumImages
-              diceKey={`${topic.id}/${post.postNumber}`}
-              body={post.body || (post.images.length ? "" : t("forum.imagesRemoved"))}
-              images={post.images}
-              emojis={emojis}
-            />
-          </>
+          <SharedSection name="forum-post" inputs={[topic.id, post.postNumber, post.body, post.images, emojis]}>
+              <ForumImages
+                diceKey={`${topic.id}/${post.postNumber}`}
+                body={post.body || (post.images.length ? "" : t("forum.imagesRemoved"))}
+                images={post.images}
+                emojis={emojis}
+              />
+          </SharedSection>
         ) : (
           <p className="text-sm text-muted">
             {post.state === "deleted"

@@ -1,3 +1,4 @@
+import { SharedSection } from "./documents/section";
 import { pageMetaDescriptors } from "@/lib/ui/page-metadata";
 import { copyFaceEmojis } from "@/app/components/emojis/client";
 import type { MetaFunction } from "react-router";
@@ -69,6 +70,7 @@ export default function App() {
 }
 
 function Workspace() {
+  const { pathname } = useLocation();
   const { session, embedded, analytics } = useLoaderData<typeof loader>();
   const inFrame = useSyncExternalStore(subscribeFrame, frameSnapshot, () => embedded);
   const navigate = useNavigate();
@@ -115,7 +117,7 @@ function Workspace() {
           <Outlet />
         </div>
       ) : <Outlet />}
-      {!inFrame && !hideSiteFooter ? <SiteFooter /> : null}
+      {!inFrame && !hideSiteFooter ? <SharedSection name="footer" inputs={/^\/discussions(?:\/|$)/.test(pathname)}><SiteFooter /></SharedSection> : null}
     </InboxIndicator>
   );
 }

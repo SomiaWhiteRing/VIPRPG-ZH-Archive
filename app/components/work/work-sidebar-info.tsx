@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { InfoRow } from "@/app/components/ui/info-row";
 import { Button } from "@/app/components/ui/button";
@@ -95,134 +96,138 @@ export function WorkSidebarInfo({
   }, [filesExpanded]);
 
   return (
-    <div>
-      <dl className="m-0">
-        {work.aliases.length ? (
-          <InfoRow label={t("work.sidebar.aliases")}>{locale === "en" ? new Intl.ListFormat(locale).format(work.aliases) : work.aliases.join("、")}</InfoRow>
-        ) : null}
-        {work.genre ? <InfoRow label={t("work.sidebar.genre")}><Link className="font-medium text-secondary hover:underline" to={`/games?${new URLSearchParams({ genre: work.genre })}`}>{work.genre}</Link></InfoRow> : null}
-        {work.referenceDuration ? (
-          <InfoRow label={t("library.duration")}>
-            {WORK_REFERENCE_DURATIONS.some(value => value === work.referenceDuration) ? (
-              <Link
-                className="font-medium text-secondary hover:underline"
-                rel="nofollow"
-                to={`/games?${new URLSearchParams({ duration: work.referenceDuration })}`}
-              >
-                {referenceDurationLabel(work.referenceDuration, locale)}
-              </Link>
-            ) : work.referenceDuration}
-          </InfoRow>
-        ) : null}
-        <InfoRow label={t("work.sidebar.engine")}>
-          <Link
-            className="font-medium text-secondary hover:underline"
-            rel="nofollow"
-            to={`/games?${new URLSearchParams({ engine: work.engineFamily })}`}
-          >
-            {engineLabel(work.engineFamily, locale)}
-          </Link>
-        </InfoRow>
-        <InfoRow label={t("library.language")}>
-          <Link
-            className="font-medium text-secondary hover:underline"
-            rel="nofollow"
-            to={`/games?${new URLSearchParams({ language: work.language })}`}
-          >
-            {languageLabel(work.language, locale)}
-          </Link>
-        </InfoRow>
-        {work.originalReleaseDate && work.originalReleasePrecision !== "unknown" ? (
-          <InfoRow label={t("library.release")} mono>
-            {work.originalReleaseDate}
-          </InfoRow>
-        ) : null}
-        {current?.sourceUrl ? (
-          <InfoRow label={t("work.sidebar.releaseLink")}>
-            <a
-              className="font-medium text-secondary hover:underline"
-              href={current.sourceUrl}
-              rel="noreferrer"
-              target="_blank"
-            >
-              {current.sourceUrl}
-            </a>
-          </InfoRow>
-        ) : null}
-      </dl>
-
-      <p className="my-[0.65rem] mb-[0.35rem] font-mono text-xs tracking-[0.08em] text-muted">
-        {t("work.sidebar.credits")}
-      </p>
-      <dl className="m-0">
-        {!work.creators.some((creator) => creator.roleKey === "author") ? (
-          <InfoRow label={t("search.scopes.creators")}>VIPPER</InfoRow>
-        ) : null}
-        {work.creators.map((creator) => (
-          <InfoRow
-            key={`${creator.id}-${creator.roleKey}`}
-            label={creator.roleLabel || creatorRoleLabel(creator.roleKey, locale)}
-          >
+    <SharedSection name="work-sidebar" inputs={[current, work.aliases, work.creators, work.engineFamily, work.language,
+      work.genre, work.referenceDuration, work.moreInfo, work.maintainers, work.originalReleaseDate,
+        work.originalReleasePrecision, sizeBytes, includePlayer]}>
+      <div>
+        <dl className="m-0">
+          {work.aliases.length ? (
+            <InfoRow label={t("work.sidebar.aliases")}>{locale === "en" ? new Intl.ListFormat(locale).format(work.aliases) : work.aliases.join("、")}</InfoRow>
+          ) : null}
+          {work.genre ? <InfoRow label={t("work.sidebar.genre")}><Link className="font-medium text-secondary hover:underline" to={`/games?${new URLSearchParams({ genre: work.genre })}`}>{work.genre}</Link></InfoRow> : null}
+          {work.referenceDuration ? (
+            <InfoRow label={t("library.duration")}>
+              {WORK_REFERENCE_DURATIONS.some(value => value === work.referenceDuration) ? (
+                <Link
+                  className="font-medium text-secondary hover:underline"
+                  rel="nofollow"
+                  to={`/games?${new URLSearchParams({ duration: work.referenceDuration })}`}
+                >
+                  {referenceDurationLabel(work.referenceDuration, locale)}
+                </Link>
+              ) : work.referenceDuration}
+            </InfoRow>
+          ) : null}
+          <InfoRow label={t("work.sidebar.engine")}>
             <Link
               className="font-medium text-secondary hover:underline"
-              to={`/creators/${creator.id}`}
+              rel="nofollow"
+              to={`/games?${new URLSearchParams({ engine: work.engineFamily })}`}
             >
-              {creator.displayName}
+              {engineLabel(work.engineFamily, locale)}
             </Link>
           </InfoRow>
-        ))}
-        {work.moreInfo.map((item, index) => (
-          <InfoRow key={`more-info-${index}`} label={item.title}>
-            <span className="whitespace-pre-wrap">{item.body}</span>
+          <InfoRow label={t("library.language")}>
+            <Link
+              className="font-medium text-secondary hover:underline"
+              rel="nofollow"
+              to={`/games?${new URLSearchParams({ language: work.language })}`}
+            >
+              {languageLabel(work.language, locale)}
+            </Link>
           </InfoRow>
-        ))}
-      </dl>
+          {work.originalReleaseDate && work.originalReleasePrecision !== "unknown" ? (
+            <InfoRow label={t("library.release")} mono>
+              {work.originalReleaseDate}
+            </InfoRow>
+          ) : null}
+          {current?.sourceUrl ? (
+            <InfoRow label={t("work.sidebar.releaseLink")}>
+              <a
+                className="font-medium text-secondary hover:underline"
+                href={current.sourceUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                {current.sourceUrl}
+              </a>
+            </InfoRow>
+          ) : null}
+        </dl>
 
-      {current ? (
-        <div className="mt-[0.65rem]">
-          <Button
-            variant="ghost"
-            aria-controls={filesId}
-            aria-expanded={filesExpanded}
-            className="min-h-0 gap-1 rounded-none px-0 py-1 font-mono text-xs font-normal tracking-[0.08em] text-muted hover:bg-transparent hover:text-foreground [&_svg]:size-3"
-            onClick={() => {
-              filesToggled.current = true;
-              setFilesExpanded((expanded) => !expanded);
-            }}
-            type="button"
-          >
-            <ChevronRight
-              aria-hidden
-              className={`shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${filesExpanded ? "rotate-90" : ""}`}
-              size={12}
-            />
-            {t("work.sidebar.fileInfo")}
-          </Button>
-          <div
-            className={`grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none ${filesExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
-            id={filesId}
-            inert={!filesExpanded}
-            aria-hidden={!filesExpanded}
-          >
-            <div className="min-h-0 overflow-hidden">
-              <dl className="m-0 pt-[0.35rem]">
-                <InfoRow label={t("work.sidebar.files")} mono>
-                  {t("work.sidebar.fileCount", { count: current.totalFiles + (includePlayer && current.usesSharedPlayer && sizeBytes !== null ? 1 : 0) - (!includePlayer && current.embeddedPlayerSizeBytes > 0 ? 1 : 0) })}
-                </InfoRow>
-                <InfoRow label={t("work.sidebar.size")} mono>
-                  {sizeBytes === null ? t("work.download.unavailable") : formatBytes(sizeBytes)}
-                </InfoRow>
-                {peopleInfo}
-                {current.publishedAt ? (
-                  <InfoRow label={t("work.sidebar.archived")} mono>
-                    {current.publishedAt.slice(0, 10)}
+        <p className="my-[0.65rem] mb-[0.35rem] font-mono text-xs tracking-[0.08em] text-muted">
+          {t("work.sidebar.credits")}
+        </p>
+        <dl className="m-0">
+          {!work.creators.some((creator) => creator.roleKey === "author") ? (
+            <InfoRow label={t("search.scopes.creators")}>VIPPER</InfoRow>
+          ) : null}
+          {work.creators.map((creator) => (
+            <InfoRow
+              key={`${creator.id}-${creator.roleKey}`}
+              label={creator.roleLabel || creatorRoleLabel(creator.roleKey, locale)}
+            >
+              <Link
+                className="font-medium text-secondary hover:underline"
+                to={`/creators/${creator.id}`}
+              >
+                {creator.displayName}
+              </Link>
+            </InfoRow>
+          ))}
+          {work.moreInfo.map((item, index) => (
+            <InfoRow key={`more-info-${index}`} label={item.title}>
+              <span className="whitespace-pre-wrap">{item.body}</span>
+            </InfoRow>
+          ))}
+        </dl>
+
+        {current ? (
+          <div className="mt-[0.65rem]">
+            <Button
+              variant="ghost"
+              aria-controls={filesId}
+              aria-expanded={filesExpanded}
+              className="min-h-0 gap-1 rounded-none px-0 py-1 font-mono text-xs font-normal tracking-[0.08em] text-muted hover:bg-transparent hover:text-foreground [&_svg]:size-3"
+              onClick={() => {
+                filesToggled.current = true;
+                setFilesExpanded((expanded) => !expanded);
+              }}
+              type="button"
+            >
+              <ChevronRight
+                aria-hidden
+                className={`shrink-0 transition-transform duration-300 ease-in-out motion-reduce:transition-none ${filesExpanded ? "rotate-90" : ""}`}
+                size={12}
+              />
+              {t("work.sidebar.fileInfo")}
+            </Button>
+            <div
+              className={`grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none ${filesExpanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+              id={filesId}
+              inert={!filesExpanded}
+              aria-hidden={!filesExpanded}
+            >
+              <div className="min-h-0 overflow-hidden">
+                <dl className="m-0 pt-[0.35rem]">
+                  <InfoRow label={t("work.sidebar.files")} mono>
+                    {t("work.sidebar.fileCount", { count: current.totalFiles + (includePlayer && current.usesSharedPlayer && sizeBytes !== null ? 1 : 0) - (!includePlayer && current.embeddedPlayerSizeBytes > 0 ? 1 : 0) })}
                   </InfoRow>
-                ) : null}
-              </dl>
+                  <InfoRow label={t("work.sidebar.size")} mono>
+                    {sizeBytes === null ? t("work.download.unavailable") : formatBytes(sizeBytes)}
+                  </InfoRow>
+                  {peopleInfo}
+                  {current.publishedAt ? (
+                    <InfoRow label={t("work.sidebar.archived")} mono>
+                      {current.publishedAt.slice(0, 10)}
+                    </InfoRow>
+                  ) : null}
+                </dl>
+              </div>
             </div>
           </div>
-        </div>
-      ) : peopleInfo ? <dl className="m-0 mt-[0.65rem]">{peopleInfo}</dl> : null}
-    </div>
+        ) : peopleInfo ? <dl className="m-0 mt-[0.65rem]">{peopleInfo}</dl> : null}
+      </div>
+    </SharedSection>
   );
 }

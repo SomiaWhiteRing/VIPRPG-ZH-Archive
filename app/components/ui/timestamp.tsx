@@ -29,12 +29,14 @@ function subscribe(listener: () => void) {
 
 const getSnapshot = () => now;
 
-export function Timestamp({ value, className, format = "relative" }: {
+export function Timestamp({ value, className, format = "relative", liveOnly = false }: {
   value: string;
   className?: string;
   format?: "relative" | "duration";
+  liveOnly?: boolean;
 }) {
-  const serverTime = useRouteLoaderData<typeof rootLoader>("root")?.serverTime ?? null;
+  const root = useRouteLoaderData<typeof rootLoader>("root");
+  const serverTime = liveOnly ? null : root?.serverTime ?? null;
   const locale = useUiLocale();
   // SSR and hydration share the serialized time before the live clock takes over.
   const currentTime = useSyncExternalStore(subscribe, getSnapshot, () => serverTime) ?? serverTime;

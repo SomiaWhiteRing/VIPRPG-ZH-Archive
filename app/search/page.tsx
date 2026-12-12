@@ -37,8 +37,10 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 };
 
 export default function SearchPage() {
-  const { counts, discussions, query, scope, page, result, directory } =
-    useLoaderData<typeof loader>();
+  return <SearchView {...useLoaderData<typeof loader>()} />;
+}
+
+export function SearchView({ counts, discussions, query, scope, page, result, directory }: Awaited<ReturnType<typeof loader>>) {
   const t = useMessages();
   const locale = useNavigationLocale();
   const uiLocale = useUiLocale();

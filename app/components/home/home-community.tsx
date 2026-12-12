@@ -1,3 +1,4 @@
+import { SharedSection } from "@/app/documents/section";
 import { useMessages } from "@/lib/i18n/react";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import type { ReactNode } from "react";
@@ -33,27 +34,29 @@ export function HomeCommunity({ topics, className, banner }: { topics: HomeForum
         </Link>
       </div>
       {topics.length ? (
-        <ul className="grid min-[561px]:grid-cols-2 min-[561px]:gap-x-7 min-[851px]:grid-cols-1">
-          {topics.map((topic) => (
-            <li className="min-w-0 border-b border-border" key={topic.id}>
-              <Link
-                className="group block py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                to={`/discussions/${topic.id}`}
-              >
-                <h3 className="text-sm leading-7 font-medium wrap-anywhere group-hover:text-primary">
-                  {topic.title}
-                </h3>
-                <p className="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-xs leading-relaxed text-muted">
-                  <span className="wrap-anywhere">{topic.authorName}</span>
-                  <span>{t("forum.replyCount", { count: topic.replies })}</span>
-                  {topic.tagName ? (
-                    <span className="wrap-anywhere">{topic.tagName}</span>
-                  ) : null}
-                </p>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <SharedSection name="home-topics" inputs={topics}>
+          <ul className="grid min-[561px]:grid-cols-2 min-[561px]:gap-x-7 min-[851px]:grid-cols-1">
+            {topics.map((topic) => (
+              <li className="min-w-0 border-b border-border" key={topic.id}>
+                <Link
+                  className="group block py-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  to={`/discussions/${topic.id}`}
+                >
+                  <h3 className="text-sm leading-7 font-medium wrap-anywhere group-hover:text-primary">
+                    {topic.title}
+                  </h3>
+                  <p className="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-xs leading-relaxed text-muted">
+                    <span className="wrap-anywhere">{topic.authorName}</span>
+                    <span>{t("forum.replyCount", { count: topic.replies })}</span>
+                    {topic.tagName ? (
+                      <span className="wrap-anywhere">{topic.tagName}</span>
+                    ) : null}
+                  </p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </SharedSection>
       ) : (
         <EmptyState
           title={t("home.noTopics")}

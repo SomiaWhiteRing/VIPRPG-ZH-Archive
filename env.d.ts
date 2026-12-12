@@ -4,6 +4,7 @@ declare module "virtual:astro-static" {
   export default documents;
 }
 declare module "virtual:astro-documents" {
+  export function renderPage(frame: string, state: unknown): Promise<string>;
   export function renderDocument(request: Request, locals: { data: unknown }): Promise<Response>;
 }
 declare module "virtual:games-shells" {

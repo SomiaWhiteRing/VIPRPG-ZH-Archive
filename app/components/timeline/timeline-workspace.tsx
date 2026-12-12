@@ -5,7 +5,7 @@ import { preserveUiLocale, UI_LOCALE_PARAM, withoutUiLocale, type UiLocale } fro
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useSyncExternalStore, useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useLocation, useNavigate, useNavigation, useRevalidator, useRouteLoaderData } from "react-router";
 import { ChevronDown, Globe, RefreshCw, Settings, Trash2, Users } from "lucide-react";
 import type { loader as rootLoader } from "@/app/root";
@@ -126,11 +126,16 @@ export function TimelineWorkspace(props: Props) {
   return <TimelineWorkspaceContent key={`${props.viewerId}:${location.pathname}?${withoutUiLocale(location.search)}`} {...props} />;
 }
 
+const subscribeFeed = () => () => {};
+
 function TimelineWorkspaceContent({ page, viewerId, settings, basePath, kind, view = "all", profile = false, showAuthor = true, readOnlyInteractions = false, expandReplies = true, canCompose = false, canPublish = false, hasCursor = false, focused = false, initialReplies, targetReplyId = null, inboxItemId }: Props) {
   const t = useMessages();
   const locale = useUiLocale();
   const root = useRouteLoaderData<typeof rootLoader>("root");
   const isPostAuthorHidden = useIsPostAuthorHidden();
+  // Keep the initial events in HTML. The rest of a personal feed is already
+  // in the private page data and needs no extra request on hydration.
+  const interactive = useSyncExternalStore(subscribeFeed, () => true, () => false);
   const visibleItems = page.items.filter(item => {
     if (!isPostAuthorHidden(item.actor.id)) return true;
     if (item.kind === "status") return expandReplies && item.replyCount > 0;
@@ -263,7 +268,7 @@ function TimelineWorkspaceContent({ page, viewerId, settings, basePath, kind, vi
       <>
         <section aria-label={t("timeline.feed.feed")} aria-busy={revalidator.state !== "idle"} className="overflow-hidden rounded-xl border border-border bg-card">
           {!visibleItems.length ? <EmptyState variant="plain" className="p-4" title={kind ? t("timeline.feed.emptyKind") : view === "following" ? t("timeline.feed.emptyFriends") : mine || profile ? t("timeline.feed.empty") : t("timeline.feed.emptyPublic")} /> : (
-            groupTimelineDays(visibleItems, root?.serverTime, locale).map((group) => <section key={group.date} aria-label={group.label}>
+            groupTimelineDays(!interactive && viewerId && !focused ? visibleItems.slice(0, 5) : visibleItems, root?.serverTime, locale).map((group) => <section key={group.date} aria-label={group.label}>
               <h2 className="m-0 border-b border-border bg-muted/5 px-3 py-2 text-xs font-medium text-muted sm:px-4"><time dateTime={group.date}>{group.label}</time></h2>
               <ol className="m-0 list-none divide-y divide-border/60 p-0">
                 {group.entries.map(({ item, olderRenames }, index) => {

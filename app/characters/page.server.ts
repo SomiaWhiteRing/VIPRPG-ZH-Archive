@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { readCharacterIndex } from "@/app/.server/db/character-index";
+import { characterIndexStamp, readCharacterIndex } from "@/app/.server/db/character-index";
 import { routeInput } from "@/app/.server/route-input";
 import { runtimeContext } from "@/app/.server/router-context";
 import { CHARACTER_EDIT_PERMISSIONS, CHARACTER_INDEX_PERMISSIONS, hasPermission } from "@/lib/authz/permissions";
@@ -23,5 +23,5 @@ export async function loader(args: LoaderFunctionArgs) {
     hasPermission(currentUser, permission),
   );
 
-  return { locale: runtime.uiLocale, query, data, canEdit, canEditIndex };
+  return { locale: runtime.uiLocale, query, data, canEdit, canEditIndex, stamp: await characterIndexStamp(runtime) };
 }

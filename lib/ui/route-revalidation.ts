@@ -29,6 +29,13 @@ export const shouldRevalidatePermissionPanel: ShouldRevalidateFunction = ({
 
 export const shouldRevalidateRoot: ShouldRevalidateFunction = args => {
   const { currentUrl, nextUrl, formMethod } = args;
+  // Read-only filters change the leaf's result, not the viewer. A locale
+  // change, explicit refresh or mutation still reloads the root session.
+  if ((!formMethod || formMethod.toUpperCase() === "GET") &&
+      currentUrl.pathname === nextUrl.pathname && currentUrl.search !== nextUrl.search &&
+      currentUrl.searchParams.get("lang") === nextUrl.searchParams.get("lang") &&
+      /^\/(?:games|tags|search|characters|creators|discussions|(?:characters|creators)\/\d+\/works|users\/\d+\/(?:history|favorites|catalogs|connections|timeline|comments|discussions))$/.test(nextUrl.pathname))
+    return false;
   if (!formMethod && currentUrl.pathname === gyokuroStatsPath && nextUrl.pathname === gyokuroStatsPath
     && currentUrl.search !== nextUrl.search) {
     const current = rootSearchParams(currentUrl.pathname, currentUrl.search);

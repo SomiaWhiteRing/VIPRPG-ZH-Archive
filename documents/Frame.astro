@@ -1,9 +1,5 @@
 ---
-import { stringify } from "devalue";
-import { renderToReadableStream } from "react-dom/server";
-import { application, type PageState } from "@/app/documents/application";
 import { applicationClassName, documentBodyClassName } from "@/app/documents/chrome";
-import { DEFAULT_COLOR_THEME } from "@/lib/account-preferences";
 import "@/app/globals.css";
 import "@/app/admin/admin.css";
 import "@/app/admin/users/users.css";
@@ -12,30 +8,20 @@ import "@/app/material-search/page.css";
 import "@/app/sea/sea.css";
 import "@/app/components/ui/precision-date-picker.css";
 
-const state = Astro.locals.data as PageState;
-const root = state.loaderData.root;
-const { element, tags, links } = await application(state);
-const stream = await renderToReadableStream(element);
-await stream.allReady;
-const markup = await new Response(stream).text();
-const payload = stringify(state);
+const { locale, head, content } = Astro.props;
 ---
 <!doctype html>
-<html lang={state.locale} data-theme={root?.session?.preferences.colorTheme ?? DEFAULT_COLOR_THEME}>
+<html lang={locale ?? "__PAGE_LANGUAGE__"} data-theme="__PAGE_THEME__">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    {root?.publicDocument && root.analytics && <meta name="viprpg-edge-context" content="" />}
-    {tags.map(tag => "title" in tag ? <title>{tag.title}</title>
-      : "href" in tag ? <link rel="canonical" href={tag.href} />
-      : <meta name={tag.name} content={tag.content} />)}
-    {links.map(link => <link {...link} />)}
+    <Fragment set:html={head ?? "__PAGE_HEAD__"} />
     <link rel="stylesheet" href="/assets/fonts/site-fonts-5af26311f0c39afc.css" />
     <link rel="icon" href="/icon/windI.png" />
   </head>
   <body class={documentBodyClassName}>
-    <div id="application" class={applicationClassName} set:html={markup} />
-    <script type="application/json" id="page-state" is:inline set:html={payload}></script>
+    <div id="application" class={applicationClassName} set:html={content ?? "__PAGE_CONTENT__"} />
+    <script type="application/json" id="page-state" is:inline set:html="__PAGE_STATE__"></script>
     <script>
       import { parse } from "devalue";
       import { hydrateRoot } from "react-dom/client";
@@ -55,6 +41,11 @@ const payload = stringify(state);
       }
       root.addEventListener("click", holdLink);
       try {
+        const index = state.loaderData["characters/page"];
+        if (index && index.data === null) {
+          const { readInitialIndex } = await import("@/app/characters/index-client");
+          index.data = readInitialIndex().data;
+        }
         const { element } = await application(state);
         hydrateRoot(root, element);
       } finally {

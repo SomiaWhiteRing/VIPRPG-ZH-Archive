@@ -1,12 +1,23 @@
 ---
 import Layout from "../Layout.astro";
 import { Characters } from "@/app/documents/character-index";
+import { createElement } from "react";
+import { renderToReadableStream } from "react-dom/server";
 import { translate } from "@/lib/i18n/core";
 
-const { data } = Astro.locals;
+const data = Astro.locals.data;
 const location = { path: Astro.url.pathname, locale: data.locale };
 const metadata = { title: translate(data.locale, "character.index"), description: translate(data.locale, "character.description") };
+const stream = await renderToReadableStream(createElement(Characters, { location, data }));
+await stream.allReady;
+const markup = await new Response(stream).text();
 ---
 <Layout location={location} metadata={metadata}>
-  <Characters client:load location={location} data={data} />
+  <div id="character-browser" style="display:contents" set:html={markup} />
+  <script is:inline id="character-index" type="application/json"
+    set:html={JSON.stringify({ stamp: data.stamp, data: data.data }).replaceAll("<", "\\u003c")} />
+  <script>
+    import { mountCharacterIndex } from "@/app/documents/character-index";
+    mountCharacterIndex(document.getElementById("character-browser")!);
+  </script>
 </Layout>
