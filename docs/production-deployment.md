@@ -30,7 +30,7 @@
 
 ### 下载流单变量对照
 
-`DOWNLOAD_CORE_BYTES=true` 启用 Core Pack 内存条目直写 ZIP 缓冲。省略该变量或设为 `false` 使用原有流包装。两组使用同一 ZIP 布局、强 ETag 和缓存槽位，按相同归档、播放器、缓存层与取消偏移比较 invocation CPU。达到每日净节省 28 秒的门槛后再评估后续下载改造。
+`DOWNLOAD_CORE_BYTES` 省略或为 `true` 时，Core Pack 内存条目直接写入 ZIP 缓冲。显式设为 `false` 仅恢复 Core Pack 的流包装，不能回退整个下载引擎。新引擎的聚合块与成品段共用原有槽位，不要求数据迁移或预热。按相同归档、播放器、缓存层与取消偏移比较 invocation CPU，分别记录完整交付、续传、取消、实际 R2 GET 及写入次数。[本地基准](./download-engine-benchmark.md)不能替代线上同流量对照。
 
 ## 单人 GitHub 发布
 

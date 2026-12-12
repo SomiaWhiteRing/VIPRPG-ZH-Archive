@@ -1,11 +1,119 @@
 import { sha256Hex } from "../lib/sha256.ts";
 // A disposable, cross-colo cache of hot ZIP variants. Direct-mapped segments
 // bound storage to 4 GiB even with concurrent writers.
-import { downloadCacheMaxBytes, downloadCacheMaxAgeMs, downloadCacheMinR2Gets, downloadCachePrefix, isDownloadCacheSlotKey } from "../lib/archive/download.ts";
+import { downloadCacheMaxBytes, downloadCacheMaxAgeMs, downloadCacheMinR2Gets, downloadCachePrefix, downloadZipBuilderVersion, isDownloadCacheSlotKey } from "../lib/archive/download.ts";
 
 // Store only slot names, never another request's I/O or streams. At most 256
 // entries per bucket. Other isolates still rely on recent-object protection.
 const pendingWrites = new WeakMap();
+
+// Small files are expensive to reopen individually. Store their local ZIP
+// records together, omitting the gaps occupied by large blobs and Player.exe.
+// The canonical paths include the ordinary download's game root. Web layouts
+// without that prefix can still read the payloads at the same block offsets.
+const blockBytes = 4 * 1024 * 1024;
+export const smallBlobBytes = 32 * 1024;
+const blockSlots = 64;
+const encoder = new TextEncoder();
+
+export function planDownloadBlocks(entries, manifestHash, ordinary, gameRoot) {
+  const blocks = [];
+  let block;
+  let previous = -1;
+  for (const entry of entries) {
+    const offset = ordinary ? entry.webOffset : entry.dataStart;
+    if (offset === undefined || entry.storage.kind !== "blob" || !entry.size || entry.size > smallBlobBytes) continue;
+    // Cross-profile reuse requires the same ordering of main files.
+    if (offset <= previous) return [];
+    previous = offset;
+    const path = !ordinary && gameRoot ? encoder.encode(gameRoot + "/" + entry.path) : entry.pathBytes;
+    const size = 30 + path.length + entry.size;
+    if (!block || block.size + size > blockBytes) {
+      const index = blocks.length;
+      // Reuse the existing v4 key space and GC. Never allocate a second cache
+      // namespace, even during an upgrade. Segment reads require cacheDigest.
+      const slot = 256 - blockSlots + (parseInt(manifestHash.slice(-8), 16) + index) % blockSlots;
+      block = { key: downloadCachePrefix + slot.toString(16) + ".zip",
+        identity: `small-v1/${downloadZipBuilderVersion}/${manifestHash}/${index}`,
+        size: 0, count: 0 };
+      blocks.push(block);
+    }
+    entry.block = block;
+    entry.blockOffset = block.size;
+    entry.blockPath = path;
+    block.size += size;
+    block.count++;
+  }
+  return blocks;
+}
+
+// One active buffer per download. R2 is consulted only when a segment really
+// needs building. Reads, writes and metadata failures all have a source fallback.
+export async function openDownloadBlock(storage, plan) {
+  const { bucket, blocks } = storage;
+  const current = { plan, filled: 0 };
+  const span = blocks.selected.get(plan);
+  if (!span) return current;
+  const length = span.end - span.start;
+  let object;
+  try {
+    object = await bucket.get(plan.key, length === plan.size ? undefined : { range: { offset: span.start, length } });
+    if (object?.customMetadata?.smallBlock === plan.identity && object.size === plan.size &&
+        new Date(object.uploaded).getTime() > Date.now() - downloadCacheMaxAgeMs) {
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      if (bytes.length === length) {
+        current.bytes = bytes;
+        current.start = span.start;
+      }
+      return current;
+    }
+    await object?.body?.cancel();
+  } catch {
+    return current;
+  }
+  // Partial reads never fetch extra source files to warm a block.
+  if (length === plan.size && !blocks.outputSlots.has(plan.key) &&
+      (!object || Date.now() - new Date(object.uploaded).getTime() >= 60_000)) {
+    current.capture = new Uint8Array(plan.size);
+  }
+  return current;
+}
+
+// Only probe a block when the request spans several of its file bodies.
+// Reserve a GET and a possible PUT without spending the cold fallback budget.
+export function selectDownloadBlocks(storage, cache, size, range, bucket, metrics) {
+  const selected = new Map();
+  for (const [plan, span] of storage.spans) {
+    if (plan.count < 32 || span.count < 8 || storage.cacheBudget < 2) continue;
+    selected.set(plan, span);
+    storage.cacheBudget -= 2;
+  }
+  if (!selected.size) return;
+  const outputSlots = new Set();
+  const start = Math.floor((range?.start ?? 0) / downloadCacheMaxBytes);
+  const end = Math.floor((range?.end ?? size - 1) / downloadCacheMaxBytes);
+  for (let i = start; i <= end; i++) outputSlots.add(downloadCacheSegment(cache, i * downloadCacheMaxBytes).objectKey);
+  storage.blocks = { selected, outputSlots, bucket, metrics };
+}
+
+export async function commitDownloadBlock(bucket, current) {
+  const { plan, capture } = current;
+  current.capture = null;
+  let pending = pendingWrites.get(bucket);
+  if (!pending) pendingWrites.set(bucket, pending = new Set());
+  if (pending.has(plan.key)) return;
+  pending.add(plan.key);
+  try {
+    await bucket.put(plan.key, capture, {
+      httpMetadata: { contentType: "application/octet-stream" },
+      customMetadata: { smallBlock: plan.identity },
+    });
+  } catch (error) {
+    console.warn("Small file block cache put failed", error?.message ?? error);
+  } finally {
+    pending.delete(plan.key);
+  }
+}
 
 export async function hotDownloadCache(db, cacheKey, estimatedR2GetCount = 0) {
   const row = estimatedR2GetCount >= downloadCacheMinR2Gets ? null : await db.prepare(
@@ -208,8 +316,7 @@ export async function webPlayCacheSource(bucket, request, layout, range, budget,
 export async function createCachedDownloadStream(bucket, readBucket, cache, zipSize, range, build, estimatedR2GetCount, ctx, metrics) {
   const start = range?.start ?? 0;
   const end = range?.end ?? zipSize - 1;
-  const parts = [];
-  for (let offset = start; offset <= end;) {
+  async function probe(offset) {
     const part = { start: offset, end: Math.min(end, (Math.floor(offset / downloadCacheMaxBytes) + 1) * downloadCacheMaxBytes - 1) };
     const slot = downloadCacheSegment(cache, offset);
     let object;
@@ -224,14 +331,25 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
     } catch (error) {
       console.warn("Shared download segment metadata failed", error?.message ?? error);
     }
-    parts.push({ part, slot, object, prefetchedHead, prefetchedAt });
-    offset = part.end + 1;
+    return { part, slot, object, prefetchedHead, prefetchedAt };
+  }
+  // Preserve the all-hit response header. Once one slot is missing the
+  // answer is known; probe remaining slots only as the consumer advances.
+  const parts = [];
+  let next = start;
+  while (next <= end) {
+    const candidate = await probe(next);
+    parts.push(candidate);
+    next = candidate.part.end + 1;
+    if (!candidate.object) break;
   }
   const { readable, writable } = new FixedLengthStream(end - start + 1);
   const writer = writable.getWriter();
   const completion = (async () => {
     try {
-      for (const { part, slot, object, prefetchedHead, prefetchedAt } of parts) {
+      for (let index = 0, offset = start; offset <= end; index++) {
+        const { part, slot, object, prefetchedHead, prefetchedAt } = parts[index] ?? await probe(offset);
+        offset = part.end + 1;
         let cached;
         try {
           cached = object && await readSlot(readBucket, { digest: cache.digest, ...slot }, "GET",
@@ -243,38 +361,13 @@ export async function createCachedDownloadStream(bucket, readBucket, cache, zipS
         } catch (error) {
           console.warn("Shared download segment read failed", error?.message ?? error);
         }
-        let response;
-        let built;
-        if (cached) {
-          response = new Response(cached.body);
-        } else {
-          built = build(part);
-          // Attach a rejection handler before awaiting storage metadata.
-          built.completion.catch(() => undefined);
-          // A failed conditional read can mean the slot changed after planning.
-          const freshHead = !object && Date.now() - prefetchedAt < 500
-            ? prefetchedHead : undefined;
-          response = await cacheDownloadResponse(bucket, { digest: cache.digest, slots: [slot] },
-            new Response(built.readable, { headers: { "Content-Length": String(part.end - part.start + 1) } }),
-            estimatedR2GetCount, zipSize, part, ctx, freshHead);
-        }
-        const reader = response.body.getReader();
-        let delivered = 0;
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            delivered += value.byteLength;
-            if (delivered > part.end - part.start + 1) throw new Error("Cached ZIP segment overflow");
-            await writer.write(value);
-            if (cached) metrics.cachedBytes += value.byteLength;
-          }
-          if (delivered !== part.end - part.start + 1) throw new Error("Cached ZIP segment underflow");
-          if (built) await built.completion;
-        } catch (error) {
-          await reader.cancel(error).catch(() => undefined);
-          throw error;
-        } finally { reader.releaseLock(); }
+        const length = part.end - part.start + 1;
+        // A failed conditional read can mean the slot changed after planning.
+        const freshHead = !object && Date.now() - prefetchedAt < 500 ? prefetchedHead : undefined;
+        const cacheWriter = cached ? null : await openSegmentWriter(bucket, { digest: cache.digest, slots: [slot] },
+          length, estimatedR2GetCount, zipSize, part, ctx, freshHead);
+        await pumpSegment(writer, cacheWriter, length, () => cached ? { readable: cached.body } : build(part));
+        if (cached) metrics.cachedBytes += length;
       }
       await writer.close();
     } catch (error) {
@@ -305,13 +398,12 @@ export async function writeDownloadCache(bucket, cache, response, estimatedR2Get
   }
 }
 
-export async function cacheDownloadResponse(bucket, cache, response, estimatedR2GetCount, zipSize, range, ctx, prefetchedHead) {
-  const size = Number(response.headers.get("Content-Length"));
+async function openSegmentWriter(bucket, cache, size, estimatedR2GetCount, zipSize, range, ctx, prefetchedHead) {
   const slot = cache.slots.find((candidate) => size > 0 && size <= candidate.maxBytes);
-  if (!slot) return response;
+  if (!slot) return null;
   let pending = pendingWrites.get(bucket);
   if (!pending) pendingWrites.set(bucket, pending = new Set());
-  if (pending.has(slot.objectKey)) return response;
+  if (pending.has(slot.objectKey)) return null;
   pending.add(slot.objectKey);
   try {
     // Avoid replacing a freshly completed object across isolates. Also preserve
@@ -320,54 +412,71 @@ export async function cacheDownloadResponse(bucket, cache, response, estimatedR2
     const age = object ? Date.now() - new Date(object.uploaded).getTime() : Infinity;
     const interval = cachedInterval(object, cache, slot.maxBytes);
     if (age < 1000 || (object?.customMetadata?.cacheDigest !== cache.digest && age < 60_000) ||
+        (object?.customMetadata?.smallBlock && age < 3600_000) ||
         (interval && interval.start <= (range?.start ?? 0) && interval.end >= (range?.end ?? zipSize - 1))) {
       pending.delete(slot.objectKey);
-      return response;
+      return null;
     }
   } catch (error) {
     pending.delete(slot.objectKey);
     console.warn("Shared download cache write check failed", error?.message ?? error);
-    return response;
+    return null;
   }
   const cached = new FixedLengthStream(size);
   const writer = cached.writable.getWriter();
-  const reader = response.body.getReader();
-  let caching = true;
-  ctx.waitUntil(writeDownloadCache(bucket, { digest: cache.digest, ...slot }, new Response(cached.readable, { headers: response.headers }),
+  ctx.waitUntil(writeDownloadCache(bucket, { digest: cache.digest, ...slot },
+    new Response(cached.readable, { headers: { "Content-Length": String(size) } }),
     estimatedR2GetCount, zipSize, range).catch(async (error) => {
-    caching = false;
     await writer.abort(error).catch(() => undefined);
     console.warn("Shared download cache put failed", error?.message ?? error);
   }).finally(() => pending.delete(slot.objectKey)));
-  // Response.clone()/tee lets the faster consumer buffer the entire ZIP for a
-  // slow client. Pull at the pace of both consumers instead, including big ZIPs.
-  const body = new ReadableStream({
-    async pull(controller) {
-      try {
+  return writer;
+}
+
+// Both consumers apply backpressure. A ZIP producer writes directly into the
+// public stream; a cached or externally supplied segment already has a reader.
+export async function pumpSegment(writer, cacheWriter, length, source) {
+  let delivered = 0;
+  let reader;
+  const sink = {
+    async write(value) {
+      delivered += value.byteLength;
+      if (delivered > length) throw new Error("Cached ZIP segment overflow");
+      await writer.write(value);
+      if (cacheWriter) await cacheWriter.write(value).catch(() => { cacheWriter = null; });
+    },
+  };
+  try {
+    const segment = source();
+    if (segment.writeTo) {
+      await segment.writeTo(sink);
+    } else {
+      reader = segment.readable.getReader();
+      for (;;) {
         const { value, done } = await reader.read();
-        if (done) {
-          if (caching) await writer.close().catch(() => { caching = false; });
-          reader.releaseLock();
-          controller.close();
-        } else {
-          if (caching) await writer.write(value).catch(() => { caching = false; });
-          controller.enqueue(value);
-        }
-      } catch (error) {
-        controller.error(error);
-        await Promise.allSettled([reader.cancel(error), writer.abort(error)]);
+        if (done) break;
+        await sink.write(value);
       }
-    },
-    async cancel(reason) {
-      await Promise.allSettled([reader.cancel(reason), writer.abort(reason)]);
-    },
-  });
-  // An ordinary ReadableStream makes workerd use chunked encoding even when
-  // Content-Length was supplied. Preserve the length at the public response.
+      await segment.completion;
+    }
+    if (delivered !== length) throw new Error("Cached ZIP segment underflow");
+    await cacheWriter?.close().catch(() => undefined);
+  } catch (error) {
+    await Promise.allSettled([reader?.cancel(error), cacheWriter?.abort(error)]);
+    throw error;
+  } finally {
+    reader?.releaseLock();
+  }
+}
+
+export async function cacheDownloadResponse(bucket, cache, response, estimatedR2GetCount, zipSize, range, ctx, prefetchedHead) {
+  const size = Number(response.headers.get("Content-Length"));
+  const cacheWriter = await openSegmentWriter(bucket, cache, size, estimatedR2GetCount, zipSize, range, ctx, prefetchedHead);
+  if (!cacheWriter) return response;
   const delivered = new FixedLengthStream(size);
-  ctx.waitUntil(body.pipeTo(delivered.writable).catch((error) => {
-    console.warn("Shared download response stream failed", error?.message ?? error);
-  }));
+  const writer = delivered.writable.getWriter();
+  ctx.waitUntil(pumpSegment(writer, cacheWriter, size, () => ({ readable: response.body }))
+    .then(() => writer.close(), error => writer.abort(error)).finally(() => writer.releaseLock()));
   return new Response(delivered.readable, { status: response.status, headers: response.headers });
 }
 

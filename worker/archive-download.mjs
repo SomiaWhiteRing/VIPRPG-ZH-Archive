@@ -9,7 +9,10 @@ import {
   shouldSkipWebPlayLocalWrite,
 } from "../lib/archive/web-play-local-policy.ts";
 import { webPlayDownloadProfile, legacyWebPlayDownloadProfile, downloadWithoutPlayerProfile, shouldSkipWebPlayDownloadFile } from "../lib/archive/web-play-download-policy.ts";
-import { hotDownloadCache, readDownloadCache, createCachedDownloadStream, webPlayCacheSource } from "./download-cache.mjs";
+import {
+  hotDownloadCache, readDownloadCache, createCachedDownloadStream, webPlayCacheSource,
+  planDownloadBlocks, selectDownloadBlocks, openDownloadBlock, commitDownloadBlock, smallBlobBytes, pumpSegment,
+} from "./download-cache.mjs";
 import { loadRequestSession } from "../app/.server/auth/request-auth.ts";
 import { workReadCondition } from "../app/.server/db/work-visibility.ts";
 
@@ -260,17 +263,31 @@ async function handleArchiveDownload(request, env, ctx, access) {
       - Math.floor((range?.start ?? 0) / downloadCacheMaxBytes) + 1 : 0;
     // Allow for segment boundary reopens plus HEAD/GET/PUT and their race guards.
     const storage = prepareZipRead(layout, bucket, player, range, parts * 5);
-    storage.directCoreBytes = env.DOWNLOAD_CORE_BYTES === "true";
+    storage.directCoreBytes = env.DOWNLOAD_CORE_BYTES !== "false";
+    if (storage.spans) selectDownloadBlocks(storage, sharedCache, zipSizeBytes, range, env.ARCHIVE_BUCKET, metrics);
     if (layout.webSize && !bypassDownloadCache) {
       const webRequest = downloadCacheRequest(request, { ...record, playerSha256: null }, webPlayDownloadProfile);
       storage.webCache = await webPlayCacheSource(bucket, webRequest, layout, range, storage.cacheBudget,
         downloadEtag({ ...record, playerSha256: null }, webPlayDownloadProfile), metrics);
     }
+    let edgeWriter;
+    if (!sharedCache && !range && !bypassDownloadCache && shouldTryWorkersCache(zipSizeBytes)) {
+      // Do not tee the ZIP: a faster cache consumer could pull the whole
+      // archive after the download stalled or the client disconnected.
+      const cacheStream = new FixedLengthStream(zipSizeBytes);
+      edgeWriter = cacheStream.writable.getWriter();
+      const cached = withDownloadCacheHeader(new Response(cacheStream.readable, { headers }),
+        "HIT", "public, max-age=31536000, immutable");
+      ctx.waitUntil(caches.default.put(cacheRequest, cached).catch(async error => {
+        await edgeWriter.abort(error).catch(() => undefined);
+        console.warn("Native download cache put failed", error?.message ?? error);
+      }));
+    }
     const zipStream = sharedCache
       ? await createCachedDownloadStream(env.ARCHIVE_BUCKET, bucket, sharedCache, zipSizeBytes, range,
-          (part) => createFixedLengthZipStream(layout, storage, part),
+          (part) => ({ writeTo: writer => writeZip(writer, layout, storage, part) }),
           record.estimatedR2GetCount, ctx, metrics)
-      : createFixedLengthZipStream(layout, storage, range);
+      : createFixedLengthZipStream(layout, storage, range, edgeWriter);
     if (sharedCache) {
       headers.set("X-Download-Cache-Tier", "r2-segments");
       if (zipStream.allCached) headers.set("X-Download-Cache", "HIT");
@@ -284,16 +301,6 @@ async function handleArchiveDownload(request, env, ctx, access) {
       responseSizeBytes: range ? range.end - range.start + 1 : zipSizeBytes,
       isRange: Boolean(range), metrics, startedAt, stage: "zip-stream",
     });
-
-    if (!sharedCache && !range && !bypassDownloadCache && shouldTryWorkersCache(zipSizeBytes)) {
-      ctx.waitUntil(
-        caches.default
-          .put(cacheRequest, withDownloadCacheHeader(response.clone(), "HIT", "public, max-age=31536000, immutable"))
-          .catch((error) => {
-            console.warn("Native download cache put failed", error?.message ?? error);
-          }),
-      );
-    }
 
     return response;
   } catch (error) {
@@ -505,8 +512,12 @@ async function downloadLayout(request, bucket, record, profile, player, ctx, key
       usesSharedPlayer: Boolean(manifest.archiveVersion.sharedPlayer),
       corePacks: new Map(manifest.corePacks.map(({ id, sha256 }) => [id, { sha256 }])),
       estimatedR2GetCount: estimateR2GetCount(manifest, files) + (player ? 1 : 0) };
+    layout.blocks = ordinary || profile === webPlayDownloadProfile
+      ? planDownloadBlocks(layout.entries, record.manifestSha256, ordinary, manifest.archiveVersion.gameRoot)
+      : [];
     // Conservative metadata budget, including object overhead and retained strings.
     layout.weight = layout.entries.reduce((sum, entry) => sum + 512 + entry.pathBytes.length +
+      (entry.block ? 48 + (entry.blockPath === entry.pathBytes ? 0 : entry.blockPath.length + 64) : 0) +
       2 * (entry.path.length + (entry.storage.entry?.length ?? 0) + (entry.storage.packId?.length ?? 0)),
     512 + layout.corePacks.size * 256);
     if (layout.weight <= zipLayoutCacheMaxBytes) {
@@ -570,7 +581,7 @@ class BlobReadCache {
   async open(sha256, size, range, reused) {
     // Reuse admitted bytes even when no budget remains for another entry.
     const cached = !range && this.promises.get(sha256);
-    if (cached) return streamBytes(await cached);
+    if (cached) return cached;
     if (range || !reused || !this.shouldCache(size)) {
       const object = await this.bucket.get(blobKey(sha256), range ? { range } : undefined);
 
@@ -582,6 +593,7 @@ class BlobReadCache {
         throw new Error(`Blob size mismatch for ${sha256}: expected ${size}, got ${object.size}`);
       }
 
+      if ((range?.length ?? size) <= smallBlobBytes) return new Uint8Array(await object.arrayBuffer());
       return object.body;
     }
 
@@ -594,7 +606,7 @@ class BlobReadCache {
     promise.catch(() => undefined);
     this.promises.set(sha256, promise);
 
-    return streamBytes(await promise);
+    return promise;
   }
 
   shouldCache(size) {
@@ -673,9 +685,17 @@ function prepareZipRead(layout, bucket, player, range, cacheOperations = 0) {
   let lastLocal = firstLocal;
   const storage = { bucket, player, corePacks: layout.corePacks,
     corePackCache: new Map(), corePackEntries: new Map(), blobReadCache: new BlobReadCache(bucket) };
+  if (cacheOperations && layout.blocks.length && (!range || range.end - range.start + 1 >= 256 * 1024))
+    storage.spans = new Map();
   let sourceReadUpperBound = 0;
   while (lastLocal < entries.length && (!range || entries[lastLocal].localHeaderOffset <= range.end)) {
     const entry = entries[lastLocal++];
+    if (storage.spans && entry.block) {
+      let span = storage.spans.get(entry.block);
+      if (!span) storage.spans.set(entry.block, span = { start: entry.blockOffset, count: 0 });
+      span.end = entry.blockOffset + 30 + entry.blockPath.length + entry.size;
+      span.count++;
+    }
     if (range && (entry.size === 0 || entry.dataStart > range.end || entry.dataStart + entry.size <= range.start)) continue;
     // Count each blob/player opening. Repeated blobs may exceed the byte cache
     // budget; partially covered files cannot reuse it. Core packs are fetched once each.
@@ -697,13 +717,15 @@ function prepareZipRead(layout, bucket, player, range, cacheOperations = 0) {
   return storage;
 }
 
-function createFixedLengthZipStream(layout, storage, range) {
-  const firstLocal = range ? firstOverlappingEntry(layout.entries, range.start, (entry) => entry.dataStart + entry.size) : 0;
-  const lastLocal = range ? firstOverlappingEntry(layout.entries, range.end, (entry) => entry.localHeaderOffset) : layout.entries.length;
+function createFixedLengthZipStream(layout, storage, range, edgeWriter) {
   // The entire request's source budget was checked before opening a body.
   const { readable, writable } = new FixedLengthStream(range ? range.end - range.start + 1 : layout.size);
   const writer = writable.getWriter();
-  const completion = writeZip(writer, layout, storage, range, firstLocal, lastLocal)
+  const writing = edgeWriter
+    ? pumpSegment(writer, edgeWriter, layout.size, () => ({ writeTo: sink => writeZip(sink, layout, storage, range) }))
+    : writeZip(writer, layout, storage, range);
+  const completion = writing
+    .then(() => writer.close())
     .catch(async (error) => {
       await writer.abort(error).catch(() => undefined);
       throw error;
@@ -713,8 +735,11 @@ function createFixedLengthZipStream(layout, storage, range) {
   return { readable, completion };
 }
 
-async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
+async function writeZip(writer, layout, storage, range) {
+  const firstLocal = range ? firstOverlappingEntry(layout.entries, range.start, (entry) => entry.dataStart + entry.size) : 0;
+  const lastLocal = range ? firstOverlappingEntry(layout.entries, range.end, (entry) => entry.localHeaderOffset) : layout.entries.length;
   const { entries } = layout;
+  const blocks = storage.blocks;
   const openPromises = new Map();
   let nextToPrefetch = firstLocal;
   let buffer = new Uint8Array(zipWriteBufferBytes);
@@ -746,9 +771,35 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
     if (start < end) return emit(start === 0 && end === bytes.byteLength ? bytes : bytes.subarray(start, end));
   }
 
+  // A 16 MiB segment boundary can split a file. Only a gap-free sequence
+  // from the first payload through the last is eligible for a cache PUT.
+  function capture(entry, header, bytes, offset) {
+    const active = blocks?.active;
+    if (!active?.capture || active.plan !== entry.block) return;
+    const at = entry.blockOffset + 30 + entry.blockPath.length + offset - entry.dataStart;
+    if (active.filled === entry.blockOffset && offset === entry.dataStart) {
+      const local = header && entry.blockPath === entry.pathBytes ? header :
+        localFileHeader(entry.blockPath, entry.crc32, entry.size, entry.dosTime, entry.dosDate);
+      active.capture.set(local, active.filled);
+      active.filled += local.length;
+    }
+    if (at !== active.filled) {
+      active.capture = null;
+      return;
+    }
+    active.capture.set(bytes, at);
+    active.filled += bytes.length;
+    if (active.filled === active.plan.size) return commitDownloadBlock(blocks.bucket, active);
+  }
+
   function prefetchThrough(exclusiveIndex) {
     while (nextToPrefetch < lastLocal && nextToPrefetch < exclusiveIndex) {
       const entry = entries[nextToPrefetch];
+      // Do not speculatively open hundreds of source objects behind a hit.
+      if (blocks && entry.block) {
+        if (entry.block !== blocks.active?.plan) break;
+        if (blocks.active.bytes) { nextToPrefetch++; continue; }
+      }
       const dataStart = entry.dataStart;
       const dataEnd = dataStart + entry.size;
       if (!range || (entry.size > 0 && dataStart <= range.end && dataEnd > range.start)) {
@@ -766,14 +817,58 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
 
   try {
     for (let index = firstLocal; index < lastLocal; index += 1) {
+      const entry = entries[index];
+      const { pathBytes, dosTime, dosDate, localHeaderOffset } = entry;
+      let header;
+      // Send the first header before waiting for either the block or its
+      // source blobs. The cached run below then starts at the file body.
+      if (blocks && entry.block && index === firstLocal && (!range || entry.dataStart > range.start)) {
+        header = localFileHeader(pathBytes, entry.crc32, entry.size, dosTime, dosDate);
+        const pending = write(header, localHeaderOffset);
+        if (pending) await pending;
+        await flush();
+      }
+      if (blocks && entry.block) {
+        if (blocks.active?.plan !== entry.block) blocks.active = await openDownloadBlock(storage, entry.block);
+        const bytes = blocks.active.bytes;
+        if (bytes) {
+          let from = entry.blockOffset - blocks.active.start;
+          let offset = localHeaderOffset;
+          if (entry.blockPath !== pathBytes) {
+            // A different root changes the header only; the body is identical.
+            if (!header) {
+              const pending = write(localFileHeader(pathBytes, entry.crc32, entry.size, dosTime, dosDate), offset);
+              if (pending) await pending;
+            }
+            from += 30 + entry.blockPath.length;
+            offset = entry.dataStart;
+          } else {
+            // Adjacent STORE records have no descriptors or absolute offsets.
+            // Transfer the entire run, clipped to the requested ZIP range.
+            while (index + 1 < lastLocal && entries[index + 1].block === entry.block) index++;
+          }
+          const end = entries[index].dataStart + entries[index].size;
+          const lo = Math.max(header ? entry.dataStart : offset, range?.start ?? 0);
+          const hi = Math.min(end, (range?.end ?? end) + 1);
+          if (hi > lo) {
+            // Bound progress between cancellation/backpressure checks even
+            // when thousands of adjacent records collapse into one run.
+            for (let at = lo; at < hi; at += 256 * 1024) {
+              const stop = Math.min(hi, at + 256 * 1024);
+              const pending = emit(bytes.subarray(from + at - offset, from + stop - offset));
+              if (pending) await pending;
+              blocks.metrics.cachedBytes += stop - at;
+            }
+          }
+          nextToPrefetch = Math.max(index + 1, nextToPrefetch);
+          continue;
+        }
+      }
       prefetchThrough(index + zipEntryOpenPrefetch);
 
-      const entry = entries[index];
-
-      const { pathBytes, dosTime, dosDate, localHeaderOffset } = entry;
-
-      if (!range || entry.dataStart > range.start) {
-        const pending = write(localFileHeader(pathBytes, entry.crc32, entry.size, dosTime, dosDate), localHeaderOffset);
+      if (!header && (!range || entry.dataStart > range.start)) {
+        header = localFileHeader(pathBytes, entry.crc32, entry.size, dosTime, dosDate);
+        const pending = write(header, localHeaderOffset);
         if (pending) await pending;
       }
       // Deliver the first available ZIP bytes before awaiting the first object.
@@ -791,6 +886,8 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
         openPromises.delete(index);
         if (source instanceof Uint8Array) {
           if (source.byteLength !== expectedSize) throw new Error(`ZIP entry size mismatch for ${entry.path}: expected ${expectedSize}, got ${source.byteLength}`);
+          const saving = capture(entry, header, source, offset);
+          if (saving) await saving;
           const writing = write(source, offset);
           if (writing) await writing;
           continue;
@@ -808,6 +905,8 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
             const chunk = normalizeChunk(result.value);
             actualSize += chunk.byteLength;
             if (actualSize > expectedSize) throw new Error(`ZIP entry exceeded requested length: ${entry.path}`);
+            const saving = capture(entry, header, chunk, offset);
+            if (saving) await saving;
             const writing = write(chunk, offset);
             if (writing) await writing;
             offset += chunk.byteLength;
@@ -849,7 +948,6 @@ async function writeZip(writer, layout, storage, range, firstLocal, lastLocal) {
   if (ending) await ending;
   const flushing = flush();
   if (flushing) await flushing;
-  await writer.close();
 }
 
 async function openZipEntry(entry, storage, range) {
