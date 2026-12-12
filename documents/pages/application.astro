@@ -41,8 +41,26 @@ const payload = stringify(state);
       import { hydrateRoot } from "react-dom/client";
       import { application } from "@/app/documents/application";
       const state = parse(document.getElementById("page-state")!.textContent!);
-      const { element } = await application(state);
-      hydrateRoot(document.getElementById("application")!, element);
+      const root = document.getElementById("application")!;
+      // The browser can fire load while the matched view chunks are still
+      // downloading. Replay a normal link click once React owns the root.
+      const pending: { link?: HTMLAnchorElement } = {};
+      function holdLink(event: MouseEvent) {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.altKey || event.shiftKey || !(event.target instanceof Element)) return;
+        const link = event.target.closest<HTMLAnchorElement>("a[data-discover][href]");
+        if (!link || link.target || link.hasAttribute("download") || link.origin !== location.origin) return;
+        event.preventDefault();
+        pending.link = link;
+      }
+      root.addEventListener("click", holdLink);
+      try {
+        const { element } = await application(state);
+        hydrateRoot(root, element);
+      } finally {
+        root.removeEventListener("click", holdLink);
+        pending.link?.click();
+      }
     </script>
   </body>
 </html>
