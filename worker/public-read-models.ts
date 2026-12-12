@@ -1,9 +1,7 @@
 import { publicDocumentRoute } from "./public-document-route";
 import { DurableObject } from "cloudflare:workers";
-import { RouterContextProvider } from "react-router";
-import { productionDocumentHandler } from "../app/.server/document-handler";
+import { applicationDocument } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
-import { runtimeContext } from "../app/.server/router-context";
 import { loadCharacterIndex } from "../app/.server/db/character-index";
 import { viewCounts } from "../app/.server/views/service";
 import type { StatKind } from "../lib/view-stats";
@@ -62,10 +60,18 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
       .bind(...(id ? [id] : [])).first<{ revision: number; catalog: number; taxonomy: number; forum: number }>();
     const gateMs = Date.now() - started;
     const render = async () => {
-      const context = new RouterContextProvider();
-      context.set(runtimeContext, runtime);
-      const { handler } = await productionDocumentHandler();
-      return handler(request, context);
+      if (import.meta.env.PROD && state && !url.search) {
+        if (!id) {
+          const { renderIndex } = await import("./astro-documents");
+          return renderIndex(runtime, url.pathname);
+        }
+        if (url.pathname === `/${section}/${id}` && (section === "games" || section === "characters" || section === "creators")) {
+          const { renderDetail } = await import("./astro-documents");
+          const document = await renderDetail(runtime, section, String(id));
+          if (document) return document;
+        }
+      }
+      return applicationDocument(runtime);
     };
     if (!state) return render();
 

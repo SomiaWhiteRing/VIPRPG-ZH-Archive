@@ -3,10 +3,6 @@ import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
-
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { listAccountRoleOptions } from "@/app/.server/db/permissions";
-import { runtimeContext } from "@/app/.server/router-context";
 import { Badge } from "@/app/components/ui/badge";
 import { Button } from "@/app/components/ui/button";
 import { Card } from "@/app/components/ui/card";
@@ -21,14 +17,10 @@ import { notifyInboxChanged } from "@/lib/inbox-events";
 import { cn } from "@/lib/ui/cn";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { useState, useTransition, type FormEvent } from "react";
-import { useLoaderData, useRevalidator, useSearchParams, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-export { shouldRevalidatePermissionPanel as shouldRevalidate } from "@/lib/ui/route-revalidation";
+import { useLoaderData, useRevalidator, useSearchParams, type MetaFunction } from "react-router";
+import type { loader } from "./page.server";
 
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await requireAccountUser(runtime, "/me/permissions");
-  return { locale: runtime.uiLocale, roles: await listAccountRoleOptions(runtime, user) };
-}
+export { shouldRevalidatePermissionPanel as shouldRevalidate } from "@/lib/ui/route-revalidation";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

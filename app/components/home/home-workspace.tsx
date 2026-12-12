@@ -10,30 +10,16 @@ import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageContainer } from "@/app/components/ui/page-container";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { useToast } from "@/app/components/ui/toast";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 
-export function HomeWorkspace({ recentWorks, recentOriginalWorks, randomWorks, recommendedWorks, topics }: HomePageData) {
+export function HomeWorkspace({ randomWorks, ...content }: HomePageData) {
+  return <HomeContent {...content} random={<RandomWorks randomWorks={randomWorks} />} />;
+}
+
+export function HomeContent({ recentWorks, recentOriginalWorks, recommendedWorks, topics, banner, random }:
+  Omit<HomePageData, "randomWorks"> & { banner?: ReactNode; random: ReactNode }) {
   const t = useMessages();
-  const [randomSelection, setRandomSelection] = useState(randomWorks);
-  const [randomBusy, setRandomBusy] = useState(false);
-  const toast = useToast();
-  useEffect(() => setRandomSelection(randomWorks), [randomWorks]);
-
-  async function refreshRandomWorks() {
-    if (randomBusy) return;
-    setRandomBusy(true);
-    try {
-
-      const result = await requestJson("/api/works/random") as { ok: boolean; works: GameCardSummary[]; detail?: string };
-
-      setRandomSelection(result.works);
-    } catch (error) {
-      toast.error(error instanceof Error ? error : t("home.randomFailure"));
-    } finally {
-      setRandomBusy(false);
-    }
-  }
   return (
     <PageContainer>
       <HomePageLayout
@@ -59,7 +45,7 @@ export function HomeWorkspace({ recentWorks, recentOriginalWorks, randomWorks, r
             <HomeWorkGrid works={recentWorks} prioritizeImages titleAs="h2" />
           </div>
         </section>}
-        sidebar={<HomeCommunity topics={topics} />}
+        sidebar={<HomeCommunity topics={topics} banner={banner} />}
       />
 
       <section
@@ -104,40 +90,66 @@ export function HomeWorkspace({ recentWorks, recentOriginalWorks, randomWorks, r
         </div>
       </section>
 
-      <section
-        className="mt-7 flex flex-col gap-4 border-t-2 border-foreground pt-5 min-[561px]:mt-8 min-[561px]:gap-5 min-[561px]:pt-6 min-[851px]:mt-11 min-[851px]:flex-row min-[851px]:gap-6 min-[1101px]:gap-8 scroll-mt-24"
-        id="random-works"
-        aria-labelledby="random-heading"
-      >
-        <div className="flex shrink-0 items-end justify-between gap-3 min-[851px]:block min-[851px]:w-[135px] min-[1101px]:w-[170px]">
-          <div className="min-w-0 wrap-anywhere">
-            <h2
-              className="text-2xl font-bold tracking-tight"
-              id="random-heading"
-            >
-              {t("home.random")}
-            </h2>
-          </div>
-          <Button
-            variant="ghost"
-            className="ml-auto min-h-0 rounded-none p-0 font-bold text-primary hover:bg-transparent hover:text-accent min-[851px]:mt-5"
-            type="button"
-            disabled={randomBusy}
-            aria-controls="random-work-grid"
-            onClick={() => void refreshRandomWorks()}
-          >
-            {t("home.shuffle")}
-          </Button>
-        </div>
-        <div
-          className="min-w-0 flex-1"
-          id="random-work-grid"
-          aria-busy={randomBusy}
-        >
-          <HomeWorkGrid singleRow works={randomSelection} />
-        </div>
-      </section>
+      {random}
     </PageContainer>
+  );
+}
+
+export function RandomWorks({ randomWorks }: Pick<HomePageData, "randomWorks">) {
+  const t = useMessages();
+  const [randomSelection, setRandomSelection] = useState(randomWorks);
+  const [randomBusy, setRandomBusy] = useState(false);
+  const toast = useToast();
+  useEffect(() => setRandomSelection(randomWorks), [randomWorks]);
+
+  async function refreshRandomWorks() {
+    if (randomBusy) return;
+    setRandomBusy(true);
+    try {
+
+      const result = await requestJson("/api/works/random") as { ok: boolean; works: GameCardSummary[]; detail?: string };
+
+      setRandomSelection(result.works);
+    } catch (error) {
+      toast.error(error instanceof Error ? error : t("home.randomFailure"));
+    } finally {
+      setRandomBusy(false);
+    }
+  }
+  return (
+    <section
+      className="mt-7 flex flex-col gap-4 border-t-2 border-foreground pt-5 min-[561px]:mt-8 min-[561px]:gap-5 min-[561px]:pt-6 min-[851px]:mt-11 min-[851px]:flex-row min-[851px]:gap-6 min-[1101px]:gap-8 scroll-mt-24"
+      id="random-works"
+      aria-labelledby="random-heading"
+    >
+      <div className="flex shrink-0 items-end justify-between gap-3 min-[851px]:block min-[851px]:w-[135px] min-[1101px]:w-[170px]">
+        <div className="min-w-0 wrap-anywhere">
+          <h2
+            className="text-2xl font-bold tracking-tight"
+            id="random-heading"
+          >
+            {t("home.random")}
+          </h2>
+        </div>
+        <Button
+          variant="ghost"
+          className="ml-auto min-h-0 rounded-none p-0 font-bold text-primary hover:bg-transparent hover:text-accent min-[851px]:mt-5"
+          type="button"
+          disabled={randomBusy}
+          aria-controls="random-work-grid"
+          onClick={() => void refreshRandomWorks()}
+        >
+          {t("home.shuffle")}
+        </Button>
+      </div>
+      <div
+        className="min-w-0 flex-1"
+        id="random-work-grid"
+        aria-busy={randomBusy}
+      >
+        <HomeWorkGrid singleRow works={randomSelection} />
+      </div>
+    </section>
   );
 }
 

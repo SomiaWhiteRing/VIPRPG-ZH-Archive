@@ -2,13 +2,6 @@ import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
-import { parsePageId, throwNotFound } from "@/app/.server/http/page-response";
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { getCreatorForAdminEdit } from "@/app/.server/db/creator-library";
-
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { StickySaveBar } from "@/app/admin/admin-list-controls";
 import { CreatorLinksEditor } from "@/app/components/creators/creator-links-editor";
 import { AvatarCropper } from "@/app/components/ui/avatar-cropper";
@@ -24,34 +17,10 @@ import { Textarea } from "@/app/components/ui/textarea";
 import { hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { creatorRoleLabel, workStatusLabel } from "@/lib/labels";
-import { type LoaderFunctionArgs, type MetaFunction, useLoaderData } from "react-router";
-
+import { type MetaFunction, useLoaderData } from "react-router";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
 import { useState } from "react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const { creatorId: rawCreatorId } = await params;
-  const creatorId = parsePageId(rawCreatorId);
-  const adminUser = await requirePagePermission(
-    runtime,
-    `/admin/creators/${creatorId}`,
-    "creator.metadata.update_any",
-  );
-  const creator = await getCreatorForAdminEdit(runtime, creatorId);
-
-  if (!creator) {
-    throwNotFound();
-  }
-
-  return {
-    adminUser: pickPageFields(adminUser, ["id", "status", "permissionKeys"]),
-    creator,
-    locale: runtime.uiLocale,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

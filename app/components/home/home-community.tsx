@@ -1,5 +1,6 @@
 import { useMessages } from "@/lib/i18n/react";
 import { EmptyState } from "@/app/components/ui/empty-state";
+import type { ReactNode } from "react";
 import { AndroidClientBanner } from "./android-client-banner";
 import { cn } from "@/lib/ui/cn";
 import type { HomeForumTopic } from "@/lib/forum-public";
@@ -12,7 +13,7 @@ const directoryLinks = [
   { href: "/catalogs", label: "home.collections" },
 ] as const;
 
-export function HomeCommunity({ topics, className }: { topics: HomeForumTopic[]; className?: string }) {
+export function HomeCommunity({ topics, className, banner }: { topics: HomeForumTopic[]; className?: string; banner?: ReactNode }) {
   const t = useMessages();
   return (
     <aside
@@ -89,7 +90,7 @@ export function HomeCommunity({ topics, className }: { topics: HomeForumTopic[];
           {t("home.about")}
         </Link>
       </section>
-      <AndroidClientBanner />
+      {banner ?? <AndroidClientBanner />}
     </aside>
   );
 }

@@ -1,7 +1,3 @@
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { searchAdminImportJobs } from "@/app/.server/db/admin-observability";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { AdminListControls } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -10,42 +6,14 @@ import { StatusBadge } from "@/app/components/ui/status-badge";
 import { TableWrap } from "@/app/components/ui/table-wrap";
 import { formatBytes, formatDate } from "@/lib/format";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { IMPORT_TASK_STATUS_OPTIONS, importTaskStatusLabel } from "@/lib/labels";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import { importTaskStatusLabel } from "@/lib/labels";
+import type { MetaFunction } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useLoaderData } from "react-router";
-
-const STATUSES = ["all", ...IMPORT_TASK_STATUS_OPTIONS.map(({ value }) => value)] as const;
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  await requirePagePermission(
-    runtime,
-    "/admin/import-jobs",
-    "system.dashboard.read",
-  );
-  const params = await searchParams;
-  const page = positive(
-    Array.isArray(params.page) ? params.page[0] : params.page,
-  );
-  const rawStatus = Array.isArray(params.status)
-    ? params.status[0]
-    : params.status;
-  const status = STATUSES.some((value) => value === rawStatus)
-    ? rawStatus
-    : "all";
-  const result = await searchAdminImportJobs(runtime, {
-    page,
-    pageSize: 50,
-    status,
-  });
-
-  return { page, status, result, locale: runtime.uiLocale };
-}
+import { STATUSES } from "./page.shared";
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
@@ -118,9 +86,4 @@ export default function AdminImportJobsPage() {
       />
     </main>
   );
-}
-
-function positive(value: string | undefined): number {
-  const parsed = Number.parseInt(value || "1", 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
 }

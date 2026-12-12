@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { readConfig, selectDeployment, validateDeployment, validateIsolation, deploymentSummary, confirmProduction } from "./deployment-config.mjs";
 import { buildAndroidPlayer } from "./build-android-player.mjs";
+import { buildCatalogShells } from "./build-catalog-shells.mjs";
 
 const [command = "dev", ...args] = process.argv.slice(2);
 const { values, positionals } = parseArgs({ args, strict: false, allowPositionals: true, options: {
@@ -13,21 +14,28 @@ const { values, positionals } = parseArgs({ args, strict: false, allowPositional
 const environment = values.env;
 if (environment !== undefined && !["staging", "production"].includes(environment))
   throw new Error("Choose --env staging or --env production");
-const env = { ...process.env, CLOUDFLARE_ENV: environment === "staging" ? "staging" : "" };
+const env = { ...process.env, ASTRO_TELEMETRY_DISABLED: "1", CLOUDFLARE_ENV: environment === "staging" ? "staging" : "" };
 function run(cli, params) {
   const result = spawnSync(process.execPath, [resolve(cli), ...params], { env, stdio: "inherit", windowsHide: true });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
-const router = "node_modules/@react-router/dev/bin.cjs";
+async function buildSite() {
+  run("node_modules/astro/bin/astro.mjs", ["build"]);
+  run(vite, ["build"]);
+  cpSync(".astro/site/client/_astro", "build/client/_astro", { recursive: true });
+  await buildCatalogShells("build");
+}
 const vite = "node_modules/vite/bin/vite.js";
 const passthrough = args.filter((arg) => !arg.startsWith("--env="));
 const environmentIndex = passthrough.indexOf("--env");
 if (environmentIndex >= 0) passthrough.splice(environmentIndex, 2);
-if (command === "dev") run(router, ["dev", ...passthrough]);
-else if (command === "typegen") run(router, ["typegen"]);
+if (command === "dev") {
+  run("node_modules/astro/bin/astro.mjs", ["build"]);
+  run(vite, ["dev", ...passthrough]);
+}
 else if (command === "build" || command === "preview") {
-  run(router, ["build"]);
+  await buildSite();
   await buildAndroidPlayer(resolve("build/client"));
   if (command === "preview") run(vite, ["preview", ...passthrough]);
 } else if (command === "deploy") {
@@ -43,7 +51,7 @@ else if (command === "build" || command === "preview") {
       const status = spawnSync("git", ["status", "--porcelain"], { encoding: "utf8", windowsHide: true });
       if (status.status !== 0 || status.stdout.trim()) throw new Error("Commit the production candidate before deploying");
     }
-    run(router, ["build"]);
+    await buildSite();
     // Vite has already selected the environment; never append another --env here.
     env.CLOUDFLARE_ENV = "";
     const built = readConfig("build/server/wrangler.json");

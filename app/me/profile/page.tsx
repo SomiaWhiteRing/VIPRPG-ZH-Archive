@@ -1,13 +1,8 @@
 import { useMessages } from "@/lib/i18n/react";
 import { translate } from "@/lib/i18n/core";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-import { requireAccountUser } from "@/app/.server/auth/account-user";
 import { AvatarCropper } from "@/app/components/ui/avatar-cropper";
 import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
@@ -17,29 +12,8 @@ import { Rm2kButton } from "@/app/components/ui/rm2k-button";
 import { Textarea } from "@/app/components/ui/textarea";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
-import { hasPermission } from "@/lib/authz/permissions";
 import { useState } from "react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const user = await requireAccountUser(runtime, "/me/profile");
-  const params = await searchParams;
-
-  return {
-    locale: runtime.uiLocale,
-    user: pickPageFields(user, [
-      "displayName",
-      "bio",
-      "avatarBlobSha256",
-      "email",
-      "isBootstrapAdmin",
-    ]),
-    canRename: hasPermission(user, "user.rename_own"),
-    params,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -1,6 +1,6 @@
 # VIPRPG.org
 
-基于 Hono、React Router SSR 和 Cloudflare Workers/D1/R2 的 VIPRPG 游戏归档站。
+基于 Astro、React、Hono 和 Cloudflare Workers/D1/R2 的 VIPRPG 游戏归档站。
 
 [文档入口](docs/README.md)包含现行产品与架构、运行手册、研究资料及历史归档。
 
@@ -56,13 +56,13 @@ npm run test:flow       # 预生产关键流程：Chromium、Worker、R2/OPFS
 npm run verify:preprod  # check + test:flow（流程入口含构建）
 npm run smoke:staging   # 已部署 staging 的最小健康检查
 npm run smoke:production # 正式入口的只读 HTTP 检查
-npm run build           # Vite 浏览器资源与 SSR Worker 构建
+npm run build           # Astro 站点页面、React 浏览器资源与 Hono Worker 构建
 npm run preview         # 自动构建并在 workerd 中预览生产产物
 ```
 
 日常开发按改动选择最小既有检查；明确进行回归时使用 `npm run regression`。新增测试和浏览器操作遵守任务授权边界。运行已授权的浏览器流程前，先执行 `npx playwright install chromium` 安装驱动。检查范围、串行规则、报告与失败处理统一见[维护与回归手册](docs/maintenance-regression.md)。
 
-`npm run dev` 用于主站和论坛开发；开发环境即运行于 workerd；验证生产产物使用 `npm run preview`。
+`npm run dev` 先构建 Astro，再启动 Vite 和 workerd。修改页面视图会触发 Astro 重建。通过 `npm run preview` 验证完整生产产物。页面分工和验证方式见[全站页面渲染](docs/public-documents.md)。
 
 论坛图片复用 `ARCHIVE_BUCKET`，无需额外图床密钥。原始文件单张最多 2 MiB，浏览器同格式处理后在发布时上传；读取权限和人工清理规则见[论坛设计文档](docs/forum-discussion-design.md#图片存储与清理)。
 
@@ -82,7 +82,8 @@ npm run verify:preprod
 
 ## 目录概览
 
-- `app/`：React Router 页面、loader、组件；`app/.server/`：Hono API、认证与业务服务
+- `documents/`：Astro 页面与布局，`app/documents/` 提供页面使用的 React 组件
+- `app/`：React 视图、服务端 loader 和交互组件；`app/.server/`：Hono API、认证与业务服务
 - `lib/`：共享 DTO、领域规则和浏览器纯函数
 - `worker.ts`：Hono、SSR 与 scheduled 事件入口
 - `migrations/`：D1 首发基线与后续有序增量迁移，正式初始化后不改写已应用文件

@@ -1,38 +1,14 @@
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { listUnavailableFavorites } from "@/app/.server/db/user-work-tags";
 import { WorkFavoriteButton } from "@/app/components/work/work-favorite-button";
-import { loadGameLibrary } from "@/app/.server/game-library-page";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { FavoriteLibrary } from "@/app/me/favorite-library";
 import { AccountPageHeader } from "@/app/me/account-page-header";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { useRouteRefresh } from "@/app/components/use-route-refresh";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-  const url = new URL(args.request.url);
-  const user = await requireAccountUser(runtime, `/me/favorites${url.search}`);
-  const unavailable = await listUnavailableFavorites(runtime, user.id, Number(url.searchParams.get("unavailablePage") ?? 1));
-  const unavailablePageUrl = (page: number) => {
-    const params = new URLSearchParams(url.search);
-    params.set("unavailablePage", String(page));
-    return `/me/favorites?${params}`;
-  };
-  return {
-    ...await loadGameLibrary(runtime, searchParams, { userId: user.id, kind: "favorite", publicOnly: false }), currentUserId: user.id,
-    locale: runtime.uiLocale,
-    unavailable,
-    unavailablePrevious: unavailable.page > 1 ? unavailablePageUrl(unavailable.page - 1) : null,
-    unavailableNext: unavailable.page * unavailable.pageSize < unavailable.total ? unavailablePageUrl(unavailable.page + 1) : null,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

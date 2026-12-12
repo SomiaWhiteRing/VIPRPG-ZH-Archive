@@ -1,48 +1,13 @@
-import { getWorkRelationEditorCapabilities } from "@/app/.server/db/relations";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { getGameWorkRelations } from "@/app/.server/db/game-library";
-import { redirectPage, throwNotFound } from "@/app/.server/http/page-response";
-import { parsePositiveId } from "@/app/.server/http/request";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { BackLink } from "@/app/components/ui/back-link";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { RelationCreateForm, RelationManager } from "../relation-editor";
 import { useRouteRefresh } from "@/app/components/use-route-refresh";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const workId = parsePositiveId((await params).id, "work id");
-  const user = await requireAccountUser(runtime, `/games/${workId}/relations`);
-  const work = await getGameWorkRelations(runtime, workId);
-  if (!work) throwNotFound();
-
-  const capabilities = await getWorkRelationEditorCapabilities(runtime, workId, user);
-  const canManage = Object.values(capabilities).some(Boolean);
-  if (!canManage) redirectPage(`/games/${workId}`, args.request);
-
-  const title = work.chineseTitle || work.originalTitle;
-  const canCreate =
-    capabilities.canCreateRelation || capabilities.canCreateTranslation;
-
-  return {
-    workId,
-    locale: runtime.uiLocale,
-    user: pickPageFields(user, ["id"]),
-    work,
-    capabilities,
-    title,
-    canCreate,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

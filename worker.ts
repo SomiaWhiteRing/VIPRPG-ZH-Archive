@@ -3,13 +3,13 @@ import { positiveIdOrNull } from "./lib/params";
 import { catalogDocument, catalogRouteEnabled } from "./worker/catalog-document";
 import { catalogResponse, catalogRevision, memberCatalogResponse, publicCatalogCounts } from "./app/.server/db/public-game-filter-index";
 import { publicDocumentRoute } from "./worker/public-document-route";
-import { productionDocumentHandler } from "./app/.server/document-handler";
+import { parseUiLocale } from "./lib/i18n/locale";
+import { applicationDocument } from "./app/.server/document-handler";
 export { PublicReadModels } from "./worker/public-read-models";
 import { Hono } from "hono";
 import { HttpError, json } from "./lib/http";
 import { ingestWindyReport } from "./app/.server/windy-reports";
 import { DurableObject } from "cloudflare:workers";
-import { createRequestHandler, RouterContextProvider } from "react-router";
 import { api } from "./app/.server/api";
 import { getSiteAnalyticsConfig } from "./app/.server/analytics";
 import { refreshSessionCookie } from "./app/.server/auth/session";
@@ -17,7 +17,6 @@ import { getCurrentUser } from "./app/.server/auth/current-user";
 import { parseCookie, SESSION_COOKIE_NAME } from "./app/.server/auth/session-token";
 import { createRuntime } from "./app/.server/runtime";
 import type { AppRuntime } from "./app/.server/runtime";
-import { runtimeContext } from "./app/.server/router-context";
 import { maybeHandleArchiveDownload } from "./worker/archive-download.mjs";
 import { maybeHandleEasyRpgAsset } from "./worker/easyrpg-assets";
 import { maybeHandleNetplayRoom } from "./worker/netplay-room";
@@ -40,42 +39,45 @@ export { NetplayRoom } from "./worker/netplay-room";
 // Preserve the provisioned staging namespace from the netplay experiment.
 export class GyokuroLobby extends DurableObject<CloudflareEnv> {}
 
-const developmentRender = createRequestHandler(
-  () => import("virtual:react-router/server-build"),
-  import.meta.env.MODE,
-);
-async function render(request: Request, context: RouterContextProvider, runtime: AppRuntime) {
-  // A function build asks React Router to derive its route matcher on every call.
-  // Production builds are immutable for the lifetime of this Worker isolate.
+async function render(request: Request, runtime: AppRuntime) {
   const url = new URL(request.url);
   if (/^\/(?:(?:games|tags)|(?:characters|creators)\/[1-9]\d*\/works|users\/[1-9]\d*\/(?:timeline|comments))\/?$/.test(url.pathname)) {
     const document = await catalogDocument(runtime, url);
     if (document) return document;
   }
-  if (import.meta.env.DEV) return developmentRender(request, context);
   if (request.method === "GET" && url.origin === runtime.origin &&
       !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
-      request.headers.get("Sec-Fetch-Dest") !== "iframe" &&
-      publicDocumentRoute(url)) {
-    runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
-    const response = runtime.env.PUBLIC_READ_MODELS
-      ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}${url.search}`)
-        .fetch(new Request(url, { headers: { "Accept-Language": runtime.uiLocale } }))
-      : await (await productionDocumentHandler()).handler(request, context);
-    const analytics = getSiteAnalyticsConfig(runtime);
-    return analytics && response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html")
-      ? new HTMLRewriter().on('meta[name="viprpg-edge-context"]', {
-        element(element) { element.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
-      }).transform(response)
-      : response;
+      request.headers.get("Sec-Fetch-Dest") !== "iframe") {
+    const staticPage = ["/about", "/login", "/register", "/forgot-password"].includes(url.pathname) &&
+      [...url.searchParams.keys()].every(key => key === "lang");
+    if (staticPage) {
+      const { default: documents } = await import("virtual:astro-static");
+      const mode = parseUiLocale(url.searchParams.get("lang")) ? "lang" : "auto";
+      const response = new Response(documents[`${runtime.uiLocale}/${mode}${url.pathname}`], {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Server-Timing": "astro;desc=static" },
+      });
+      return withAnalytics(runtime, response);
+    }
+    if (!url.search && ["/catalogs", "/creators", "/resources"].includes(url.pathname)) {
+      const { renderIndex } = await import("./worker/astro-documents");
+      return withAnalytics(runtime, await renderIndex(runtime, url.pathname));
+    }
+    if (publicDocumentRoute(url)) {
+      runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
+      const response = runtime.env.PUBLIC_READ_MODELS
+        ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}${url.search}`)
+          .fetch(new Request(url, { headers: { "Accept-Language": runtime.uiLocale } }))
+        : await applicationDocument(runtime);
+      return withAnalytics(runtime, response);
+    }
   }
-  const { handler, version } = await productionDocumentHandler();
+  const version = import.meta.env.VITE_DOCUMENT_BUILD;
   if (request.method !== "GET" || url.origin !== runtime.origin || url.search
     || !["/", "/explore", "/games"].includes(url.pathname) || (url.pathname === "/games" && catalogRouteEnabled(runtime.env, "games"))
     || request.headers.has("Authorization")
     || parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME)
     || request.headers.get("Sec-Fetch-Dest") === "iframe") {
-    return handler(request, context);
+    return applicationDocument(runtime);
   }
 
   // HTML embeds build-specific asset URLs and network dimensions for analytics.
@@ -90,7 +92,7 @@ async function render(request: Request, context: RouterContextProvider, runtime:
     return response;
   }
 
-  const response = await handler(request, context);
+  const response = await applicationDocument(runtime);
   if (response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html")
     && !response.headers.has("Set-Cookie") && !response.headers.has("Vary")) {
     // The shared copy is short-lived. The client response remains private, no-store.
@@ -101,6 +103,17 @@ async function render(request: Request, context: RouterContextProvider, runtime:
     }));
   }
   return response;
+}
+function withAnalytics(runtime: AppRuntime, response: Response) {
+  const analytics = getSiteAnalyticsConfig(runtime);
+  if (!analytics || response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("text/html")) return response;
+  return new HTMLRewriter()
+    .on('meta[name="viprpg-edge-context"]', {
+      element(element) { element.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
+    })
+    .on('meta[name="viprpg-analytics"]', {
+      element(element) { element.setAttribute("content", JSON.stringify(analytics)); },
+    }).transform(response);
 }
 // Repeated requests from blocked scans can finish before the next actor RPC.
 const recentProfileBlocks = new Map<string, number>();
@@ -243,19 +256,15 @@ app.get("/api/catalog/counts", async c => {
 app.route("/", api);
 app.all("*", async (c) => {
   if (
-    /^\/(?:assets\/|icon\/|notification-sw\.js$|play\/runtime\/|play\/sw\.js$|play\/player(?:\.html)?$)/.test(
+    /^\/(?:_astro\/|assets\/|icon\/|notification-sw\.js$|play\/runtime\/|play\/sw\.js$|play\/player(?:\.html)?$)/.test(
       c.req.path,
     )
   )
     return c.env.ASSETS.fetch(c.req.raw);
-  const context = new RouterContextProvider();
   const runtime = c.get("runtime");
-  context.set(runtimeContext, runtime);
-  const response = await render(c.req.raw, context, runtime);
+  const response = await render(c.req.raw, runtime);
   const headers = new Headers(response.headers);
-  if (c.req.path !== "/__manifest" || response.status !== 200) {
-    headers.set("Cache-Control", "private, no-store");
-  }
+  headers.set("Cache-Control", "private, no-store");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

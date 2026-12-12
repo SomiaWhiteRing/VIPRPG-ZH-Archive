@@ -1,0 +1,15 @@
+---
+import Layout from "./Layout.astro";
+import { Home, Banner, Shuffle } from "@/app/documents/home";
+import { translate } from "@/lib/i18n/core";
+
+const { locale, randomWorks, ...data } = Astro.locals.data;
+const location = { path: Astro.url.pathname, locale };
+const title = location.path === "/" ? undefined : translate(locale, "core.nav.explore");
+---
+<Layout location={location} metadata={{ title, alternates: { canonical: Astro.url.href } }}>
+  <Home location={location} data={data}>
+    <Banner slot="banner" client:idle {...location} />
+    <Shuffle slot="random" client:load location={location} works={randomWorks} />
+  </Home>
+</Layout>

@@ -32,7 +32,8 @@
 
 ## 运行手册
 
-- [Workers 与 React Router](./workers-development.md)：本地运行、binding、构建、部署和故障定位
+- [Workers、Astro 与 React Router 运行手册](./workers-development.md)
+- [全站页面渲染与验证](./public-documents.md)
 - [预生产初始化与验收](./staging-deployment.md)：当前访问入口、环境配置来源、干净种子与首次发布顺序
 - [GitHub Actions 自动部署](./github-actions-deployment.md)：CI 前置配置、触发方式和发布边界
 - [正式部署与数据维护](./production-deployment.md)：单人确认、正式候选、迁移、首次初始化和恢复

@@ -58,7 +58,7 @@ export class LocalAcceptanceSite {
   async prepare() {
     this.tui.phase = "构建当前源码";
     this.tui.log("构建输出写入 build.log");
-    await this.command(["node_modules/@react-router/dev/bin.cjs", "build"], "build.log");
+    await this.command(["scripts/app.mjs", "build"], "build.log");
     const config = join(this.directory, "wrangler.json");
     const state = join(this.directory, "state");
     writeFileSync(config, JSON.stringify({

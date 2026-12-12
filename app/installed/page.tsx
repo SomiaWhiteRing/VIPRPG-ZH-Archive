@@ -16,7 +16,6 @@ import { busyGameResourceKeys, changeGameRetentionDays, cleanupExpiredGameResour
 import { readGameRetentionDays, type GameRetentionDays } from "@/app/play/[workId]/web-play-retention";
 import { subscribeGameResourcesChanged } from "@/app/play/[workId]/web-play-events";
 import { rememberLocalLibraryWorks } from "@/app/play/[workId]/web-play-db";
-import { runtimeContext } from "@/app/.server/router-context";
 import { translate } from "@/lib/i18n/core";
 import { formatFeedbackError } from "@/lib/i18n/feedback";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
@@ -25,15 +24,12 @@ import { formatBytes, formatDate, formatDateKey, parseTimestamp } from "@/lib/fo
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { Check, ChevronDown, Clock3, HardDrive, Image, ListChecks, LoaderCircle, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { GameDetails, type LibraryPanel } from "./game-details";
 import { listLocalLibraryGames, type LocalLibraryGame } from "./local-game-data";
 import { useLocalCover } from "./use-local-cover";
 import "./library.css";
-
-export function loader({ context }: LoaderFunctionArgs) {
-  return { locale: context.get(runtimeContext).uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -1,53 +1,23 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { requirePublicUser } from "@/app/.server/public-user";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
-import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { readUserBlockSettings } from "@/app/.server/db/user-blocks";
-import { readInteractionRestrictions } from "@/app/.server/db/interaction-restrictions";
-import { listUserFollows, readFollowSummary } from "@/app/.server/db/user-follows";
-import { listTimeline } from "@/app/.server/db/timeline";
 import { UserFollowControls } from "@/app/components/timeline/user-follow-controls";
 import { AccountSection } from "@/app/components/profile/account-content";
 import { FriendSection } from "@/app/components/profile/friend-section";
 import { TimelineWorkspace } from "@/app/components/timeline/timeline-workspace";
 import { hasProfileOverviewSections } from "@/lib/user-profile";
-import { hasPermission } from "@/lib/authz/permissions";
 import { DetailPageLayout } from "@/app/components/ui/detail-page-layout";
 import { PageContainer } from "@/app/components/ui/page-container";
-import type { LoaderFunctionArgs, MetaFunction, ShouldRevalidateFunction } from "react-router";
-import { data, matchPath, Outlet, useLoaderData } from "react-router";
+import type { MetaFunction, ShouldRevalidateFunction } from "react-router";
+import { matchPath, Outlet, useLoaderData } from "react-router";
 import { PublicProfileNavigation } from "./public-profile-navigation";
-
-const overviewPath = { path: "/users/:userId", end: true };
+import { overviewPath } from "./layout.shared";
+import type { loader } from "./layout.server";
 
 // The parent route stays matched when changing profile sections.
 export const shouldRevalidate: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate }) =>
   Boolean(matchPath(overviewPath, currentUrl.pathname)) !== Boolean(matchPath(overviewPath, nextUrl.pathname)) || defaultShouldRevalidate;
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  if (runtime.catalogShell) return data({ shell: true as const, displayName: runtime.catalogSubjectName, locale: runtime.uiLocale },
-    { headers: { "Cache-Control": "private, no-store" } });
-  const { params } = routeInput(args);
-
-  const user = await requirePublicUser(runtime, (await params).userId);
-
-  const viewer = await getCurrentUser(runtime);
-  const isOverview = Boolean(matchPath(overviewPath, args.url.pathname));
-  const [followSummary, friends, timeline, blockSettings, interactionRestrictions] = await Promise.all([
-    readFollowSummary(runtime, user.id, viewer),
-    isOverview && user.profileVisibility.friends ? listUserFollows(runtime, user.id, "following", null, 15) : null,
-    isOverview ? listTimeline(runtime, { actorUserId: user.id, viewerId: viewer?.id, limit: hasProfileOverviewSections(user.profileVisibility) ? 5 : 10 }) : null,
-    viewer && viewer.id !== user.id ? readUserBlockSettings(runtime, viewer.id, user.id) : null,
-    viewer && viewer.id !== user.id ? readInteractionRestrictions(runtime.db, viewer.id, user.id) : null,
-  ]);
-  return data({ shell: false as const, locale: runtime.uiLocale, user, viewerId: viewer?.id ?? null, canMessage: !!viewer && viewer.id !== user.id && user.canReceivePrivateMessages && hasPermission(viewer, "message.send"), followSummary, friends, timelineItems: timeline?.items ?? null, isOverview, blockSettings, interactionRestrictions }, { headers: { "Cache-Control": "private, no-store" } });
-}
-export function headers() { return { "Cache-Control": "private, no-store" }; }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

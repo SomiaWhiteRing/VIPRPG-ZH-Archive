@@ -1,36 +1,15 @@
-import { DocumentFragmentContext } from "./components/document-fragment";
-import { useContext } from "react";
 import { pageMetaDescriptors } from "@/lib/ui/page-metadata";
 import { copyFaceEmojis } from "@/app/components/emojis/client";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
-import { useIsSSR } from "react-aria/SSRProvider";
+import type { MetaFunction } from "react-router";
 import { useFocusVisible } from "react-aria/useFocusVisible";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { androidNotificationBridge, androidNotificationRequest } from "@/lib/browser/android-notifications";
 import { DEFAULT_COLOR_THEME, type ColorTheme } from "@/lib/account-preferences";
-import {
-  isRouteErrorResponse,
-  Links,
-  Meta,
-  Outlet,
-  Scripts,
-  useLoaderData,
-  useLocation,
-  useNavigate,
-  useRevalidator,
-  useRouteError,
-  useRouteLoaderData,
-} from "react-router";
-import { getCurrentUser } from "./.server/auth/current-user";
-import { countUnreadInboxItemsForUser } from "./.server/db/inbox";
-import { countUnreadDirectMessages } from "./.server/db/messages";
-import { listHiddenPostAuthorIds } from "./.server/db/user-blocks";
+import { isRouteErrorResponse, Outlet, useLoaderData, useLocation, useNavigate, useRevalidator, useRouteError, useRouteLoaderData } from "react-router";
 import { InboxIndicator } from "./components/inbox-indicator";
-import { runtimeContext } from "./.server/router-context";
-import { getSiteAnalyticsConfig } from "./.server/analytics";
 import { SiteAnalytics } from "./components/site-analytics";
 import { SiteFooter } from "./components/site-footer";
-import { SiteHeaderNav } from "./components/site-header-nav";
+import { LoginLink, SiteHeaderNav } from "./components/site-header-nav";
 import { BackToTop } from "./components/back-to-top";
 import { usePageLayout } from "./components/use-page-layout";
 import { GameStorageBoundary } from "./components/game-storage-boundary";
@@ -43,50 +22,20 @@ import { DEFAULT_UI_LOCALE, parseUiLocale, RAKUEN_LOCALE_MESSAGE, UI_LOCALE_PARA
 import { UiLocaleContext, useMessages } from "@/lib/i18n/react";
 import { LocaleLink as Link } from "./components/ui/locale-link";
 import "./globals.css";
+import type { loader } from "./root.server";
+export type { loader } from "./root.server";
+
 export { shouldRevalidateRoot as shouldRevalidate } from "@/lib/ui/route-revalidation";
 
 const subscribeFrame = () => () => {};
+
 const frameSnapshot = () => window.self !== window.top;
 
 export const meta: MetaFunction<typeof loader> = ({ error, loaderData, location }) =>
   pageMetaDescriptors(undefined, error,
     parseUiLocale(new URLSearchParams(location.search).get(UI_LOCALE_PARAM)) ?? loaderData?.uiLocale ?? DEFAULT_UI_LOCALE);
 
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await getCurrentUser(runtime);
-  const [unread, messagesUnread, hiddenPostAuthorIds] = user ? await Promise.all([
-    countUnreadInboxItemsForUser(runtime, user),
-    countUnreadDirectMessages(runtime, user.id),
-    listHiddenPostAuthorIds(runtime, user.id),
-  ]) : [0, 0, []];
-  const analytics = getSiteAnalyticsConfig(runtime);
-  return {
-    uiLocale: runtime.uiLocale,
-    serverTime: runtime.publicDocumentVersion ? undefined : Date.now(),
-    publicDocument: !!runtime.publicDocumentVersion,
-    embedded: args.request.headers.get("Sec-Fetch-Dest") === "iframe",
-    analytics: analytics && runtime.publicDocumentVersion
-      ? { ...analytics, context: { edge_country: "unknown", edge_region: "unknown", network_asn: "unknown" } } : analytics,
-    session: user
-      ? {
-          id: user.id,
-          displayName: user.displayName,
-          avatarBlobSha256: user.avatarBlobSha256,
-          unread,
-          messagesUnread,
-          permissionKeys: user.permissionKeys,
-          isBootstrapAdmin: user.isBootstrapAdmin,
-          preferences: user.preferences,
-          hiddenPostAuthorIds,
-        }
-      : null,
-  };
-}
-
 export function Layout({ children }: { children: React.ReactNode }) {
-  const documentMode = useContext(DocumentFragmentContext);
-  const isSSR = useIsSSR();
   const { hideBackToTop } = usePageLayout();
   const { isFocusVisible } = useFocusVisible();
   const root = useRouteLoaderData<typeof loader>("root");
@@ -94,52 +43,32 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const uiLocale = parseUiLocale(new URLSearchParams(search).get(UI_LOCALE_PARAM)) ?? root?.uiLocale ?? DEFAULT_UI_LOCALE;
   const [themePreview, setThemePreview] = useState<ColorTheme | null>(null);
 
-  // Immersive Translate and other extensions can add document-root attributes
-  // before hydration. Tolerate those attributes without suppressing diagnostics
-  // inside the application tree.
+  useEffect(() => {
+    document.documentElement.lang = uiLocale;
+    document.documentElement.dataset.theme = themePreview ?? root?.session?.preferences.colorTheme ?? DEFAULT_COLOR_THEME;
+    document.documentElement.dataset.focusVisible = String(isFocusVisible);
+  }, [uiLocale, themePreview, root, isFocusVisible]);
+
   return (
-    <html
-      lang={uiLocale}
-      data-focus-visible={isSSR ? undefined : isFocusVisible}
-      data-theme={themePreview ?? root?.session?.preferences.colorTheme ?? DEFAULT_COLOR_THEME}
-      suppressHydrationWarning
-    >
-      <head>
-        <meta charSet="utf-8" />
-        {root?.publicDocument && root.analytics ? <meta name="viprpg-edge-context" content="" suppressHydrationWarning /> : null}
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <Meta />
-        <Links />
-        <link
-          rel="stylesheet"
-          href="/assets/fonts/site-fonts-5af26311f0c39afc.css"
-        />
-        <link rel="icon" href="/icon/windI.png" />
-      </head>
-      <body
-        onCopy={copyFaceEmojis}
-        className="min-h-screen bg-background font-sans text-foreground antialiased"
-        suppressHydrationWarning
-      >
-        <ColorThemePreviewContext.Provider value={setThemePreview}>
-          <UiLocaleContext.Provider value={uiLocale}>
-            <ToastProvider>
-              <ConfirmProvider>{children}</ConfirmProvider>
-              {!hideBackToTop ? <BackToTop /> : null}
-            </ToastProvider>
-          </UiLocaleContext.Provider>
-        </ColorThemePreviewContext.Provider>
-        <PageScrollRestoration />
-        {documentMode && <template data-doc-part="handoff" />}
-        <Scripts />
-      </body>
-    </html>
+    <div className="contents" onCopy={copyFaceEmojis}>
+      <ColorThemePreviewContext.Provider value={setThemePreview}>
+        <UiLocaleContext.Provider value={uiLocale}>
+          <ToastProvider>
+            <ConfirmProvider>{children}</ConfirmProvider>
+            {!hideBackToTop ? <BackToTop /> : null}
+          </ToastProvider>
+        </UiLocaleContext.Provider>
+      </ColorThemePreviewContext.Provider>
+      <PageScrollRestoration />
+    </div>
   );
 }
 
 export default function App() {
-  const documentMode = useContext(DocumentFragmentContext);
-  const t = useMessages();
+  return <Layout><Workspace /></Layout>;
+}
+
+function Workspace() {
   const { session, embedded, analytics } = useLoaderData<typeof loader>();
   const inFrame = useSyncExternalStore(subscribeFrame, frameSnapshot, () => embedded);
   const navigate = useNavigate();
@@ -177,32 +106,25 @@ export default function App() {
       <SiteAnalytics config={analytics} embedded={inFrame} />
       {!inFrame ? <GameStorageBoundary /> : null}
       <NavigationProgress />
-      {documentMode !== "fragment" && !inFrame && !hideSiteHeader ? <SiteHeaderNav
+      {!inFrame && !hideSiteHeader ? <SiteHeaderNav
         session={session}
-        loginLink={
-          !session ? (
-            <Link
-              className="inline-flex min-h-8 items-center justify-center rounded-md border-2 border-white bg-linear-to-b from-rm2k-green-1 via-[#3f6c4e] to-rm2k-green-2 px-3 py-1.5 text-xs font-semibold text-white shadow-[3px_3px_0_rgb(23_33_43/30%),inset_0_0_0_2px_rgb(0_0_0/20%)] hover:brightness-110"
-              to="/login"
-            >
-              {t("core.login")}
-            </Link>
-          ) : null
-        }
+        loginLink={!session ? <LoginLink /> : null}
       /> : null}
-      {documentMode && <template data-doc-part="before" />}
       {inFrame ? (
         <div className="[--site-header-height:0px]">
           <Outlet />
         </div>
       ) : <Outlet />}
-      {documentMode && <template data-doc-part="after" />}
-      {documentMode !== "fragment" && !inFrame && !hideSiteFooter ? <SiteFooter /> : null}
+      {!inFrame && !hideSiteFooter ? <SiteFooter /> : null}
     </InboxIndicator>
   );
 }
 
 export function ErrorBoundary() {
+  return <Layout><ErrorMessage /></Layout>;
+}
+
+function ErrorMessage() {
   const t = useMessages();
   const error = useRouteError();
   const missing = isRouteErrorResponse(error) && error.status === 404;

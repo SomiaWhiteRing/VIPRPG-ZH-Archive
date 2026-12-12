@@ -4,6 +4,7 @@ node_modules/
 # Application build output
 build/
 .react-router/
+.astro/
 
 # Cloudflare local state
 .wrangler/

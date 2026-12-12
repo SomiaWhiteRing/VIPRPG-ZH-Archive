@@ -2,14 +2,9 @@ import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { translate } from "@/lib/i18n/core";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { useState } from "react";
-
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { listUserBlocks } from "@/app/.server/db/user-blocks";
 import { blockLabels, restrictionLabels, UserBlockButton } from "@/app/components/user-block-settings";
 import { LocaleLink } from "@/app/components/ui/locale-link";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
@@ -21,59 +16,7 @@ import { AccountPageHeader } from "@/app/me/account-page-header";
 import { Rm2kButton } from "@/app/components/ui/rm2k-button";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
 import { AccountPreferencesFields } from "./account-preferences-fields";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const user = await requireAccountUser(runtime, "/me/privacy");
-  const params = await searchParams;
-  const profileSettings = [
-    {
-      name: "showBio",
-      label: "work.intro",
-      checked: user.profileVisibility.bio,
-    },
-    {
-      name: "showShowcase",
-      label: "account.nav.showcase",
-      checked: user.profileVisibility.showcase,
-    },
-    {
-      name: "showFriends",
-      label: "account.privacy.friends",
-      checked: user.profileVisibility.friends,
-    },
-    {
-      name: "showFavorites",
-      label: "favorite.label",
-      checked: user.profileVisibility.favorites,
-    },
-    {
-      name: "showHistory",
-      label: "account.nav.history",
-      checked: user.profileVisibility.history,
-    },
-    {
-      name: "showCatalogs",
-      label: "core.nav.catalogs",
-      checked: user.profileVisibility.catalogs,
-    },
-    {
-      name: "showComments",
-      label: "work.stats.commentsShort",
-      checked: user.profileVisibility.comments,
-    },
-    {
-      name: "showDiscussions",
-      label: "account.privacy.discussion",
-      checked: user.profileVisibility.discussions,
-    },
-  ] as const;
-
-  const blockedUsers = await listUserBlocks(runtime, user.id);
-  return { locale: runtime.uiLocale, params, profileSettings, preferences: user.preferences, blockedUsers };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

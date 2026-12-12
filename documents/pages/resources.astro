@@ -1,0 +1,12 @@
+---
+import Layout from "../Layout.astro";
+import { Resources } from "@/app/documents/resources";
+import { translate } from "@/lib/i18n/core";
+
+const { data } = Astro.locals;
+const location = { path: Astro.url.pathname, locale: data.locale };
+const metadata = { title: translate(data.locale, "core.nav.resources"), description: translate(data.locale, "resources.description") };
+---
+<Layout location={location} metadata={metadata}>
+  <Resources client:load location={location} data={data} />
+</Layout>

@@ -1,23 +1,9 @@
-import { parsePageId, throwNotFound } from "@/app/.server/http/page-response";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { type LoaderFunctionArgs, type MetaFunction, useLoaderData, useLocation } from "react-router";
+import { type MetaFunction, useLoaderData, useLocation } from "react-router";
 import { useEffect, useState } from "react";
-
-
-import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
-import { readCharacterIndex } from "@/app/.server/db/character-index";
-import { getCharacterPortraitLibraryForAdmin } from "@/app/.server/db/character-portrait-library";
-import {
-  getCharacterForAdminEdit,
-  listCharactersForAdmin,
-} from "@/app/.server/db/taxonomy-library";
-
 import { StickySaveBar } from "@/app/admin/admin-list-controls";
 import { BackLink } from "@/app/components/ui/back-link";
 import { Button, buttonVariants } from "@/app/components/ui/button";
@@ -30,63 +16,12 @@ import { PageHeader } from "@/app/components/ui/page-header";
 import { Pane } from "@/app/components/ui/pane";
 import { Textarea } from "@/app/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/app/components/ui/tabs";
-import {
-  CHARACTER_DETAIL_PERMISSIONS,
-  CHARACTER_INDEX_PERMISSIONS,
-  hasPermission,
-} from "@/lib/authz/permissions";
-
+import { CHARACTER_INDEX_PERMISSIONS, hasPermission } from "@/lib/authz/permissions";
 import { CharacterMergeTargetField } from "./character-merge-target-field";
 import { PortraitLibraryEditor } from "./portrait-library-editor";
+import type { loader } from "./page.server";
 
 const CHARACTER_EDIT_FORM_ID = "character-edit-form";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const { characterId: rawCharacterId } = await params;
-  const characterId = parsePageId(rawCharacterId);
-  const adminUser = await requireAnyPagePermission(
-    runtime,
-    `/admin/characters/${characterId}`,
-    CHARACTER_DETAIL_PERMISSIONS,
-  );
-  const canEdit = hasPermission(adminUser, "character.metadata.update_any");
-  const canMerge = hasPermission(adminUser, "character.merge_any");
-  const canManagePortrait = hasPermission(
-    adminUser,
-    "character.portrait.manage_any",
-  );
-  const canUploadPortrait = hasPermission(
-    adminUser,
-    "character.portrait.upload",
-  );
-  const [character, candidates, portraitLibrary, characterIndex] =
-    await Promise.all([
-      getCharacterForAdminEdit(runtime, characterId),
-      listCharactersForAdmin(runtime, 2000),
-      getCharacterPortraitLibraryForAdmin(runtime, characterId),
-      readCharacterIndex(runtime),
-    ]);
-
-  if (!character) {
-    throwNotFound();
-  }
-
-  return {
-    adminUser: pickPageFields(adminUser, ["id", "status", "permissionKeys"]),
-    canEdit,
-    canMerge,
-    canManagePortrait,
-    canUploadPortrait,
-    character,
-    candidates,
-    portraitLibrary,
-    characterIndex,
-    locale: runtime.uiLocale,
-  };
-}
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

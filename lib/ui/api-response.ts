@@ -1,3 +1,4 @@
+import { parse } from "devalue";
 import { isMessageKey, translate, type MessageKey } from "../i18n/core";
 import { DEFAULT_UI_LOCALE, parseUiLocale, type UiLocale } from "../i18n/locale";
 
@@ -81,6 +82,18 @@ export async function requestResponse(
       { code: "network_error" },
     );
   }
+}
+
+// Page navigations carry devalue data even for 4xx responses. The matched
+// page boundary needs that response status and its structured error payload.
+export async function requestPageData<T>(request: Request): Promise<T> {
+  const response = await requestResponse(request);
+  if (!response.headers.get("Content-Type")?.includes("application/json")) throw response;
+  const data = parse(await response.text());
+  if (data.failure) throw new Response(JSON.stringify(data.failure.data), {
+    status: response.status, headers: { "Content-Type": "application/json" },
+  });
+  return data;
 }
 
 // Binary bodies and 204 responses share HTTP failure handling without JSON decoding on success.

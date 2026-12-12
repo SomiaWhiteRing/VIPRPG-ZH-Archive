@@ -1,0 +1,14 @@
+---
+import Layout from "../../Layout.astro";
+import { Creator } from "@/app/documents/reading";
+import { CreatorComments } from "@/app/documents/creator-comments";
+import type { CreatorDetailData } from "@/app/creators/[id]/detail.server";
+
+const data = Astro.locals.data as CreatorDetailData;
+const location = { path: Astro.url.pathname, locale: data.locale };
+---
+<Layout location={location} metadata={{ title: data.creator.name }}>
+  <Creator location={location} data={data}>
+    <CreatorComments client:idle location={location} id={data.creator.id} comments={data.comments} />
+  </Creator>
+</Layout>

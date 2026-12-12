@@ -14,7 +14,8 @@ import type { WorkFavoriteUpdate } from "@/lib/user-tags";
 import { MaintainerApplicationButton } from './maintainer-application-button';
 
 export function WorkOverviewSidebar({ work, data, onFavoriteSaved, favoriteSummary = "counts" }: {
-  work: GameWorkDetail; data: WorkOverviewSidebarData;
+  work: Omit<GameWorkDetail, "characters" | "relations" | "translations" | "parallelTranslations" | "media">;
+  data: WorkOverviewSidebarData;
   onFavoriteSaved: (update: WorkFavoriteUpdate) => void | Promise<void>;
   favoriteSummary?: "counts" | "tags";
 }) {

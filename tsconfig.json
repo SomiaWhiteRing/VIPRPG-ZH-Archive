@@ -18,7 +18,6 @@
     "paths": {
       "@/*": ["./*"]
     },
-    "rootDirs": [".", "./.react-router/types"],
     "types": ["node", "vite/client"]
   },
   "include": [
@@ -31,8 +30,7 @@
     "tools/**/*.ts",
     "worker/**/*.mjs",
     "*.ts",
-    "*.mjs",
-    ".react-router/types/**/*"
+    "*.mjs"
   ],
   "exclude": ["node_modules", "output", "build", ".wrangler"]
 }

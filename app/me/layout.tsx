@@ -1,34 +1,16 @@
-import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { pickPageFields } from "@/app/.server/page-data";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PageContainer } from "@/app/components/ui/page-container";
 import { usePageLayout } from "@/app/components/use-page-layout";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
 import { canAccessOwnWorks } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { translate } from "@/lib/i18n/core";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { Outlet, useLoaderData } from "react-router";
 import { AccountNavigation } from "./account-navigation";
 import type { AccountOutletContext } from "./mobile-account-navigation";
+import type { loader } from "./layout.server";
+
 export { shouldRevalidatePermissionPanel as shouldRevalidate } from "@/lib/ui/route-revalidation";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-
-  const user = await getCurrentUser(runtime);
-
-  return {
-    locale: runtime.uiLocale,
-    user: pickPageFields(user, [
-      "avatarBlobSha256",
-      "displayName",
-      "id",
-      "status",
-      "permissionKeys",
-    ]),
-  };
-}
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

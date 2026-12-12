@@ -1,11 +1,3 @@
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import {
-  listAdminRoleEvents,
-  searchAdminAuditLogs,
-} from "@/app/.server/db/admin-audit";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import { parseAdminPage, searchParam } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -18,49 +10,16 @@ import { SelectField } from "@/app/components/ui/select";
 import { AUDIT_TARGET_LABELS, auditRecord, entityAuditChanges, entityAuditTargets, entityAuditTargetHref } from "@/lib/entity-audit";
 import { isPermissionKey } from "@/lib/authz/permissions";
 import { formatDate } from "@/lib/format";
-import { listDailyAuditReports } from "@/app/.server/db/audit-reports";
 import { DailyAuditReportPane } from "@/app/admin/audit/daily-report";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { useLoaderData } from "react-router";
-
-const PAGE_SIZE = 50;
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  await requirePagePermission(runtime, "/admin/audit", "audit.read");
-  const params = await searchParams;
-  const query = searchParam(params.q);
-  const eventType = searchParam(params.action);
-  const rawTargetType = searchParam(params.targetType);
-  const targetType = Object.hasOwn(AUDIT_TARGET_LABELS, rawTargetType) ? rawTargetType : "";
-  const targetId = searchParam(params.targetId);
-  const logIdText = searchParam(params.logId);
-  const logId = /^\d+$/.test(logIdText) && Number.isSafeInteger(Number(logIdText)) && Number(logIdText) > 0 ? Number(logIdText) : undefined;
-  const reportDate = searchParam(params.reportDate);
-  const page = parseAdminPage(params.page);
-  const [auditResult, roleEvents, dailyReports] = await Promise.all([
-    searchAdminAuditLogs(runtime, {
-      query,
-      eventType,
-      targetType,
-      targetId,
-      logId,
-      page,
-      pageSize: PAGE_SIZE,
-    }),
-    listAdminRoleEvents(runtime, 100),
-    listDailyAuditReports(runtime, reportDate),
-  ]);
-
-  return { query, eventType, targetType, targetId, logId, page, auditResult, roleEvents, dailyReports, locale: runtime.uiLocale };
-}
+import { PAGE_SIZE } from "./page.shared";
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

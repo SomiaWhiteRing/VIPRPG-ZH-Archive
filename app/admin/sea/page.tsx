@@ -2,11 +2,7 @@ import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useState } from "react";
-import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
-import { runtimeContext } from "@/app/.server/router-context";
-import { seaRoom } from "@/app/.server/sea/service";
-import { hasPermission } from "@/lib/authz/permissions";
+import { useLoaderData, type MetaFunction } from "react-router";
 import { SEA_ROOM_LIMIT, type SeaModeration, type SeaMuteScope } from "@/lib/dto/sea";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { Button } from "@/app/components/ui/button";
@@ -24,17 +20,8 @@ import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
 import { Textarea } from "@/app/components/ui/textarea";
 import { Checkbox } from "@/app/components/ui/checkbox";
+import type { loader } from "./page.server";
 
-export async function loader({ context }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  const user = await requireAnyPagePermission(runtime, "/admin/sea", ["sea.message.moderate_any", "sea.user.mute_any"]);
-  return {
-    locale: runtime.uiLocale,
-    initial: await seaRoom(runtime).moderation(),
-    canHide: hasPermission(user, "sea.message.moderate_any"),
-    canMute: hasPermission(user, "sea.user.mute_any"),
-  };
-}
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
   return pageMetaDescriptors({ title: [translate(locale, "sea.title"), translate(locale, "admin.characterIndex.console")] }, error, locale);

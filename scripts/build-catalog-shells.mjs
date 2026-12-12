@@ -72,12 +72,12 @@ export async function buildCatalogShells(buildDirectory) {
             if (response.status !== 200 || response.headers.has("Set-Cookie") ||
                 !html.includes(`<html lang="${locale}"`) ||
                 (route === "games" && !html.includes('name="robots" content="noindex, follow"')) ||
-                !html.includes("window.__reactRouterContext") || html.includes('name="viprpg-edge-context"') !== enabled)
+                !html.includes('id="page-state"') || html.includes('name="viprpg-edge-context"') !== enabled)
               throw new Error(`Invalid anonymous ${route} shell for ${locale} (lang=${lang}, analytics=${enabled})`);
             const key = JSON.stringify([locale, lang, enabled ? GA_MEASUREMENT_ID : null, enabled ? GA_GATEWAY_PATH : null]);
             if (hasSubject) {
-              const parts = html.split(subjectSlot);
-              if (parts.length !== 2 || !/window\.__reactRouterContext\.streamController\.enqueue\("[^<]*$/.test(parts[0]))
+              const parts = html.replace(/<title>[^<]*<\/title>/, "<title></title>").split(subjectSlot);
+              if (parts.length < 2 || !/id="page-state">[^<]*$/.test(parts[0]))
                 throw new Error(`Invalid hydration name slot for ${route} (${locale})`);
               shells[route][key] = parts;
             } else {

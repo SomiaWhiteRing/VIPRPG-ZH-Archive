@@ -1,15 +1,63 @@
+import { relative } from "node:path";
+import { spawnSync } from "node:child_process";
 import { defineConfig } from "vite";
-import { reactRouter } from "@react-router/dev/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { createReadStream, readFileSync, readdirSync } from "node:fs";
 
 import { styleNamespace } from "./scripts/style-namespace.mjs";
 
 export default defineConfig({
+  build: { outDir: "build" },
+  // Astro has already built the browser graph. Exclude archived HTML and
+  // reports under output/ from the development dependency scan.
+  environments: { client: { optimizeDeps: { noDiscovery: true } } },
   define: { "import.meta.env.VITE_DOCUMENT_BUILD": JSON.stringify(randomUUID()) },
   plugins: [
     styleNamespace(),
+    {
+      name: "astro-documents",
+      configureServer(server) {
+        // Server loaders stay on Vite's normal development path. For changes
+        // to templates or views regenerate both sides of the Astro document.
+        let pending: ReturnType<typeof setTimeout>;
+        server.watcher.on("change", file => {
+          const path = relative(process.cwd(), file).replaceAll("\\", "/");
+          if (!/^(?:app|lib|documents)\/.*\.(?:astro|[cm]?[jt]sx?|css)$/.test(path)
+            || path.startsWith("app/.server/") || path.endsWith(".server.ts")) return;
+          clearTimeout(pending);
+          pending = setTimeout(() => {
+            const build = spawnSync(process.execPath, ["node_modules/astro/bin/astro.mjs", "build"], {
+              stdio: "inherit", windowsHide: true,
+            });
+            if (build.status === 0) void server.restart();
+          }, 250);
+        });
+        server.middlewares.use("/_astro", (req, res, next) => {
+          const asset = req.url?.match(/^\/([\w.-]+\.(js|css|wasm))$/);
+          if (!asset) return next();
+          const file = createReadStream(".astro/site/client/_astro/" + asset[1]);
+          file.on("error", next);
+          res.setHeader("Content-Type", asset[2] === "js" ? "text/javascript" : asset[2] === "css" ? "text/css" : "application/wasm");
+          file.pipe(res);
+        });
+      },
+      resolveId(id) {
+        if (id === "virtual:astro-documents") return fileURLToPath(new URL("./.astro/site/server/entry.mjs", import.meta.url));
+        if (id === "virtual:astro-static") return "\0" + id;
+      },
+      load(id) {
+        if (id !== "\0virtual:astro-static") return;
+        const documents: Record<string, string> = {};
+        const root = ".astro/site/client/static";
+        for (const name of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+          const key = name.replaceAll("\\", "/").match(/^(.+)\/index\.html$/)?.[1];
+          if (key) documents[key] = readFileSync(`${root}/${name}`, "utf8");
+        }
+        return "export default " + JSON.stringify(documents);
+      },
+    },
     {
       name: "catalog-shell-modules",
       resolveId(id) {
@@ -18,31 +66,10 @@ export default defineConfig({
       },
     },
     cloudflare({
-      viteEnvironment: { name: "ssr" },
+      viteEnvironment: { name: "server" },
     }),
-    reactRouter(),
   ],
   resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
-  worker: {
-    plugins: () => [{
-      name: "upng-worker-pako",
-      enforce: "pre",
-      transform(code, id) {
-        if (!id.replaceAll("\\", "/").endsWith("/upng-js/UPNG.js")) return;
-        // UPNG 2.1.0 probes the runtime require global even after bundling its
-        // pako import. Workers have neither require nor the window.pako fallback.
-        const loader = 'if (typeof require == "function") {pako = require("pako");}  else {pako = window.pako;}';
-        if (!code.includes(loader))
-          this.error("UPNG dependency loader changed; review the Worker adapter.");
-        return { code: code.replace(loader, 'pako = require("pako");'), map: null };
-      },
-    }],
-  },
-  optimizeDeps: {
-    // Worker-only encoders are discovered too late by the page scan. Discovering
-    // them on the first image selection otherwise reloads the page mid-draft.
-    include: ["upng-js", "@jsquash/jpeg/encode", "@jsquash/webp/encode", "7z-wasm"],
-  },
   server: {
     host: "127.0.0.1",
     port: 3000,

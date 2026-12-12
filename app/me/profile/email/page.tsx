@@ -1,18 +1,9 @@
 import { useMessages } from "@/lib/i18n/react";
 import { translate } from "@/lib/i18n/core";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import {
-  EmailInput,
-  PasswordInput,
-  VerificationCodeInput,
-} from "@/app/components/auth/auth-input";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import { EmailInput, PasswordInput, VerificationCodeInput } from "@/app/components/auth/auth-input";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-import { requireAccountUser } from "@/app/.server/auth/account-user";
 import { AccountField } from "@/app/components/profile/account-field";
 import { Input } from "@/app/components/ui/input";
 import { Notice } from "@/app/components/ui/notice";
@@ -20,16 +11,7 @@ import { RedirectFeedback } from "@/app/components/ui/redirect-feedback";
 import { AccountPageHeader } from "@/app/me/account-page-header";
 import { Rm2kButton } from "@/app/components/ui/rm2k-button";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const user = await requireAccountUser(runtime, "/me/profile/email");
-  const params = await searchParams;
-
-  return { locale: runtime.uiLocale, user: pickPageFields(user, ["email"]), params };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

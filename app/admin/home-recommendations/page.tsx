@@ -1,18 +1,10 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-import { requireBootstrapAdminPage } from "@/app/.server/auth/authorize";
-import { readHomeRecommendations } from "@/app/.server/db/home-recommendations";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, type MetaFunction } from "react-router";
 import { HomeRecommendationsEditor } from "./editor";
-
-export async function loader({ context }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  await requireBootstrapAdminPage(runtime, "/admin/home-recommendations");
-  return { locale: runtime.uiLocale, works: await readHomeRecommendations(runtime) };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -1,68 +1,20 @@
-import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
-import { searchCharactersForAdmin } from "@/app/.server/db/taxonomy-library";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import {
-  AdminListControls,
-  parseAdminPage,
-  searchParam,
-} from "@/app/admin/admin-list-controls";
+import { AdminListControls } from "@/app/admin/admin-list-controls";
 import { CharacterCreateButton } from "@/app/admin/characters/character-create-button";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { buttonVariants } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { TableWrap } from "@/app/components/ui/table-wrap";
-import {
-  CHARACTER_ADMIN_PERMISSIONS,
-  CHARACTER_DETAIL_PERMISSIONS,
-  CHARACTER_INDEX_PERMISSIONS,
-  hasPermission,
-} from "@/lib/authz/permissions";
+import { CHARACTER_DETAIL_PERMISSIONS, CHARACTER_INDEX_PERMISSIONS, hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { formatDate } from "@/lib/format";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-const PAGE_SIZE = 50;
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const adminUser = await requireAnyPagePermission(
-    runtime,
-    "/admin/characters",
-    CHARACTER_ADMIN_PERMISSIONS,
-  );
-  const params = await searchParams;
-  const query = searchParam(params.q);
-  const sort = allowed(
-    searchParam(params.sort),
-    ["default", "name", "works"],
-    "default",
-  );
-  const page = parseAdminPage(params.page);
-  const result = await searchCharactersForAdmin(runtime, {
-    query,
-    sort,
-    page,
-    pageSize: PAGE_SIZE,
-  });
-
-  return {
-    adminUser: pickPageFields(adminUser, ["id", "status", "permissionKeys"]),
-    query,
-    sort,
-    page,
-    locale: runtime.uiLocale,
-    result,
-  };
-}
+import { PAGE_SIZE } from "./page.shared";
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
@@ -174,12 +126,4 @@ export default function AdminCharactersPage() {
       />
     </main>
   );
-}
-
-function allowed<T extends string>(
-  value: string,
-  values: readonly T[],
-  fallback: T,
-): T {
-  return values.includes(value as T) ? (value as T) : fallback;
 }

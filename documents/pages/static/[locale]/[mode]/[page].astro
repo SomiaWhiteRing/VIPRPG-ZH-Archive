@@ -1,0 +1,21 @@
+---
+import Layout from "../../../../Layout.astro";
+import { About } from "@/app/documents/about";
+import { AccountForm } from "@/app/documents/account";
+import { UI_LOCALES } from "@/lib/i18n/locale";
+import { translate } from "@/lib/i18n/core";
+
+export const prerender = true;
+export function getStaticPaths() {
+  return Object.keys(UI_LOCALES).flatMap(locale => ["auto", "lang"].flatMap(mode =>
+    ["about", "login", "register", "forgot-password"].map(page => ({ params: { locale, mode, page } }))));
+}
+const { locale, mode, page } = Astro.params;
+const location = { path: "/" + page + (mode === "lang" ? "?lang=" + locale : ""), locale };
+const titles = { about: "about.title", login: "core.login", register: "auth.signUp", "forgot-password": "auth.forgot" };
+---
+<Layout location={location} metadata={{ title: translate(locale, titles[page]) }}>
+  {page === "about"
+    ? <About {...location} />
+    : <AccountForm {...location} page={page} nextPath={page === "forgot-password" ? "/login" : "/"} client:load />}
+</Layout>

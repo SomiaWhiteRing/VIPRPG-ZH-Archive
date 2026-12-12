@@ -1,37 +1,12 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { listArchiveVersionsForAdmin } from "@/app/.server/db/archive-maintenance";
-import { pickPageFields } from "@/app/.server/page-data";
-import { runtimeContext } from "@/app/.server/router-context";
 import { ArchiveVersionTable } from "@/app/admin/archive-versions/archive-version-table";
 import { BackLink } from "@/app/components/ui/back-link";
 import { PageHeader } from "@/app/components/ui/page-header";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-
-  const adminUser = await requirePagePermission(
-    runtime,
-    "/admin/archive-versions/trash",
-    "archive_version.restore",
-  );
-  const archiveVersions = await listArchiveVersionsForAdmin(
-    runtime,
-    150,
-    "trash",
-    adminUser,
-  );
-
-  return {
-    adminUser: pickPageFields(adminUser, ["id", "status", "permissionKeys"]),
-    archiveVersions,
-    locale: runtime.uiLocale,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

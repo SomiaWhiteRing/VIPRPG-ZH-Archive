@@ -1,36 +1,13 @@
 import { loadCreditNavigation } from "@/app/components/work/credit-navigation";
 import { useCatalogRevalidation } from "@/app/components/library/catalog-navigation";
-import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { translate } from "@/lib/i18n/core";
-import { readCreditFilters } from "@/lib/work-credit-filters";
-import { parseWorkCreditSort } from "@/lib/params";
 import { CreditWorkBrowser } from "@/app/components/work/credit-work-browser";
 import { CharacterPortrait } from "@/app/components/ui/character-portrait";
-import { browsePublicCharacterWorks } from "@/app/.server/db/character-detail";
-import { throwNotFound } from "@/app/.server/http/page-response";
-import { parsePositiveId } from "@/app/.server/http/request";
-import { runtimeContext } from "@/app/.server/router-context";
 import { CharacterWorkList } from "@/app/characters/character-work-list";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { ClientLoaderFunctionArgs, LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { ClientLoaderFunctionArgs, MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  if (runtime.catalogShell) return { shell: true as const, name: runtime.catalogSubjectName, locale: runtime.uiLocale };
-  const id = parsePositiveId(args.params.id ?? "", "character id");
-  const { searchParams } = new URL(args.request.url);
-  const sort = parseWorkCreditSort(searchParams.get("sort"));
-  const filters = readCreditFilters(searchParams, "character");
-  const result = await browsePublicCharacterWorks(runtime, id, {
-    page: Number(searchParams.get("page") || "1"),
-    pageSize: 20,
-    sort, filters,
-  });
-  if (!result) throwNotFound();
-  if (!await getCurrentUser(runtime)) result.items = result.items.filter(work => work.audience === "public");
-  return { shell: false as const, ...result, sort, filters, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export async function clientLoader({ request, params, serverLoader }: ClientLoaderFunctionArgs) {
   const page = await loadCreditNavigation(request, "character", params.id!);

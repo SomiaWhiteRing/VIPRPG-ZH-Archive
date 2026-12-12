@@ -1,25 +1,11 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { requireBootstrapAdminPage } from "@/app/.server/auth/authorize";
-import { listPermissions, listRoles } from "@/app/.server/db/permissions";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PageHeader } from "@/app/components/ui/page-header";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { PermissionMatrix } from "./permission-matrix";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-
-  await requireBootstrapAdminPage(runtime, "/admin/permissions");
-  const [roles, permissions] = await Promise.all([
-    listRoles(runtime),
-    listPermissions(),
-  ]);
-
-  return { roles, permissions, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

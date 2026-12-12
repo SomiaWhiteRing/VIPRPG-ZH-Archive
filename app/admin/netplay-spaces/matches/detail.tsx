@@ -1,7 +1,4 @@
-import { useLoaderData, useLocation, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { requireAdministratorPage } from "@/app/.server/auth/authorize";
-import { getAdminNetplayMatch, getNetplayRecordingSummary } from "@/app/.server/db/admin-netplay-matches";
-import { runtimeContext } from "@/app/.server/router-context";
+import { useLoaderData, useLocation, type MetaFunction } from "react-router";
 import { buttonVariants } from "@/app/components/ui/button";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { Pane } from "@/app/components/ui/pane";
@@ -12,24 +9,13 @@ import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate, type MessageKey } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { MATCHES_PATH, endReasonLabel } from "./labels";
+import type { loader } from "./detail.server";
 
 const ROUTES: Readonly<Record<string, MessageKey>> = {
   direct: "admin.netplay.route.direct", websocket: "admin.netplay.route.websocket",
   hong_kong_websocket: "admin.netplay.route.hong_kong_websocket", hong_kong_turn_udp: "admin.netplay.route.hong_kong_turn_udp",
   finish_websocket: "admin.netplay.route.finish_websocket", finish_webrtc: "admin.netplay.route.finish_webrtc",
 };
-
-export async function loader({ context, params }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  const id = params.matchId!;
-  await requireAdministratorPage(runtime, `${MATCHES_PATH}/${id}`);
-  const match = await getAdminNetplayMatch(runtime, id);
-  if (!match) throw new Response(null, { status: 404 });
-  const seats = await Promise.all(match.seats.map(async seat => ({
-    ...seat, summary: await getNetplayRecordingSummary(runtime, id, seat.seat),
-  })));
-  return { ...match, seats, locale: runtime.uiLocale };
-}
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

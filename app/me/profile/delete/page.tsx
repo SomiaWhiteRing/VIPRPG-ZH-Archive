@@ -3,12 +3,8 @@ import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale } from "@/lib/i18n/react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { requestJson } from "@/lib/ui/api-response";
-
 import { useState } from "react";
-import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { redirectPage } from "@/app/.server/http/page-response";
-import { runtimeContext } from "@/app/.server/router-context";
+import { useLoaderData, type MetaFunction } from "react-router";
 import { VerificationCodeInput } from "@/app/components/auth/auth-input";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
@@ -19,13 +15,7 @@ import { RedirectForm } from "@/app/components/ui/redirect-form";
 import { useToast } from "@/app/components/ui/toast";
 import { ACCOUNT_DELETION_ACKNOWLEDGEMENT } from "@/lib/auth/account-deletion";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await requireAccountUser(runtime, "/me/profile/delete");
-  if (user.isBootstrapAdmin) redirectPage("/me/profile", args.request);
-  return { email: user.email, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

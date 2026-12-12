@@ -1,8 +1,5 @@
-import { data, useLoaderData, useNavigation, useSearchParams, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, useNavigation, useSearchParams, type MetaFunction } from "react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { readGyokuroStats } from "@/app/.server/db/gyokuro-stats";
-import { runtimeContext } from "@/app/.server/router-context";
 import type { PageLayoutHandle } from "@/app/components/use-page-layout";
 import { saveGeneratedFile } from "@/lib/browser/generated-file";
 import { gyokuroStatsPath, productionGyokuroJapaneseWork, productionNetplayHongKongWork, productionNetplaySiteOrigin } from "@/lib/archive/netplay-ingress";
@@ -11,45 +8,19 @@ import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { DEFAULT_USER_AVATAR_SRC, getUserAvatarSrc } from "@/lib/user-profile";
+import { DEFAULT_USER_AVATAR_SRC } from "@/lib/user-profile";
 import { loadGyokuroFont, type BitmapFont } from "./bitmap-font";
 import { chartHeight, chartPercent, chartWidth, colors, drawGyokuroChart, layoutChartHeader, pixelPainter } from "./chart";
 import { canvasHit, drawHit, handleCanvasKey, layoutPage, type DateFilter, type DrawerKind, type ScopeLabels } from "./controls";
 import { GyokuroDrawer } from "./drawer";
-import { fightersV12, fightersForRuleset, gyokuroRulesets, mainGyokuroRuleset, type Scope } from "./model";
+import { fightersV12, fightersForRuleset, mainGyokuroRuleset, type Scope } from "./model";
+import type { loader } from "./page.server";
 
-const DAY = 86_400_000;
-const SITE_UTC_OFFSET = 8 * 60 * 60 * 1000;
 const personalUsageBounds = [5, 10, 15, 20, 25, 30, 40, 50, 100];
 
 export const handle: PageLayoutHandle = {
   layout: { hideSiteHeader: true, hideSiteFooter: true, hideBackToTop: true },
 };
-
-export function headers() { return { "Cache-Control": "private, no-store" }; }
-
-function parseDay(value: string | null) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return null;
-  const utc = new Date(`${value}T00:00:00Z`);
-  if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== value) return null;
-  return { value, milliseconds: utc.getTime() - SITE_UTC_OFFSET };
-}
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await getCurrentUser(runtime);
-  const params = new URL(args.request.url).searchParams;
-  const version = params.get("version");
-  const ruleset = gyokuroRulesets.find(ruleset => ruleset === version) ?? mainGyokuroRuleset;
-  let from = parseDay(params.get("from"));
-  let to = parseDay(params.get("to"));
-  if (from && to && from.milliseconds > to.milliseconds) [from, to] = [to, from];
-  return data({
-    ruleset, filter: { from: from?.value ?? "", to: to?.value ?? "" },
-    viewer: user ? { displayName: user.displayName, avatarSrc: getUserAvatarSrc(user.avatarBlobSha256) } : null,
-    ...await readGyokuroStats(runtime, user?.id ?? null, from?.milliseconds ?? 0, to ? to.milliseconds + DAY : null, ruleset),
-  }, { headers: headers() });
-}
 
 export const meta: MetaFunction = ({ location, matches, error }) => {
   const locale = pageMetadataLocale(location.search, matches);

@@ -1,0 +1,12 @@
+---
+import Layout from "../Layout.astro";
+import { Characters } from "@/app/documents/character-index";
+import { translate } from "@/lib/i18n/core";
+
+const { data } = Astro.locals;
+const location = { path: Astro.url.pathname, locale: data.locale };
+const metadata = { title: translate(data.locale, "character.index"), description: translate(data.locale, "character.description") };
+---
+<Layout location={location} metadata={metadata}>
+  <Characters client:load location={location} data={data} />
+</Layout>

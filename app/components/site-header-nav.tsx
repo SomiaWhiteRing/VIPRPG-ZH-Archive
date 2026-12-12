@@ -534,3 +534,15 @@ function UserMenu({
     </>
   );
 }
+
+export function LoginLink() {
+  const t = useMessages();
+  return (
+    <Link
+      className="inline-flex min-h-8 items-center justify-center rounded-md border-2 border-white bg-linear-to-b from-rm2k-green-1 via-[#3f6c4e] to-rm2k-green-2 px-3 py-1.5 text-xs font-semibold text-white shadow-[3px_3px_0_rgb(23_33_43/30%),inset_0_0_0_2px_rgb(0_0_0/20%)] hover:brightness-110"
+      to="/login"
+    >
+      {t("core.login")}
+    </Link>
+  );
+}

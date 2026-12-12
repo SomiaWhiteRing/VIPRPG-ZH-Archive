@@ -1,9 +1,4 @@
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { listRoles, listUserRoleMemberships, listUserPermissionBlocks } from "@/app/.server/db/permissions";
-import { searchUsersForAdmin } from "@/app/.server/db/users";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import { AdminListControls, parseAdminPage, searchParam } from "@/app/admin/admin-list-controls";
+import { AdminListControls } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Button } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -15,14 +10,14 @@ import { TableWrap } from "@/app/components/ui/table-wrap";
 import { useToast } from "@/app/components/ui/toast";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
 import { useRouteRefresh } from "@/app/components/use-route-refresh";
-import { hasPermission, isPermissionKey, PERMISSION_LIST } from "@/lib/authz/permissions";
+import { PERMISSION_LIST } from "@/lib/authz/permissions";
 import type { AdminUserAccessUpdate } from "@/lib/dto/db/users";
 import { formatDate } from "@/lib/format";
 import { requestJson } from "@/lib/ui/api-response";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { BadgeCheck, ChevronDown, ChevronUp, ShieldCheck, ShieldMinus } from "lucide-react";
 import { Fragment, useState } from "react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
@@ -30,41 +25,8 @@ import { useLoaderData, useRevalidator } from "react-router";
 import { PermissionBlockControl } from "./permission-block-control";
 import { RoleAssignmentControl, roleSourceLabel } from "./role-assignment-control";
 import "./users.css";
-
-const PAGE_SIZE = 50;
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-  const adminUser = await requirePagePermission(runtime, "/admin/users", "user.read");
-  const params = await searchParams;
-  const query = searchParam(params.q);
-  const status = allowed(searchParam(params.status), ["all", "active", "disabled", "deleted"], "all");
-  const sort = allowed(searchParam(params.sort), ["default", "oldest", "name"], "default");
-  const blocks = allowed(searchParam(params.blocks), ["all", "blocked", "unblocked"], "all");
-  const permissionParam = searchParam(params.permission);
-  const permission = isPermissionKey(permissionParam) ? permissionParam : undefined;
-  const page = parseAdminPage(params.page);
-  const roles = await listRoles(runtime);
-  const roleId = roles.find((role) => role.kind !== "bootstrap_admin" && String(role.id) === searchParam(params.role))?.id;
-  const result = await searchUsersForAdmin(runtime, {
-    actor: adminUser, query, status, roleId, permission, blocks, sort, page, pageSize: PAGE_SIZE,
-  });
-  const memberships = await listUserRoleMemberships(runtime, result.items.map((user) => user.id));
-  const permissionBlocks = await listUserPermissionBlocks(runtime, result.items.map((user) => user.id));
-  const assignableRoles = roles.filter((role) =>
-    role.key !== "user" && role.kind !== "bootstrap_admin" &&
-    (role.key !== "admin" || adminUser.isBootstrapAdmin) && role.priority < adminUser.maxRolePriority,
-  );
-  return {
-    canAssignRoles: hasPermission(adminUser, "user.role.assign"),
-    canUpdateStatus: hasPermission(adminUser, "user.status.update"),
-    canBlockPermissions: adminUser.isBootstrapAdmin,
-    query, status, sort, blocks, permission, roleId, page, result, roles,
-    memberships, permissionBlocks, assignableRoles,
-    locale: runtime.uiLocale,
-  };
-}
+import { PAGE_SIZE } from "./page.shared";
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
@@ -306,8 +268,4 @@ export default function AdminUsersPage() {
       </div>
     </main>
   );
-}
-
-function allowed<T extends string>(value: string, values: readonly T[], fallback: T): T {
-  return values.includes(value as T) ? (value as T) : fallback;
 }

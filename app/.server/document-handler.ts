@@ -1,8 +1,8 @@
-import { createRequestHandler } from "react-router";
+import type { AppRuntime } from "./runtime";
 
-let productionRender: Promise<{ handler: ReturnType<typeof createRequestHandler>; version: string }> | undefined;
-export function productionDocumentHandler() {
-  return productionRender ??= import("virtual:react-router/server-build").then(build => ({
-    handler: createRequestHandler(build, import.meta.env.MODE), version: build.assets.version,
-  }));
+// Leave the loader graph out of the startup path for API calls, downloads,
+// prerendered pages and public document hits.
+export async function applicationDocument(runtime: AppRuntime) {
+  const { renderApplication } = await import("./application.server");
+  return renderApplication(runtime);
 }

@@ -1,0 +1,16 @@
+---
+import Layout from "../../Layout.astro";
+import { Game } from "@/app/documents/game";
+import { Credits } from "@/app/documents/reading";
+import type { GameDetailData } from "@/app/games/[id]/detail.server";
+
+const { work, relationCards, ...data } = Astro.locals.data as GameDetailData;
+const { characters, translations, relations, parallelTranslations, media, ...overview } = work;
+const location = { path: Astro.url.pathname, locale: data.locale };
+---
+<Layout location={location} metadata={{ title: data.title, alternates: { canonical: data.canonical } }}>
+  <Game client:load location={location} data={{ ...data, work: overview }}
+    castCount={characters.length} relationCount={relationCards.length}>
+    <Credits location={location} work={{ id: work.id, characters }} relationCards={relationCards} />
+  </Game>
+</Layout>

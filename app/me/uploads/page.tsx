@@ -1,12 +1,3 @@
-import {
-  parseAccountPage,
-  requireAccountUser,
-} from "@/app/.server/auth/account-user";
-import { searchUploadedWorks } from "@/app/.server/db/game-library";
-import { throwNotFound } from "@/app/.server/http/page-response";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { AccountEmpty } from "@/app/components/profile/account-content";
 import { AccountPageHeader } from "@/app/me/account-page-header";
@@ -15,43 +6,16 @@ import { ConfirmingForm } from "@/app/components/ui/confirming-form";
 import { StatusBadge } from "@/app/components/ui/status-badge";
 import { Badge } from '@/app/components/ui/badge';
 import { WorkThumbnail } from "@/app/components/work/work-thumbnail";
-import {
-  canAccessOwnWorks,
-  canPublishWork,
-  hasPermission,
-} from "@/lib/authz/permissions";
+import { canPublishWork, hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { formatDate, parseTimestamp } from "@/lib/format";
 import { engineLabel, languageLabel } from "@/lib/labels";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const page = parseAccountPage((await searchParams).page);
-  const user = await requireAccountUser(
-    runtime,
-    `/me/uploads${page > 1 ? `?page=${page}` : ""}`,
-  );
-  if (!canAccessOwnWorks(user)) throwNotFound();
-  const result = await searchUploadedWorks(runtime, {
-    userId: user.id,
-    page,
-    pageSize: 20,
-  });
-
-  return {
-    page,
-    locale: runtime.uiLocale,
-    user: pickPageFields(user, ["id", "status", "permissionKeys"]),
-    result,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

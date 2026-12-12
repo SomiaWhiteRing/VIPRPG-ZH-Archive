@@ -1,16 +1,8 @@
-import { parsePageId, throwNotFound } from "@/app/.server/http/page-response";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { type LoaderFunctionArgs, type MetaFunction, useLoaderData } from "react-router";
-
-
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { getAdminImportJob } from "@/app/.server/db/admin-observability";
-
+import { type MetaFunction, useLoaderData } from "react-router";
 import { BackLink } from "@/app/components/ui/back-link";
 import { Notice } from "@/app/components/ui/notice";
 import { PageHeader } from "@/app/components/ui/page-header";
@@ -20,23 +12,7 @@ import { StatusBadge } from "@/app/components/ui/status-badge";
 import { TableWrap } from "@/app/components/ui/table-wrap";
 import { formatBytes, formatDate, formatNullableDuration } from "@/lib/format";
 import { importTaskStageLabel } from "@/lib/labels";
-
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const id = parsePageId((await params).importJobId);
-  await requirePagePermission(
-    runtime,
-    `/admin/import-jobs/${id}`,
-    "system.dashboard.read",
-  );
-  const job = await getAdminImportJob(runtime, id);
-  if (!job) throwNotFound();
-
-  return { job, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

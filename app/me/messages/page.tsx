@@ -2,13 +2,9 @@ import { translate } from "@/lib/i18n/core";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { useState } from "react";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { listDirectConversations } from "@/app/.server/db/messages";
-import { parsePageId } from "@/app/.server/http/page-response";
-import { runtimeContext } from "@/app/.server/router-context";
 import { Button } from "@/app/components/ui/button";
 import { UnreadBadge } from "@/app/components/ui/unread-badge";
 import { useToast } from "@/app/components/ui/toast";
@@ -18,13 +14,7 @@ import { UserAvatar } from "@/app/components/ui/user-avatar";
 import { AccountPageHeader } from "@/app/me/account-page-header";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await requireAccountUser(runtime, "/me/messages");
-  const before = new URL(args.request.url).searchParams.get("before");
-  return { initial: await listDirectConversations(runtime, user, before === null ? undefined : parsePageId(before)), locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

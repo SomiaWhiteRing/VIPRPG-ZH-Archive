@@ -10,7 +10,7 @@ export default ts.config(
       "node_modules/**",
       "output/**",
       "build/**",
-      ".react-router/**",
+      ".astro/**",
       ".wrangler/**",
       "cloudflare-env.d.ts",
       "public/play/runtime/**",

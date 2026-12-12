@@ -3,13 +3,8 @@ import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { tagHref } from "@/lib/user-tags";
-import { runtimeContext } from "@/app/.server/router-context";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { getTagForAdminEdit } from "@/app/.server/db/taxonomy-library";
-import { throwNotFound } from "@/app/.server/http/page-response";
 import { StickySaveBar } from "@/app/admin/admin-list-controls";
 import { BackLink } from "@/app/components/ui/back-link";
 import { Button, buttonVariants } from "@/app/components/ui/button";
@@ -21,23 +16,7 @@ import { PageHeader } from "@/app/components/ui/page-header";
 import { Pane } from "@/app/components/ui/pane";
 import { SelectField } from "@/app/components/ui/select";
 import { Textarea } from "@/app/components/ui/textarea";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const name = new URL(args.request.url).searchParams.get("name") ?? "";
-  await requirePagePermission(
-    runtime,
-    `/admin/tags/edit?name=${encodeURIComponent(name)}`,
-    "tag.metadata.update_any",
-  );
-  const tag = await getTagForAdminEdit(runtime, name);
-
-  if (!tag) {
-    throwNotFound();
-  }
-
-  return { tag, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

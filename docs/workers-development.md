@@ -1,10 +1,10 @@
-# Workers 与 React Router 运行手册
+# Workers、Astro 与 React Router 运行手册
 
-本站以 Hono 编排 API、资源响应与 React Router Framework Mode SSR。开发和生产均使用 workerd；Node 24 只负责构建、类型生成及工具脚本。依赖版本以 package.json 和锁文件为准。
+本站由 Hono 处理 API、资源响应和页面分发。Astro 负责站点文档，React Router 以库模式处理交互页面的数据加载与导航。开发和生产均使用 workerd。Node 24 负责构建、类型生成及工具脚本。依赖版本以 package.json 和锁文件为准。
 
 ## 请求与数据边界
 
-静态资源由 Cloudflare Static Assets 优先处理；资源未命中时进入 worker.ts。原生下载先分发，再由 app/.server/api.ts 处理 API 与 sitemap，其余交给 React Router。app/routes.ts 显式列出页面路由。未知 API 返回 JSON 404，未知页面返回文档 404，静态资源不启用 SPA fallback。
+静态资源由 Cloudflare Static Assets 优先处理，资源未命中时进入 `worker.ts`。原生下载先分发，再由 `app/.server/api.ts` 处理 API 与 sitemap。页面请求按[全站页面渲染](./public-documents.md)中的条件分发到静态文档、筛选页外壳、公开快照或动态 Astro 页面。`app/routes.ts` 显式列出 React Router 路由。未知 API 返回 JSON 404，未知页面返回文档 404，静态资源不启用 SPA fallback。
 
 每个请求创建独立 AppRuntime，显式携带 Request、bindings、ExecutionContext、D1、R2 和请求 memo。Hono 与 loader 共用这一上下文，业务函数不读取全局请求状态。每个受保护 loader 独立鉴权，父布局不能替代它。
 
@@ -34,10 +34,10 @@ XML 响应使用 Cloudflare Cache API 与 `public, max-age=86400`，内容发布
 
 | 命令 | 职责 |
 | --- | --- |
-| npm run dev | Vite + React Router，在 workerd 中运行页面、API、下载与 bindings |
-| npm run check | binding/路由类型生成、TypeScript、独立 ESLint、安全/UI 静态检查 |
-| npm run build | 生成 build/client、build/server 与 Wrangler 部署配置 |
-| npm run preview | 构建并预览生产产物 |
+| npm run dev | 先构建 Astro，再由 Vite 在 workerd 中运行页面、API、下载和 bindings |
+| npm run check | binding 类型生成、TypeScript、独立 ESLint、安全/UI 静态检查 |
+| npm run build | 先构建 Astro，再由 Vite 和 Cloudflare 插件 生成 `build/client`、`build/server` 与 Wrangler 部署配置 |
+| npm run preview | 构建并预览含 Astro 的完整产物，检查匿名页面时使 `APP_ORIGIN` 与预览地址一致 |
 | npm test | 构建后在临时 D1/R2 中验证 HTTP、SSR 与权限契约 |
 | npm run test:flow | 构建后串行运行浏览器、上传、归档与 OPFS 流程 |
 | npm run deploy:staging -- --apply-migrations | 构建 staging，应用迁移并部署该产物 |

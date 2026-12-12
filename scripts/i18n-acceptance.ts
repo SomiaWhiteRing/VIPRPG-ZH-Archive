@@ -34,7 +34,7 @@ const locales = Object.keys(UI_LOCALES) as UiLocale[];
 const viewports: Record<string, { width: number; height: number }> = options.suite === "header"
   ? Object.fromEntries([320, 360, 390, 414, 480, 640, 768, 1024, 1440].map(width => [String(width), { width, height: 900 }]))
   : { desktop: { width: 1440, height: 1000 }, mobile: { width: 390, height: 844 } };
-type RouteEntry = { path?: string; file: string; index?: boolean; children?: RouteEntry[] };
+type RouteEntry = import("../app/routes").PageRoute;
 type Target = { pattern: string; file: string; path?: string; blocked?: string; persona: AcceptanceCase["persona"]; redirect?: boolean };
 const fixturePaths: Record<string, string> = options.fixtures ? JSON.parse(readFileSync(options.fixtures, "utf8")) : {};
 const localFixtures = !options.url;
@@ -44,7 +44,8 @@ function collect(entries: RouteEntry[], parent = "") {
   for (const entry of entries) {
     const pattern = "/" + [parent, entry.path === "*" ? "__i18n_missing__" : entry.path || ""].filter(Boolean).join("/").replace(/^\//, "");
     if (entry.children) { layoutCount++; collect(entry.children, pattern.slice(1)); continue; }
-    let path = fixturePaths[entry.file];
+    const file = entry.id + ".tsx";
+    let path = fixturePaths[file];
     let persona: Target["persona"] = pattern.startsWith("/admin") || pattern.endsWith("/edit") || pattern.endsWith("/relations") ? "admin" :
       pattern.startsWith("/me") || pattern.startsWith("/inbox") || pattern.startsWith("/history/") || pattern === "/upload" ? "member" : "guest";
     if (!path && !pattern.includes(":")) path = pattern;
@@ -55,13 +56,13 @@ function collect(entries: RouteEntry[], parent = "") {
     }
     if (pattern === "/admin/tags/edit" && localFixtures) path += "?name=" + encodeURIComponent("验收标签");
     if (pattern === "/me/profile/delete") persona = "member";
-    targets.push({ pattern, file: entry.file, path,
+    targets.push({ pattern, file, path,
       persona, blocked: path ? undefined : "缺少该路由的有效实体夹具",
-      redirect: entry.file === "games/[id]/collections/page.tsx" || entry.file.startsWith("discussions/search/") ||
-        /discussions\/\[topicId\]\/(posts|comments)/.test(entry.file) });
+      redirect: file === "games/[id]/collections/page.tsx" || file.startsWith("discussions/search/") ||
+        /discussions\/\[topicId\]\/(posts|comments)/.test(file) });
   }
 }
-collect(routes);
+collect(routes[0].children);
 const selectedTargets = options.filter ? targets.filter(t => t.pattern.includes(options.filter!)) : targets;
 if (!selectedTargets.length) throw new Error("筛选没有匹配任何路由");
 const cases: AcceptanceCase[] = [];

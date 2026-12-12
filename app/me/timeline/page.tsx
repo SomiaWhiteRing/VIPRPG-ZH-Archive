@@ -3,12 +3,8 @@ import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
-
 import { useRef, useState, type FormEvent } from "react";
-import { data, useLoaderData, useRevalidator, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { readTimelineSettings } from "@/app/.server/db/timeline";
-import { runtimeContext } from "@/app/.server/router-context";
+import { useLoaderData, useRevalidator, type MetaFunction } from "react-router";
 import { AccountPageHeader } from "@/app/me/account-page-header";
 import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
@@ -19,15 +15,9 @@ import { useConfirm } from "@/app/components/ui/confirm-provider";
 import { useNavigationGuard } from "@/app/components/ui/use-navigation-guard";
 import { useToast } from "@/app/components/ui/toast";
 import { TIMELINE_RECORD_KINDS, isTimelineDefaultView, type TimelineSettings } from "@/lib/dto/db/timeline";
-import { hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
+import type { loader } from "./page.server";
 
-export async function loader({ context }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  const user = await requireAccountUser(runtime, "/me/timeline");
-  return data({ locale: runtime.uiLocale, userId: user.id, canRecord: hasPermission(user, "timeline.use"), settings: await readTimelineSettings(runtime, user.id) }, { headers: { "Cache-Control": "private, no-store" } });
-}
-export function headers() { return { "Cache-Control": "private, no-store" }; }
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
   return pageMetaDescriptors({ title: translate(locale, "timeline.feed.settings") }, error, locale);

@@ -1,26 +1,15 @@
-import { getGameWorkDetail } from "@/app/.server/db/game-library";
-import { throwNotFound } from "@/app/.server/http/page-response";
-import { parsePositiveId } from "@/app/.server/http/request";
-import { runtimeContext } from "@/app/.server/router-context";
 import { BackLink } from "@/app/components/ui/back-link";
 import { CharacterPortrait } from "@/app/components/ui/character-portrait";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { isCharacterRoleKey } from "@/lib/character-names";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const workId = parsePositiveId(args.params.id ?? "", "work id");
-  const work = await getGameWorkDetail(runtime, workId);
-  if (!work) throwNotFound();
-  return { workId, title: work.chineseTitle || work.originalTitle, characters: work.characters, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

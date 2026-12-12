@@ -1,51 +1,17 @@
-import { requireAccountUser } from "@/app/.server/auth/account-user";
 import { translate } from "@/lib/i18n/core";
-import { preserveUiLocale } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { inboxClosureReason, inboxItemBody, inboxItemTitle, maintainerOutcomeCopy, notificationExcerpt } from "../notification-copy";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
-import {
-  getInboxItemForUser,
-  inboxTargetLocation,
-} from "@/app/.server/db/inbox";
-import { redirectPage, throwNotFound } from "@/app/.server/http/page-response";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
-import { HttpError } from "@/lib/http";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { useRef } from "react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { InboxActions } from "../actions";
 import { useInboxAutoRead } from "../use-auto-read";
 import { MaintainerRequestDetails } from '../maintainer-request-details';
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const { itemId } = await params;
-  if (!/^[1-9]\d*$/.test(itemId) || !Number.isSafeInteger(Number(itemId)))
-    throwNotFound();
-  const user = await requireAccountUser(runtime, `/inbox/${itemId}`);
-  const item = await getInboxItemForUser(runtime, Number(itemId), user).catch(
-    (error: unknown) => {
-      if (error instanceof HttpError && error.status === 404) throwNotFound();
-      throw error;
-    },
-  );
-  const location = await inboxTargetLocation(runtime, item);
-  if (location) {
-    const source = new URL(args.request.url);
-    const target = preserveUiLocale(new URL(location.href, source), source);
-    target.searchParams.set("inbox", String(item.id));
-    redirectPage(target.pathname + target.search + target.hash);
-  }
-
-  return { item, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

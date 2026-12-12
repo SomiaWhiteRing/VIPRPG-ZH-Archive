@@ -3,10 +3,8 @@ import { readTimelineCursor } from "../app/.server/db/timeline";
 import { TIMELINE_FILTER_KINDS } from "../lib/dto/db/timeline";
 import { parseAccountPage } from "../lib/params";
 import { parseCommentTargetKind } from "../lib/comment-target";
-import { RouterContextProvider } from "react-router";
 import { getSiteAnalyticsConfig } from "../app/.server/analytics";
-import { productionDocumentHandler } from "../app/.server/document-handler";
-import { runtimeContext } from "../app/.server/router-context";
+import { applicationDocument } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
 import { parseCookie, SESSION_COOKIE_NAME } from "../app/.server/auth/session-token";
 import { isFilteredCreditWorkList, isFilteredGameList } from "../lib/crawl-policy";
@@ -87,7 +85,7 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
       : route === "user-timeline" ? await import("virtual:user-timeline-shells")
       : await import("virtual:user-comments-shells");
     const parts = shells[shellKey];
-    if (parts) html = parts[0] + encodeDocumentShellName(runtime.catalogSubjectName!) + parts[1];
+    if (parts) html = parts.join(encodeDocumentShellName(runtime.catalogSubjectName!));
   }
   const response = html ? new Response(html, { headers: {
     "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store", "Server-Timing": `${route}-shell;desc=built`,
@@ -106,7 +104,7 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
 }
 
 async function renderCatalogShell(runtime: AppRuntime, url: URL, lang: ReturnType<typeof parseUiLocale>) {
-  const { handler, version } = await productionDocumentHandler();
+  const version = import.meta.env.VITE_DOCUMENT_BUILD;
   const key = JSON.stringify([url.origin, version, url.pathname, runtime.catalogSubjectName, runtime.uiLocale, lang]);
   let saved = documents.get(key);
   if (!saved) {
@@ -119,9 +117,7 @@ async function renderCatalogShell(runtime: AppRuntime, url: URL, lang: ReturnTyp
     clean.catalogShell = true;
     clean.catalogSubjectName = runtime.catalogSubjectName;
     clean.publicDocumentVersion = version;
-    const context = new RouterContextProvider();
-    context.set(runtimeContext, clean);
-    const response = await handler(request, context);
+    const response = await applicationDocument(clean);
     if (response.status !== 200 || response.headers.has("Set-Cookie")) return;
     saved = { bytes: await response.arrayBuffer(), headers: new Headers(response.headers) };
     documents.set(key, saved);

@@ -1,10 +1,5 @@
-import { TZDateMini } from "@date-fns/tz/date/mini";
-import { useLoaderData, useLocation, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { requireAdministratorPage } from "@/app/.server/auth/authorize";
-import { listAdminNetplayMatches } from "@/app/.server/db/admin-netplay-matches";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
-import { AdminListMeta, parseAdminPage, searchParam } from "@/app/admin/admin-list-controls";
+import { useLoaderData, useLocation, type MetaFunction } from "react-router";
+import { AdminListMeta } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -13,43 +8,15 @@ import { Label } from "@/app/components/ui/label";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { SelectField } from "@/app/components/ui/select";
 import { TableWrap } from "@/app/components/ui/table-wrap";
-import { DISPLAY_TIME_ZONE, formatExactTimestamp } from "@/lib/format";
+import { formatExactTimestamp } from "@/lib/format";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM, withoutUiLocale } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale } from "@/lib/i18n/react";
 import { END_REASONS, MATCHES_PATH, endReasonLabel } from "./labels";
-
-const PAGE_SIZE = 30;
-
-function filterTime(value: string) {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value);
-  if (!parts) return;
-  const [year, month, day, hour, minute] = parts.slice(1).map(Number);
-  const date = new TZDateMini(year, month - 1, day, hour, minute, DISPLAY_TIME_ZONE);
-  if (!Number.isFinite(date.getTime())) return;
-  const timestamp = formatExactTimestamp(date.toISOString()).slice(0, 16).replace(" ", "T");
-  if (timestamp === value) return date.getTime();
-}
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  await requireAdministratorPage(runtime, MATCHES_PATH);
-  const { searchParams: params } = routeInput(args);
-  const player = searchParam(params.q).slice(0, 80);
-  const from = searchParam(params.from);
-  const to = searchParam(params.to);
-  const fromMs = filterTime(from);
-  const toMs = filterTime(to);
-  const rawReason = searchParam(params.reason);
-  const reason = Object.hasOwn(END_REASONS, rawReason) ? rawReason : "";
-  const result = await listAdminNetplayMatches(runtime, {
-    player, from: fromMs, until: toMs === undefined ? undefined : toMs + 60_000, reason,
-    page: parseAdminPage(params.page), pageSize: PAGE_SIZE,
-  });
-  return { player, from: fromMs === undefined ? "" : from, to: toMs === undefined ? "" : to, reason, ...result, locale: runtime.uiLocale };
-}
+import { PAGE_SIZE } from "./page.shared";
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

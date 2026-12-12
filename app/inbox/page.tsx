@@ -1,17 +1,8 @@
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { inboxClosureReason, inboxItemBody, inboxItemTitle, maintainerOutcomeCopy, notificationExcerpt } from "./notification-copy";
 import { translate } from "@/lib/i18n/core";
-import { preserveUiLocale } from "@/lib/i18n/locale";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { Timestamp } from "@/app/components/ui/timestamp";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import {
-  canResolveInboxRequests,
-  listInboxItemsForUser,
-} from "@/app/.server/db/inbox";
-import { redirectPage } from "@/app/.server/http/page-response";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Badge } from "@/app/components/ui/badge";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -21,49 +12,16 @@ import { UserAvatar } from "@/app/components/ui/user-avatar";
 import type { InboxItem } from "@/lib/dto/db/inbox";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { formatUnreadCount } from "@/lib/format";
-import { forumPage } from "@/lib/forum";
-import type { InboxCategory } from "@/lib/inbox";
-import { inboxCategory, inboxHref } from "@/lib/inbox";
 import { Bell, MessageCircle, ShieldCheck, ThumbsUp } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { InboxActions } from "./actions";
 import { InboxControls } from "./controls";
 import { useInboxAutoRead } from "./use-auto-read";
-import { canReviewWorkMaintainerRequests } from '@/app/.server/db/work-maintainers';
 import { MaintainerRequestDetails } from './maintainer-request-details';
-import { hasPermission } from "@/lib/authz/permissions";
-import { webPushConfiguration } from "@/app/.server/push/service";
 import { WebPushSettings } from "./web-push-settings";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { searchParams } = routeInput(args);
-
-  const params = await searchParams;
-  const category = inboxCategory(params.category);
-  const page = forumPage(params.page);
-  const currentUser = await requireAccountUser(runtime, inboxHref(category, page));
-  const source = new URL(args.request.url);
-  const canResolve = canResolveInboxRequests(currentUser) || hasPermission(currentUser, "forum.content.moderate_any") || await canReviewWorkMaintainerRequests(runtime, currentUser);
-  if (category === "pending" && !canResolve)
-    redirectToInbox(source, "all");
-  const result = await listInboxItemsForUser(runtime, currentUser, {
-    category,
-    page,
-  });
-  if (page !== result.page)
-    redirectToInbox(source, category, result.page);
-
-  return { locale: runtime.uiLocale, category, canResolve, result, userId: currentUser.id, preferences: currentUser.preferences,
-    pushPublicKey: webPushConfiguration(runtime.env)?.publicKey ?? null };
-}
-
-function redirectToInbox(source: URL, category: InboxCategory, page?: number): never {
-  const target = preserveUiLocale(new URL(inboxHref(category, page), source), source);
-  return redirectPage(target.pathname + target.search);
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

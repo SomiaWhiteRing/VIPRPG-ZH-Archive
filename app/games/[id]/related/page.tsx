@@ -1,39 +1,15 @@
-import { getGameWorkDetail, getPublicGameWorkSummaries } from "@/app/.server/db/game-library";
-import { throwNotFound } from "@/app/.server/http/page-response";
-import { parsePositiveId } from "@/app/.server/http/request";
-import { runtimeContext } from "@/app/.server/router-context";
 import { BackLink } from "@/app/components/ui/back-link";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { WorkRelationGuide } from "@/app/components/work/work-relation-guide";
 import { GameLibraryListRow } from "@/app/games/game-library-list-row";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-import { getPublicRelationCards, publicRelationLabel } from "../public-relations";
+import { publicRelationLabel } from "../public-relations";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const workId = parsePositiveId(args.params.id ?? "", "work id");
-  const work = await getGameWorkDetail(runtime, workId);
-  if (!work) throwNotFound();
-
-  const relations = getPublicRelationCards(work);
-  const summaries = await getPublicGameWorkSummaries(runtime, relations.map((item) => item.workId));
-  const byId = new Map(summaries.map((item) => [item.id, item]));
-
-  return {
-    workId,
-    locale: runtime.uiLocale,
-    title: work.chineseTitle || work.originalTitle,
-    relations: relations.flatMap((item) => {
-      const summary = byId.get(item.workId);
-      return summary ? [{ ...item, work: summary }] : [];
-    }),
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -2,7 +2,7 @@ import { translate, type MessageKey } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import { data, useLoaderData, useRouteLoaderData, type HeadersFunction, type LinksFunction, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, useRouteLoaderData, type LinksFunction, type MetaFunction } from "react-router";
 import { Settings } from "lucide-react";
 import type { loader as rootLoader } from "@/app/root";
 import { Button } from "@/app/components/ui/button";
@@ -15,18 +15,15 @@ import { RpgDialogue, RpgFace } from "@/app/components/ui/rpg-dialogue";
 import { layoutSeaBody, limitSeaBodyInput, SEA_ASSETS, SEA_FONT_ATLAS, seaBitmap, seaBodyByteBudget } from "@/lib/ui/eternal-sea";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { getUserAvatarSrc } from "@/lib/user-profile";
-import { runtimeContext } from "@/app/.server/router-context";
-import { prepareSeaActor } from "@/app/.server/sea/identity";
-import { seaRoom } from "@/app/.server/sea/service";
 import { useSeaRoom } from "@/app/components/sea/use-sea-room";
 import { useIsPostAuthorHidden } from "@/app/components/use-is-post-author-hidden";
 import { useToast } from "@/app/components/ui/toast";
-import { HttpError } from "@/lib/http";
 import { SEA_ANONYMOUS_NAME, SEA_ANONYMOUS_NAME_LIMIT, SEA_FACE_COUNT, type SeaSubmission } from "@/lib/dto/sea";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 import { useClientEnvironment } from "@/app/components/use-client-environment";
 import type { PageLayoutHandle } from "@/app/components/use-page-layout";
 import "./sea.css";
+import type { loader } from "./page.server";
 
 const sendErrorKeys: Readonly<Record<string, MessageKey>> = {
   sea_request_conflict: "sea.conflict",
@@ -35,7 +32,9 @@ const sendErrorKeys: Readonly<Record<string, MessageKey>> = {
 };
 
 const SEA_NAME_KEY = "viprpg:sea:anonymous-name";
+
 const SEA_FACE_KEY = "viprpg:sea:anonymous-face";
+
 const SEA_PORTRAIT_KEY = "viprpg:sea:anonymous-portrait";
 
 export const handle = {
@@ -46,23 +45,12 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
   return pageMetaDescriptors({ title: translate(locale, "sea.title"), description: translate(locale, "sea.description") }, error, locale);
 };
+
 export const links: LinksFunction = () => [
   { rel: "preload", as: "image", href: `${SEA_ASSETS}/ocean.gif`, media: "(prefers-reduced-motion: no-preference)", fetchPriority: "high" },
   { rel: "preload", as: "image", href: `${SEA_ASSETS}/ocean.png`, media: "(prefers-reduced-motion: reduce)", fetchPriority: "high" },
 ];
 
-export async function loader({ context }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  let cookie: string | undefined;
-  try { cookie = (await prepareSeaActor(runtime)).cookie; }
-  catch (error) { if (!(error instanceof HttpError) || error.status !== 401) throw error; }
-  return data({ ...await seaRoom(runtime).textSnapshot(), locale: runtime.uiLocale }, { headers: cookie ? { "Set-Cookie": cookie } : undefined });
-}
-export const headers: HeadersFunction = ({ loaderHeaders }) => {
-  const headers = new Headers(loaderHeaders);
-  headers.set("Cache-Control", "private, no-store");
-  return headers;
-};
 export default function EternalSeaPage() {
   const t = useMessages();
   const locale = useUiLocale();

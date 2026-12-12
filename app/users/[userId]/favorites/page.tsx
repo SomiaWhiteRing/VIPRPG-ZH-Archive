@@ -1,29 +1,14 @@
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-import { loadGameLibrary } from "@/app/.server/game-library-page";
-import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { listFavoriteWorkIds } from "@/app/.server/db/user-work-tags";
-import { requirePublicProfileSection } from "@/app/.server/public-user";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { GameLibrary } from "@/app/components/library/game-library";
 import { WorkFavoriteButton } from "@/app/components/work/work-favorite-button";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { useRouteRefresh } from "@/app/components/use-route-refresh";
 import { useState } from "react";
 import type { WorkFavoriteUpdate } from "@/lib/user-tags";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params, searchParams } = routeInput(args);
-  const user = await requirePublicProfileSection(runtime, params.userId, "favorites");
-  const data = await loadGameLibrary(runtime, searchParams, { userId: user.id, kind: "favorite" });
-  const viewer = await getCurrentUser(runtime);
-  const favoriteWorkIds = viewer ? await listFavoriteWorkIds(runtime, viewer.id, data.works.map((work) => work.id)) : [];
-  return { locale: runtime.uiLocale, ...data, ownerUserId: user.id, displayName: user.displayName, base: `/users/${user.id}/favorites`, currentUserId: viewer?.id ?? null, favoriteWorkIds };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -1,7 +1,3 @@
-import { listCombinedTags } from "@/app/.server/db/user-work-tags";
-import { loadGameLibrary } from "@/app/.server/game-library-page";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { loadCatalogNavigation, useCatalogRevalidation } from "@/app/components/library/catalog-navigation";
 import { FilterLink, FilterSection, GameLibrary, LibraryActiveFilters } from "@/app/components/library/game-library";
 import { TagCloud } from "@/app/components/library/tag-cloud";
@@ -9,39 +5,15 @@ import { EmptyState } from "@/app/components/ui/empty-state";
 import { PageContainer } from "@/app/components/ui/page-container";
 import { PageHeader } from "@/app/components/ui/page-header";
 import { normalizeEntityName } from "@/lib/entity-name";
-import { stringParam } from "@/lib/params";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import type { TagSource } from "@/lib/user-tags";
 import { useSyncExternalStore, type ReactNode } from "react";
-import type { ClientLoaderFunctionArgs, LoaderFunctionArgs, MetaFunction } from "react-router";
-import { redirect, useLoaderData } from "react-router";
+import type { ClientLoaderFunctionArgs, MetaFunction } from "react-router";
+import { useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
-import { preserveUiLocale } from "@/lib/i18n/locale";
 import { useMessages } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  if (runtime.catalogShell) return { kind: "shell" as const, locale: runtime.uiLocale };
-  const { searchParams } = routeInput(args);
-  if (normalizeEntityName(stringParam(searchParams.tag))) {
-    return { kind: "works" as const, fillCountIds: undefined, data: await loadGameLibrary(runtime, searchParams), locale: runtime.uiLocale };
-  }
-
-  const query = normalizeEntityName(stringParam(searchParams.q));
-  if (query) {
-    const params = new URLSearchParams({ q: query, scope: "tags" });
-    if (searchParams.page) params.set("page", stringParam(searchParams.page));
-    const source = new URL(args.request.url);
-    const target = preserveUiLocale(new URL(`/search?${params}`, source), source);
-    throw redirect(target.pathname + target.search);
-  }
-  return {
-    kind: "tags" as const,
-    locale: runtime.uiLocale,
-    tags: await listCombinedTags(runtime),
-  };
-}
+import type { loader } from "./page.server";
 
 export async function clientLoader({ request, serverLoader }: ClientLoaderFunctionArgs) {
   if (normalizeEntityName(new URL(request.url).searchParams.get("tag") ?? "")) {
@@ -63,7 +35,9 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 };
 
 const subscribe = () => () => {};
+
 const hydrated = () => true;
+
 const onServer = () => false;
 
 export default function TagsPage() {

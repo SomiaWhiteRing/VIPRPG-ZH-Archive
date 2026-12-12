@@ -1,0 +1,11 @@
+---
+import Layout from "../../Layout.astro";
+import { Character } from "@/app/documents/character";
+import type { CharacterDetailData } from "@/app/characters/[id]/detail.server";
+
+const data = Astro.locals.data as CharacterDetailData;
+const location = { path: Astro.url.pathname, locale: data.locale };
+---
+<Layout location={location} metadata={data.pageMetadata}>
+  <Character client:load location={location} data={data} />
+</Layout>

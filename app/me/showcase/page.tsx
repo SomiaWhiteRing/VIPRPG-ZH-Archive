@@ -4,11 +4,7 @@ import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { formatFeedbackError } from "@/lib/i18n/feedback";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
-
 import { useConfirm } from "@/app/components/ui/confirm-provider";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { readShowcase } from "@/app/.server/db/showcase";
-import { runtimeContext } from "@/app/.server/router-context";
 import { ShowcaseImage } from "@/app/components/profile/showcase-image";
 import { EmojiSourcePicker } from "@/app/components/emojis/source-picker";
 import { Button } from "@/app/components/ui/button";
@@ -28,16 +24,11 @@ import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata"
 import { cn } from "@/lib/ui/cn";
 import { GripVertical, X } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
-import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, type MetaFunction } from "react-router";
 import { ShowcaseTargetPicker } from "./target-picker";
 import { ShowcasePortraitPicker } from "./portrait-picker";
 import type { CharacterPortraitChoice } from "@/lib/character-names";
-
-export async function loader({ context }: LoaderFunctionArgs) {
-  const runtime = context.get(runtimeContext);
-  const user = await requireAccountUser(runtime, "/me/showcase");
-  return { locale: runtime.uiLocale, userId: user.id, snapshot: await readShowcase(runtime, user.id) };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
@@ -52,6 +43,7 @@ type Slot = {
   note: string;
   portrait: CharacterPortraitChoice | null;
 };
+
 function slotsFor(snapshot: ShowcaseSnapshot): Slot[] {
   return [
     ...snapshot.entries.map((entry) => ({ ...entry, enabled: true })),
@@ -67,6 +59,7 @@ function slotsFor(snapshot: ShowcaseSnapshot): Slot[] {
     })),
   ];
 }
+
 function entriesFor(slots: Slot[]) {
   return slots
     .filter((slot) => slot.enabled && slot.targetId !== null)

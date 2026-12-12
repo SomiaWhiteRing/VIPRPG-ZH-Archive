@@ -1,16 +1,8 @@
-import { runtimeContext } from "@/app/.server/router-context";
-import { routeInput } from "@/app/.server/route-input";
-import {
-  EmailInput,
-  PasswordInput,
-  VerificationCodeInput,
-} from "@/app/components/auth/auth-input";
+import { EmailInput, PasswordInput, VerificationCodeInput } from "@/app/components/auth/auth-input";
 import { AuthPageShell } from "@/app/components/auth/auth-page-shell";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-import { sanitizeRedirectPath } from "@/app/.server/auth/redirect";
 import { Button } from "@/app/components/ui/button";
 import { FormField } from "@/app/components/ui/form-field";
 import { Notice } from "@/app/components/ui/notice";
@@ -19,20 +11,7 @@ import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const { searchParams } = routeInput(args);
-
-  const params = Object.fromEntries(
-    Object.entries(searchParams).map(([key, value]) => [
-      key,
-      Array.isArray(value) ? value[0] : value,
-    ]),
-  );
-  const nextPath = sanitizeRedirectPath(params.next, "/login");
-
-  return { params, nextPath, locale: args.context.get(runtimeContext).uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

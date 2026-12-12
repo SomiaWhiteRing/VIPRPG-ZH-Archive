@@ -1,7 +1,3 @@
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { getWorkGenreGroup, listWorkGenreGroups } from "@/app/.server/db/work-genres";
-import { runtimeContext } from "@/app/.server/router-context";
-import { parseAdminPage } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Button } from "@/app/components/ui/button";
 import { FormField } from "@/app/components/ui/form-field";
@@ -15,26 +11,13 @@ import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata"
 import { WORK_GENRE_MAX_LENGTH } from "@/lib/work-genre";
 import { Pencil } from "lucide-react";
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  await requirePagePermission(runtime, "/admin/genres", "genre.manage");
-  const params = new URL(args.request.url).searchParams;
-  const query = (params.get("q") ?? "").trim().slice(0, WORK_GENRE_MAX_LENGTH);
-  const source = (params.get("source") ?? "").trim().slice(0, WORK_GENRE_MAX_LENGTH);
-  const target = (params.get("target") ?? "").trim().slice(0, WORK_GENRE_MAX_LENGTH);
-  const page = parseAdminPage(params.get("page") ?? undefined);
-  const result = await listWorkGenreGroups(runtime, query, page);
-  const sourceMembers = source ? await getWorkGenreGroup(runtime, source) : [];
-  const targetMembers = target ? await getWorkGenreGroup(runtime, target) : [];
-  return { query, source, target, page, result, sourceMembers, targetMembers, locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

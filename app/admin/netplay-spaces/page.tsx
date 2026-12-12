@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, type MetaFunction } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-import { requirePagePermission } from "@/app/.server/auth/authorize";
-import { listNetplaySpaces } from "@/app/.server/db/netplay-spaces";
-import { runtimeContext } from "@/app/.server/router-context";
+import type { listNetplaySpaces } from "@/app/.server/db/netplay-spaces";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { FormField } from "@/app/components/ui/form-field";
 import { Input } from "@/app/components/ui/input";
@@ -15,13 +13,7 @@ import { RedirectFeedback } from "@/app/components/ui/redirect-feedback";
 import { RedirectForm } from "@/app/components/ui/redirect-form";
 import { SelectField } from "@/app/components/ui/select";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
-import { isAdministrator } from "@/lib/authz/roles";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const user = await requirePagePermission(runtime, "/admin/netplay-spaces", "system.maintenance.run");
-  return { spaces: await listNetplaySpaces(runtime), canReadMatches: isAdministrator(user), locale: runtime.uiLocale };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

@@ -1,9 +1,11 @@
 /// <reference types="vite/client" />
-declare module "virtual:react-router/server-build" {
-  const build: import("react-router").ServerBuild;
-  export = build;
+declare module "virtual:astro-static" {
+  const documents: Record<string, string>;
+  export default documents;
 }
-
+declare module "virtual:astro-documents" {
+  export function renderDocument(request: Request, locals: { data: unknown }): Promise<Response>;
+}
 declare module "virtual:games-shells" {
   export const shells: Record<string, string>;
 }
@@ -13,17 +15,17 @@ declare module "virtual:tags-shells" {
 }
 
 declare module "virtual:characters-shells" {
-  export const shells: Record<string, [string, string]>;
+  export const shells: Record<string, string[]>;
 }
 
 declare module "virtual:creators-shells" {
-  export const shells: Record<string, [string, string]>;
+  export const shells: Record<string, string[]>;
 }
 
 declare module "virtual:user-timeline-shells" {
-  export const shells: Record<string, [string, string]>;
+  export const shells: Record<string, string[]>;
 }
 
 declare module "virtual:user-comments-shells" {
-  export const shells: Record<string, [string, string]>;
+  export const shells: Record<string, string[]>;
 }

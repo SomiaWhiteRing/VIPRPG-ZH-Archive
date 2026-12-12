@@ -1,0 +1,12 @@
+---
+import Layout from "../Layout.astro";
+import { Creators } from "@/app/documents/directories";
+import { translate } from "@/lib/i18n/core";
+
+const { data } = Astro.locals;
+const location = { path: Astro.url.pathname, locale: data.locale };
+const metadata = { title: translate(data.locale, "creator.title") };
+---
+<Layout location={location} metadata={metadata}>
+  <Creators location={location} data={data} />
+</Layout>

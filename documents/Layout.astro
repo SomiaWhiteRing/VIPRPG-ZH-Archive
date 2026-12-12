@@ -1,0 +1,27 @@
+---
+import "@/app/globals.css";
+import { Header, Footer, documentBodyClassName } from "@/app/documents/chrome";
+import { DEFAULT_COLOR_THEME } from "@/lib/account-preferences";
+import { pageMetaDescriptors } from "@/lib/ui/page-metadata";
+
+const { location, metadata } = Astro.props;
+const tags = pageMetaDescriptors(metadata, undefined, location.locale);
+---
+<!doctype html>
+<html lang={location.locale} data-theme={DEFAULT_COLOR_THEME}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {tags.map(tag => "title" in tag ? <title>{tag.title}</title>
+      : "href" in tag ? <link rel="canonical" href={tag.href} />
+      : <meta name={tag.name} content={tag.content} />)}
+    <link rel="stylesheet" href="/assets/fonts/site-fonts-5af26311f0c39afc.css" />
+    <link rel="icon" href="/icon/windI.png" />
+    <meta name="viprpg-analytics" content="" />
+  </head>
+  <body class={documentBodyClassName}>
+    <Header {...location} client:load />
+    <slot />
+    <Footer {...location} client:idle />
+  </body>
+</html>

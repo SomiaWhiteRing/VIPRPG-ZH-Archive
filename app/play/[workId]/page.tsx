@@ -1,107 +1,25 @@
-import { parseAccountPage } from "@/app/.server/auth/account-user";
 import type { WorkFavoriteUpdate } from "@/lib/user-tags";
-import { getCurrentUser } from "@/app/.server/auth/current-user";
-import {
-  getPublishedArchiveDownloadRecord,
-} from "@/app/.server/db/archive-downloads";
-import { getGameWorkDetail } from "@/app/.server/db/game-library";
-import { readWebPlayMetadata } from "@/app/.server/resources/web-play";
-import {
-  canPinWorkComments,
-  listWorkCollections,
-  getWorkCommunitySummary,
-  listRootComments,
-} from "@/app/.server/db/work-community";
-import { throwNotFound } from "@/app/.server/http/page-response";
-import { parsePositiveId } from "@/app/.server/http/request";
-import { pickPageFields } from "@/app/.server/page-data";
-import { routeInput } from "@/app/.server/route-input";
-import { runtimeContext } from "@/app/.server/router-context";
 import { WorkDiscussionSection, useWorkCollections } from "@/app/components/work/work-discussion-section";
 import { DetailPageShell } from "@/app/components/ui/detail-page-layout";
 import { WorkCommunityStats } from "@/app/components/work/work-community-stats";
 import { WorkFavoriteButton } from "@/app/components/work/work-favorite-button";
 import { useWorkFavorite } from "@/app/components/work/use-work-favorite";
-import {
-  WorkPageHeader,
-  WorkPageNotice,
-} from "@/app/components/work/work-page-header";
+import { WorkPageHeader, WorkPageNotice } from "@/app/components/work/work-page-header";
 import { WorkSidebarInfo } from "@/app/components/work/work-sidebar-info";
 import { WorkViewTracker } from "@/app/components/work/work-view-tracker";
 import { WebPlayClient } from "@/app/play/[workId]/web-play-client";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { AlertTriangle } from "lucide-react";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
 import { useSyncExternalStore } from "react";
 import { isAndroidClient } from "@/lib/browser/client-environment";
 import { LocalInstallButton } from "@/app/games/[id]/local-install-button";
-
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
+import type { loader } from "./page.server";
 
 const subscribeEnvironment = () => () => {};
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-  const { params } = routeInput(args);
-
-  const { workId: rawWorkId } = await params;
-  let workId: number;
-
-  try {
-    workId = parsePositiveId(rawWorkId, "work id");
-  } catch {
-    throwNotFound();
-  }
-
-  const work = await getGameWorkDetail(runtime, workId, "play");
-  if (!work) throwNotFound();
-
-  const current = work.archiveVersions.find((archive) => archive.isCurrent);
-  if (!current) throwNotFound();
-
-  const record = await getPublishedArchiveDownloadRecord(runtime, current.id);
-  if (!record || record.workId !== work.id) throwNotFound();
-
-  const currentUser = await getCurrentUser(runtime);
-
-  const query = new URL(args.request.url).searchParams;
-  const showCollections = query.get("tab") === "collections";
-  const page = parseAccountPage(query.get("page") ?? undefined);
-  const [community, comments, canPinComments, collections] = await Promise.all([
-    getWorkCommunitySummary(runtime, work.id, currentUser?.id ?? null),
-    showCollections ? null : listRootComments(
-      runtime,
-      { kind: "work", id: work.id },
-      currentUser?.id ?? null,
-      null,
-    ),
-    showCollections ? false : canPinWorkComments(runtime, work.id, currentUser),
-    listWorkCollections(runtime, work.id, page, true, showCollections),
-  ]);
-
-  const metadata = await readWebPlayMetadata(runtime, record);
-
-  if (runtime.publicDocumentVersion) {
-    runtime.temporaryPlayIdentity = [metadata.netplayEndpoint, metadata.gyokuroLegacyEndpoint, ...Object.values(metadata.netplaySpaces ?? {})]
-      .some(endpoint => endpoint?.includes("/identity/"));
-  }
-  return {
-    archiveId: record.id,
-    locale: runtime.uiLocale,
-    currentUser: pickPageFields(currentUser, ["id"]),
-    work: pickPageFields(work, ["id", "originalTitle", "chineseTitle", "coverBlobSha256", "engineFamily", "language",
-      "usesUnsupportedManiac", "aliases", "creators", "genre", "referenceDuration", "moreInfo", "maintainers",
-      "originalReleaseDate", "originalReleasePrecision", "downloadSizeBytes"]),
-    community,
-    comments,
-    canPinComments,
-    collections,
-    current,
-    metadata,
-  };
-}
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);

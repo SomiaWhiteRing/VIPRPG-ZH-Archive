@@ -1,23 +1,7 @@
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-import { requireAccountUser } from "@/app/.server/auth/account-user";
-import { searchCatalogsForOwner } from "@/app/.server/db/catalogs";
-import {
-  searchUploadedWorks,
-  searchUserWorks,
-} from "@/app/.server/db/game-library";
-import { searchUserComments } from "@/app/.server/db/work-community";
-import { listOwnUserFollows } from "@/app/.server/db/user-follows";
-import { getForumRuntime } from "@/app/.server/forum/context";
-import { ownUserDiscussions } from "@/app/.server/forum/user-discussions";
-import { pickPageFields } from "@/app/.server/page-data";
-import { runtimeContext } from "@/app/.server/router-context";
-import {
-  AccountEmpty,
-  AccountSection,
-  AccountWorkGrid,
-} from "@/app/components/profile/account-content";
+import { AccountEmpty, AccountSection, AccountWorkGrid } from "@/app/components/profile/account-content";
 import { DiscussionList } from "@/app/components/profile/discussion-list";
 import { FriendSection } from "@/app/components/profile/friend-section";
 import { Badge } from "@/app/components/ui/badge";
@@ -25,65 +9,13 @@ import { Button } from "@/app/components/ui/button";
 import { AccountPageHeader } from "@/app/me/account-page-header";
 import { StatusBadge } from "@/app/components/ui/status-badge";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
-import {
-  canAccessOwnWorks,
-  canPublishWork,
-  hasPermission,
-} from "@/lib/authz/permissions";
+import { canPublishWork, hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { RecentCommentList } from "@/app/components/profile/recent-comment-list";
 import { CatalogSummaryList } from "@/app/components/profile/catalog-summary-list";
-import type { LoaderFunctionArgs, MetaFunction } from "react-router";
+import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
-
-export async function loader(args: LoaderFunctionArgs) {
-  const runtime = args.context.get(runtimeContext);
-
-  const user = await requireAccountUser(runtime, "/me");
-  const showUploads = canAccessOwnWorks(user);
-  const [played, favorites, catalogs, comments, uploads, discussions, friends] =
-    await Promise.all([
-      searchUserWorks(runtime, {
-        userId: user.id,
-        kind: "played",
-        publicOnly: false,
-        pageSize: 4,
-      }),
-      searchUserWorks(runtime, {
-        userId: user.id,
-        kind: "favorite",
-        publicOnly: false,
-        pageSize: 4,
-      }),
-      searchCatalogsForOwner(runtime, { userId: user.id, pageSize: 3 }),
-      searchUserComments(runtime, { userId: user.id, pageSize: 3 }),
-      showUploads
-        ? searchUploadedWorks(runtime, { userId: user.id, pageSize: 3 })
-        : Promise.resolve(null),
-      ownUserDiscussions(getForumRuntime(runtime), user, { pageSize: 3, locale: runtime.uiLocale }),
-      listOwnUserFollows(runtime, user, "following", null, 15),
-    ]);
-
-  return {
-    locale: runtime.uiLocale,
-    user: pickPageFields(user, [
-      "profileVisibility",
-      "avatarBlobSha256",
-      "displayName",
-      "bio",
-      "id",
-      "status",
-      "permissionKeys",
-    ]),
-    played,
-    favorites,
-    catalogs,
-    comments,
-    uploads,
-    discussions,
-    friends,
-  };
-}
+import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
