@@ -36,7 +36,7 @@ export const SelectContent = forwardRef<
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         className={cn(
-          "z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width,0px))] flex-col overflow-hidden rounded-md border border-border bg-card text-foreground shadow-surface",
+          "z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width,0px))] flex-col overflow-hidden rounded-md border border-border bg-raised text-foreground shadow-surface",
           "data-[side=top]:[--select-roll-inset:100%_0_0_0] motion-safe:data-[state=open]:animate-select-roll-open motion-safe:data-[state=closed]:animate-select-roll-closed",
           className,
         )}
@@ -44,13 +44,13 @@ export const SelectContent = forwardRef<
         ref={ref}
         {...props}
       >
-        <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center bg-card">
+        <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center bg-raised">
           <ChevronUp className="size-4" />
         </SelectPrimitive.ScrollUpButton>
         <SelectPrimitive.Viewport className="min-h-0 max-h-72 p-1">
           {children}
         </SelectPrimitive.Viewport>
-        <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center bg-card">
+        <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center bg-raised">
           <ChevronDown className="size-4" />
         </SelectPrimitive.ScrollDownButton>
       </SelectPrimitive.Content>

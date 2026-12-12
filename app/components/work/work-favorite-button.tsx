@@ -306,7 +306,7 @@ function FavoriteManagementActions({ title, dialogId, disabled, editing, onEdit,
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
-            align="end" className="z-50 min-w-36 rounded-md border border-border bg-card p-1 text-foreground shadow-surface" sideOffset={6}
+            align="end" className="z-50 min-w-36 rounded-md border border-border bg-raised p-1 text-foreground shadow-surface" sideOffset={6}
             onCloseAutoFocus={(event) => { if (openingDialog.current) { event.preventDefault(); openingDialog.current = false; } }}
           >
             <DropdownMenu.Item aria-controls={dialogId} aria-haspopup="dialog" className={menuItemClass} disabled={disabled} onSelect={() => {

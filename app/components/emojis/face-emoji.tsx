@@ -128,7 +128,7 @@ export function FaceEmojiView({
           onCloseAutoFocus={(event) => {
             if (activation.current !== "keyboard") event.preventDefault();
           }}
-          className="z-[70] grid w-44 max-w-[calc(100vw-1.5rem)] justify-items-center gap-3 rounded-lg border border-border bg-card p-3 text-card-foreground shadow-surface"
+          className="z-[70] grid w-44 max-w-[calc(100vw-1.5rem)] justify-items-center gap-3 rounded-lg border border-border bg-raised p-3 text-card-foreground shadow-surface"
         >
           {emoji.sources.length ? (
             <div

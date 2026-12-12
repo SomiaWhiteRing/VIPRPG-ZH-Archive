@@ -251,7 +251,7 @@ export function CreatorTokenPicker({
               />
             </div>
             {duplicateEdit ? (
-              <p className="text-sm text-red-700 dark:text-red-300" role="alert">
+              <p className="text-sm text-red-700 dark:text-destructive" role="alert">
                 {t("upload.staff.duplicate", { role: label })}
               </p>
             ) : null}

@@ -278,7 +278,7 @@ export function CharacterTreeSearch({
             )
               event.preventDefault();
           }}
-          className="z-50 max-h-[min(28rem,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-auto rounded-md border border-border bg-card p-2 text-foreground shadow-surface"
+          className="z-50 max-h-[min(28rem,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] overflow-auto rounded-md border border-border bg-raised p-2 text-foreground shadow-surface"
         >
           <Tree
             ref={tree}

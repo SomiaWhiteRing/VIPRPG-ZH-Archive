@@ -28,7 +28,7 @@ export function MessageMenu({ peer, interactionRestrictions, onChanged }: {
   return <>
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild><Button type="button" variant="ghost" size="icon" aria-label={t("forum.menu.more")}><EllipsisVertical aria-hidden /></Button></DropdownMenu.Trigger>
-      <DropdownMenu.Portal><DropdownMenu.Content align="end" className="z-50 min-w-48 rounded-md border border-border bg-card p-1 shadow-surface">
+      <DropdownMenu.Portal><DropdownMenu.Content align="end" className="z-50 min-w-48 rounded-md border border-border bg-raised p-1 shadow-surface">
         <DropdownMenu.Item className="cursor-pointer rounded-sm px-3 py-2 text-sm outline-none focus:bg-primary/10" onSelect={() => setBlocking(true)}>
           {t("messages.blockSettings")}
         </DropdownMenu.Item>

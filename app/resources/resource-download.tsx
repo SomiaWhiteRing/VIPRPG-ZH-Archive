@@ -74,7 +74,7 @@ export function ResourceDownload({ resource }: { resource: PublicResource }) {
               align="end"
               sideOffset={4}
               collisionPadding={16}
-              className="z-50 max-h-[var(--radix-popover-content-available-height)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-md border border-border bg-card p-1 text-foreground shadow-surface"
+              className="z-50 max-h-[var(--radix-popover-content-available-height)] w-52 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-md border border-border bg-raised p-1 text-foreground shadow-surface"
             >
               {alternatives.map((download) => (
                 <Popover.Close key={download.id} asChild>

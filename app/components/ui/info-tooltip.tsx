@@ -33,7 +33,7 @@ export function InfoTooltip({ children, className, label }: { children: ReactNod
         </TooltipPrimitive.Trigger>
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
-            className={cn("z-50 max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(16rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain break-words rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-normal text-foreground shadow-surface", className)}
+            className={cn("z-50 max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(16rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain break-words rounded-md border border-border bg-raised px-2.5 py-1.5 text-xs font-normal text-foreground shadow-surface", className)}
             collisionPadding={8}
             sideOffset={6}
           >

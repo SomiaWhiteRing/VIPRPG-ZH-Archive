@@ -189,7 +189,7 @@ export function CategoryPicker({
             if (viewport.current) viewport.current.scrollTop = scrollTop.current;
           }}
           aria-label={t("character.categoryPicker.chooseNamed", { field: fieldLabel })}
-          className="z-50 flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border border-border bg-card text-foreground shadow-surface"
+          className="z-50 flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border border-border bg-raised text-foreground shadow-surface"
         >
           {showHeader ? <div className="grid gap-2 border-b border-border p-3">
             <Input

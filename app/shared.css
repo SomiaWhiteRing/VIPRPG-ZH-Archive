@@ -47,7 +47,7 @@
 }
 
 /* Consumers: website pages, android/web/offline-app.tsx and offline.css,
-   shared Button/Input variants, and Tailwind base typography in both entry points.
+   shared Button/Input and Dialog (including the offline layout editor), and base typography.
    Alpha backgrounds and opaque theme colors share these RGB palette channels. */
 @theme {
   --rgb-background: 245 244 239;
@@ -57,6 +57,7 @@
   --color-background: rgb(var(--rgb-background));
   --color-foreground: #17212b;
   --color-card: #ffffff;
+  --color-raised: var(--color-card);
   --color-muted: rgb(var(--rgb-muted));
   --color-border: #d9ddd9;
   --color-input: #d9ddd9;
@@ -81,41 +82,26 @@
   }
 }
 
-/* Consumers: app/root.tsx body, android/web/offline.css body and the shared Button/Input.
-   Android supplies data-system-theme before page scripts and on device changes;
-   browsers resolve system appearance with the media query before paint. */
-@layer base {
-  :root { color-scheme: light; }
-
-  :root:is([data-theme="dark"], [data-theme="system"][data-system-theme="dark"]) {
-    color-scheme: dark;
-    --rgb-background: 21 28 27;
-    --color-foreground: #e6ede9;
-    --color-card: #202a27;
-    --rgb-muted: 164 181 173;
-    --color-border: #43564d;
-    --color-input: #6a8175;
-    --rgb-primary: 101 198 179;
-    --color-primary-foreground: #102b25;
-    --color-accent: #f2a16f;
-    --color-destructive: #f3948a;
-    --color-destructive-foreground: #351713;
+/* Consumers: app/root.tsx body and android/web/index.html -> offline.css body.
+   Both entries use this switch for native controls and their own dark palettes.
+   Android provides the device theme; other browsers use the media query. */
+@custom-variant dark {
+  &:where(:root[data-theme="dark"], :root[data-theme="dark"] *, :root[data-theme="system"][data-system-theme="dark"], :root[data-theme="system"][data-system-theme="dark"] *) {
+    @slot;
   }
-
   @media (prefers-color-scheme: dark) {
-    :root[data-theme="system"]:not([data-system-theme]) {
+    &:where(:root[data-theme="system"]:not([data-system-theme]), :root[data-theme="system"]:not([data-system-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+
+    @variant dark {
       color-scheme: dark;
-      --rgb-background: 21 28 27;
-      --color-foreground: #e6ede9;
-      --color-card: #202a27;
-      --rgb-muted: 164 181 173;
-      --color-border: #43564d;
-      --color-input: #6a8175;
-      --rgb-primary: 101 198 179;
-      --color-primary-foreground: #102b25;
-      --color-accent: #f2a16f;
-      --color-destructive: #f3948a;
-      --color-destructive-foreground: #351713;
     }
   }
 }

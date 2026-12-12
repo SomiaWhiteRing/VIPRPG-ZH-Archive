@@ -45,7 +45,7 @@ export function EnginePicker({
               className={cn(
                 "min-h-8 rounded-full px-3 font-mono text-xs shadow-none",
                 selected &&
-                  "border-primary bg-primary text-primary-foreground hover:text-primary-foreground",
+                  "border-primary bg-selected text-selected-foreground hover:text-selected-foreground",
               )}
               disabled={optionDisabled}
               onClick={() => onValueChange(option.value)}

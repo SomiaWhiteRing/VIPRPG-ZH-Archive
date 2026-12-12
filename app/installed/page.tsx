@@ -178,7 +178,7 @@ function LocalGameLibrary() {
         {!managing ? <Popover.Root>
           <Popover.Trigger asChild><Button ref={storageTrigger} className="max-[480px]:size-9 max-[480px]:p-0" type="button" variant="ghost" size="sm"><HardDrive aria-hidden /><span className="max-[480px]:sr-only">{t("installed.list.storage")}</span><ChevronDown aria-hidden className="max-[480px]:hidden" /></Button></Popover.Trigger>
           <Popover.Portal anchorRef={storageTrigger}>
-            <Popover.Content align="end" sideOffset={8} collisionPadding={16} aria-label={t("installed.list.storageSettings")} className="z-50 max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-card p-4 text-card-foreground shadow-surface">
+            <Popover.Content align="end" sideOffset={8} collisionPadding={16} aria-label={t("installed.list.storageSettings")} className="z-50 max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-raised p-4 text-card-foreground shadow-surface">
               <dl className="grid grid-cols-[1fr_auto] gap-x-5 gap-y-2 text-sm">
                 <dt className="text-muted">{t("installed.list.usage")}</dt><dd className="font-mono tabular-nums">{usage === null ? "—" : formatBytes(usage)}</dd>
                 <dt className="text-muted">{t("installed.game.gameFiles")}</dt><dd className="font-mono tabular-nums">{loading ? "—" : formatBytes(installations.reduce((sum, row) => sum + row.installedBytes, 0))}</dd>

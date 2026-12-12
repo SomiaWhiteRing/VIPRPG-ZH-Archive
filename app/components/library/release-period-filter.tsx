@@ -6,7 +6,7 @@ import { useMessages, useUiLocale } from "@/lib/i18n/react";
 
 const itemClass = "flex min-h-8 w-full min-w-0 items-center justify-center rounded-md px-1 text-sm tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const inactiveClass = "font-medium text-primary hover:bg-primary/10";
-const activeClass = "bg-primary font-bold text-primary-foreground";
+const activeClass = "bg-selected font-bold text-selected-foreground";
 const monthClass = itemClass;
 
 export function ReleasePeriodFilter({ period, currentYear, basePath, params }: {
@@ -87,7 +87,7 @@ function ReleaseYear({ year, period, href, rolling }: {
         type="button"
         variant="ghost"
         disabled={rolling}
-        className={`${itemClass} ${selected ? `${activeClass} hover:bg-primary/90` : inactiveClass} py-0`}
+        className={`${itemClass} ${selected ? `${activeClass} hover:bg-selected-hover` : inactiveClass} py-0`}
         aria-label={t("release.choose", { year })}
       >{t("release.year", { year })}</Button>
     </Popover.Trigger>
@@ -98,7 +98,7 @@ function ReleaseYear({ year, period, href, rolling }: {
         align="start"
         sideOffset={4}
         collisionPadding={12}
-        className="z-50 w-60 max-w-[calc(100vw-24px)] rounded-md border border-border bg-card p-1 shadow-surface outline-none"
+        className="z-50 w-60 max-w-[calc(100vw-24px)] rounded-md border border-border bg-raised p-1 shadow-surface outline-none"
       >
         <Link to={href(yearText)} onClick={() => setOpen(false)} aria-current={period === yearText ? "true" : undefined} className={`${monthClass} ${period === yearText ? activeClass : inactiveClass}`}>{t("release.year", { year })}</Link>
         <div className="grid grid-cols-4 gap-x-1.5 gap-y-1">

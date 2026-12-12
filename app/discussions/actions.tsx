@@ -42,7 +42,7 @@ export function ForumMenu({ items }: { items: ForumMenuItem[] }) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          className="z-50 min-w-36 rounded-md border border-border bg-card p-1 shadow-surface"
+          className="z-50 min-w-36 rounded-md border border-border bg-raised p-1 shadow-surface"
           align="end"
         >
           {items.map((item) => (

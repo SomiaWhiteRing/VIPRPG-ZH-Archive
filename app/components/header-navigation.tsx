@@ -132,7 +132,7 @@ export function HeaderNavigation({
                     <Button
                       className={`${desktopGroupClassName} ${
                         entry.links.some((link) => link.href === activeHref)
-                          ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                          ? "bg-selected text-selected-foreground hover:bg-selected-hover"
                           : "data-[state=open]:bg-muted/15"
                       }`}
                       type="button"
@@ -146,7 +146,7 @@ export function HeaderNavigation({
                     <DropdownMenu.Content
                       align="start"
                       aria-label={entry.label}
-                      className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-y-auto rounded-md border border-border bg-card p-1 text-foreground shadow-surface"
+                      className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-y-auto rounded-md border border-border bg-raised p-1 text-foreground shadow-surface"
                       collisionPadding={16}
                       onCloseAutoFocus={(event) => {
                         // Radix restores focus asynchronously after unmounting.
@@ -262,7 +262,7 @@ function HeaderNavigationItem({
   }[layout];
   const className = `${layoutClass} ${
     active
-      ? "bg-primary text-primary-foreground"
+      ? "bg-selected text-selected-foreground"
       : "hover:bg-muted/15 focus-visible:bg-muted/15 data-[highlighted]:bg-muted/15"
   }`;
 

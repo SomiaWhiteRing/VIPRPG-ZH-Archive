@@ -157,7 +157,7 @@ export function GameLibrary({
                 aria-label={t("library.listView")}
                 className={
                   view === "list"
-                    ? "min-h-8 gap-1.5 rounded-none bg-secondary px-3 text-[13px] text-secondary-foreground hover:bg-secondary [&_svg]:size-3.5"
+                    ? "min-h-8 gap-1.5 rounded-none bg-selected-strong px-3 text-[13px] text-selected-foreground hover:bg-selected-strong [&_svg]:size-3.5"
                     : "min-h-8 gap-1.5 rounded-none px-3 text-[13px] text-muted hover:bg-transparent hover:text-foreground [&_svg]:size-3.5"
                 }
                 onClick={() => setView("list")}
@@ -173,7 +173,7 @@ export function GameLibrary({
                 aria-label={t("library.gridView")}
                 className={
                   view === "grid"
-                    ? "min-h-8 gap-1.5 rounded-none border-l border-border bg-secondary px-3 text-[13px] text-secondary-foreground hover:bg-secondary [&_svg]:size-3.5"
+                    ? "min-h-8 gap-1.5 rounded-none border-l border-border bg-selected-strong px-3 text-[13px] text-selected-foreground hover:bg-selected-strong [&_svg]:size-3.5"
                     : "min-h-8 gap-1.5 rounded-none border-l border-border px-3 text-[13px] text-muted hover:bg-transparent hover:text-foreground [&_svg]:size-3.5"
                 }
                 onClick={() => setView("grid")}
@@ -432,7 +432,7 @@ export function FilterLink({
       aria-label={fullLabel !== label ? fullLabel : undefined}
       className={
         active
-          ? "inline-flex min-h-8 items-center rounded-md bg-primary px-2.5 text-sm font-bold text-primary-foreground"
+          ? "inline-flex min-h-8 items-center rounded-md bg-selected px-2.5 text-sm font-bold text-selected-foreground"
           : "inline-flex min-h-8 items-center rounded-md px-2.5 text-sm font-medium text-primary hover:bg-primary/10"
       }
       to={href}

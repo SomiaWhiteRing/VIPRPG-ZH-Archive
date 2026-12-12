@@ -456,7 +456,7 @@ function UserMenu({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="end"
-            className="z-50 min-w-48 rounded-md border border-border bg-card p-1 text-foreground shadow-surface"
+            className="z-50 min-w-48 rounded-md border border-border bg-raised p-1 text-foreground shadow-surface"
             sideOffset={8}
           >
             <DropdownMenu.Item asChild>

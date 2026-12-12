@@ -149,7 +149,7 @@ function CharacterCreateForm({
         />
       </div>
       {error ? (
-        <p className="m-0 text-sm text-red-700 dark:text-red-300" role="alert">
+        <p className="m-0 text-sm text-red-700 dark:text-destructive" role="alert">
           {t("upload.portrait.namesRequired")}
         </p>
       ) : null}

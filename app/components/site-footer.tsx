@@ -40,10 +40,10 @@ export function SiteFooter() {
 
   if (hidden) return null;
   return (
-    <footer ref={footerRef} className="border-t border-border bg-primary text-primary-foreground">
+    <footer ref={footerRef} className="border-t border-border bg-footer text-footer-foreground dark:[&_a:hover]:text-primary dark:[&_a:focus-visible]:text-primary">
       <div className="mx-auto w-[min(1180px,calc(100vw-2rem))] py-8 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="m-0 text-primary-foreground/75">
+          <p className="m-0 text-footer-copyright">
             © 2026 VIPRPG.org
           </p>
           <nav aria-label={t("footer.nav")} className="flex flex-wrap gap-4">
@@ -58,7 +58,7 @@ export function SiteFooter() {
             </a>
           </nav>
         </div>
-        <nav aria-label={t("footer.community")} className="mt-4 flex justify-end gap-4 text-xs text-primary-foreground/60">
+        <nav aria-label={t("footer.community")} className="mt-4 flex justify-end gap-4 text-xs text-footer-muted">
           <a href="https://fes.viprpg.org">祭</a>
           <a href="https://afdian.com/a/whitering" rel="noreferrer" target="_blank">{t("footer.donate")}</a>
           <Link to="/sea">{t("sea.title")}</Link>

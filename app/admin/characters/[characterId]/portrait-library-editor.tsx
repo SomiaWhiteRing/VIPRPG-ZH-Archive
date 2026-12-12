@@ -1300,7 +1300,7 @@ export function PortraitLibraryEditor({
 
       {error ? (
         <div
-          className="whitespace-pre-line wrap-anywhere rounded border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-700 dark:text-red-300"
+          className="whitespace-pre-line wrap-anywhere rounded border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-700 dark:text-destructive"
           role="alert"
         >
           {error}

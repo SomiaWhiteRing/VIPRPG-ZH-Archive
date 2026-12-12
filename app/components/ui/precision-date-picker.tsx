@@ -16,7 +16,7 @@ import DatePicker from "react-datepicker";
 import "./precision-date-picker.css";
 
 const calendarClassName = [
-  "w-64 border-border rounded-md bg-card text-foreground font-sans text-sm shadow-surface",
+  "w-64 border-border rounded-md bg-raised text-foreground font-sans text-sm shadow-surface",
   String.raw`[&_:is(.react-datepicker\_\_month-container,.react-datepicker\_\_year--container)]:w-full`,
   String.raw`[&_:is(.react-datepicker\_\_year-wrapper)]:grid [&_:is(.react-datepicker\_\_year-wrapper)]:grid-cols-3 [&_:is(.react-datepicker\_\_year-wrapper)]:grid-rows-4 [&_:is(.react-datepicker\_\_year-wrapper)]:h-full [&_:is(.react-datepicker\_\_year-wrapper)]:max-w-none`,
   String.raw`[&_:is([role=table],.react-datepicker\_\_year,.react-datepicker\_\_monthPicker)]:box-border [&_:is([role=table],.react-datepicker\_\_year,.react-datepicker\_\_monthPicker)]:h-64 [&_:is([role=table],.react-datepicker\_\_year,.react-datepicker\_\_monthPicker)]:m-0 [&_:is([role=table],.react-datepicker\_\_year,.react-datepicker\_\_monthPicker)]:p-2`,
@@ -30,11 +30,11 @@ const calendarClassName = [
   String.raw`[&_:is(.react-datepicker\_\_header)]:border-border [&_:is(.react-datepicker\_\_header)]:bg-background`,
   String.raw`[&_:is(.react-datepicker\_\_current-month,.react-datepicker\_\_day-name,.react-datepicker\_\_day,.react-datepicker\_\_month-text,.react-datepicker\_\_year-text)]:text-foreground`,
   String.raw`[&_:is(.react-datepicker\_\_day--keyboard-selected,.react-datepicker\_\_month-text--keyboard-selected,.react-datepicker\_\_year-text--keyboard-selected)]:bg-primary/15`,
-  String.raw`[&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected)]:bg-primary [&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected)]:text-primary-foreground`,
+  String.raw`[&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected)]:bg-selected [&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected)]:text-selected-foreground`,
   String.raw`[&_:is(.react-datepicker\_\_day--disabled,.react-datepicker\_\_month-text--disabled,.react-datepicker\_\_year-text--disabled)]:text-muted! [&_:is(.react-datepicker\_\_day--disabled,.react-datepicker\_\_month-text--disabled,.react-datepicker\_\_year-text--disabled)]:opacity-50`,
   String.raw`[&_:is(.react-datepicker\_\_day--outside-month)]:text-muted!`,
   String.raw`dark:[&_:is(.react-datepicker\_\_day,.react-datepicker\_\_month-text,.react-datepicker\_\_year-text):hover]:bg-muted/15`,
-  String.raw`dark:[&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected):hover]:bg-primary/90`,
+  String.raw`dark:[&_:is(.react-datepicker\_\_day--selected,.react-datepicker\_\_month-text--selected,.react-datepicker\_\_year-text--selected):hover]:bg-selected-hover`,
   String.raw`dark:[&_:is(.react-datepicker\_\_day--disabled,.react-datepicker\_\_month-text--disabled,.react-datepicker\_\_year-text--disabled):hover]:bg-transparent`,
 ].join(" ");
 
@@ -270,7 +270,7 @@ export function PrecisionDatePicker({
       )}
       {pasteError ? (
         <p
-          className="mt-1 text-sm text-red-700 dark:text-red-300"
+          className="mt-1 text-sm text-red-700 dark:text-destructive"
           id={`${id}-paste-error`}
           role="alert"
         >

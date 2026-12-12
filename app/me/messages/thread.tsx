@@ -241,7 +241,7 @@ export function MessageThread({ viewerId, initial, interactionRestrictions }: {
       </div>
       {/* Keep messages behind the composer from showing through the page's footer area. */}
       {native ? <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-[var(--message-bottom-gap,0px)] bg-background">
-        <div className="absolute inset-x-0 bottom-0 h-[max(0px,calc(var(--message-bottom-gap,0px)-1.25rem))] bg-primary" />
+        <div className="absolute inset-x-0 bottom-0 h-[max(0px,calc(var(--message-bottom-gap,0px)-1.25rem))] bg-footer" />
       </div> : null}
     </section>
   </div>;

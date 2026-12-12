@@ -512,7 +512,7 @@ export function CharacterPicker({
                     ) : null}
                   </span>
                   {missingPortrait ? (
-                    <span className="shrink-0 font-normal text-red-700 dark:text-red-300">{t("upload.character.portraitPending")}</span>
+                    <span className="shrink-0 font-normal text-red-700 dark:text-destructive">{t("upload.character.portraitPending")}</span>
                   ) : null}
                 </TokenChip>
               );
@@ -905,7 +905,7 @@ function PortraitSelectionWorkbench({
             </Label>
           ) : null}
           {portraitError || sheetsError ? (
-            <p role="alert" className="w-full text-xs font-semibold text-red-700 dark:text-red-300">
+            <p role="alert" className="w-full text-xs font-semibold text-red-700 dark:text-destructive">
               {portraitError || sheetsError}
             </p>
           ) : null}

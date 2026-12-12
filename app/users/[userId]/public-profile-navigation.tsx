@@ -51,7 +51,7 @@ export function PublicProfileNavigation({
             className={cn(
               "whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold",
               active
-                ? "bg-primary text-primary-foreground"
+                ? "bg-selected text-selected-foreground"
                 : "hover:bg-muted/15",
             )}
             to={item.href}

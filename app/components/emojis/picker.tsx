@@ -226,7 +226,7 @@ export function EmojiPicker({
   );
   const contents = (
     <>
-      <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-card pl-2 sm:px-2">
+      <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-border bg-raised pl-2 sm:px-2">
         <EmojiPickerTabs groups={groups} value={groupId} onSelect={selectGroup} disabled={loading || disabled} />
         {loading ? (
           <LoaderCircle
@@ -277,7 +277,7 @@ export function EmojiPicker({
         onScroll={(event) => {
           scrollTop.current.set(groupId, event.currentTarget.scrollTop);
         }}
-        className="emoji-scroll-viewport @container/emoji-picker min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/5 sm:h-60 sm:flex-none sm:bg-card sm:p-2"
+        className="emoji-scroll-viewport @container/emoji-picker min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/5 sm:h-60 sm:flex-none sm:bg-raised sm:p-2"
       >
         {error ? (
           <div role="alert" className="p-2 text-sm">
@@ -354,7 +354,7 @@ export function EmojiPicker({
               }}
               onCloseAutoFocus={(event) => event.preventDefault()}
               onEscapeKeyDown={() => onClose?.()}
-              className="z-[70] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-surface"
+              className="z-[70] flex w-96 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-raised text-card-foreground shadow-surface"
             >
               {contents}
             </Popover.Content>
@@ -377,7 +377,7 @@ export function EmojiPicker({
               role="region"
               aria-label={t("emoji.picker.choose")}
               height={mobileHeight}
-              className="fixed inset-x-0 bottom-0 z-[70] flex min-w-0 flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] text-card-foreground"
+              className="fixed inset-x-0 bottom-0 z-[70] flex min-w-0 flex-col overflow-hidden border-t border-border bg-raised pb-[env(safe-area-inset-bottom)] text-card-foreground"
             >
               {contents}
             </HeightBox>,

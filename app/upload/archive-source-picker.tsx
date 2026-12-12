@@ -272,7 +272,7 @@ function ArchiveAdvancedOptions({
         <Popover.Content
           align="end"
           aria-label={t("upload.picker.advancedNamed")}
-          className="z-50 w-96 max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-card p-3 text-card-foreground shadow-surface data-[side=top]:[--popover-slide-offset:0.5rem] motion-safe:data-[state=open]:animate-popover-slide-open motion-safe:data-[state=closed]:animate-popover-slide-closed"
+          className="z-50 w-96 max-w-[calc(100vw-1.5rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-raised p-3 text-card-foreground shadow-surface data-[side=top]:[--popover-slide-offset:0.5rem] motion-safe:data-[state=open]:animate-popover-slide-open motion-safe:data-[state=closed]:animate-popover-slide-closed"
           collisionPadding={12}
           side="bottom"
           sideOffset={6}
@@ -339,15 +339,15 @@ function UploadDetectionLog({ task }: { task: BrowserUploadTaskSnapshot | null }
         <div aria-label={t("upload.picker.logDetails")} className="mt-2 max-h-48 overflow-auto overscroll-contain rounded-sm text-xs" role="region" tabIndex={0}>
           <ul className="grid gap-1 whitespace-nowrap">
             {missing?.missing.map(file => (
-              <li className="min-w-max text-red-600 dark:text-red-300" key={file.path}>{t("upload.picker.missingNamed", { path: file.path, source: file.source })}</li>
+              <li className="min-w-max text-red-600 dark:text-destructive" key={file.path}>{t("upload.picker.missingNamed", { path: file.path, source: file.source })}</li>
             ))}
             {missing?.reasons.map(reason => (
-              <li className="min-w-max text-red-600 dark:text-red-300" key={reason}>{reason}</li>
+              <li className="min-w-max text-red-600 dark:text-destructive" key={reason}>{reason}</li>
             ))}
-            {missing?.limited ? <li className="min-w-max text-red-600 dark:text-red-300">{t("upload.picker.limited")}</li> : null}
+            {missing?.limited ? <li className="min-w-max text-red-600 dark:text-destructive">{t("upload.picker.limited")}</li> : null}
             {sharedPlayer ? <li className="min-w-max text-muted">{t("upload.picker.playerReplaced", { path: sharedPlayer.path, size: formatBytes(sharedPlayer.size) })}</li> : null}
             {restoredRtpFiles.map(file => (
-              <li className="min-w-max text-blue-600 dark:text-blue-300" key={`rtp:${file.path}`}>{t("upload.picker.rtp", { path: file.path })}</li>
+              <li className="min-w-max text-blue-600 dark:text-info" key={`rtp:${file.path}`}>{t("upload.picker.rtp", { path: file.path })}</li>
             ))}
           </ul>
         </div>
@@ -479,7 +479,7 @@ function UploadTaskCard({
           ) : null}
         </div>
         {missing && (missing.missing.length > 0 || missing.limited) ? (
-          <p className="mt-2 text-xs text-red-600 dark:text-red-300" role="status">
+          <p className="mt-2 text-xs text-red-600 dark:text-destructive" role="status">
             {t("upload.picker.missingHint", {
               summary: missing.missing.length
                 ? t("upload.picker.missingCount", { count: missing.missing.length })

@@ -55,7 +55,7 @@ export function MentionPicker({ container, anchor, inputId, onSelect, onClose }:
             event.preventDefault();
         }}
         onKeyDown={(event) => event.stopPropagation()}
-        className="z-[70] flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-card p-2 text-card-foreground shadow-surface">
+        className="z-[70] flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-lg border border-border bg-raised p-2 text-card-foreground shadow-surface">
         <div className="flex shrink-0 items-center gap-1">
         <Label htmlFor={id} className="sr-only">{t("mention.search")}</Label>
         <Input ref={search} id={id} value={query} maxLength={80} autoComplete="off" placeholder={t("mention.search")}

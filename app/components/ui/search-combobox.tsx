@@ -198,7 +198,7 @@ function SearchComboBoxBody<T>(props: SearchComboBoxProps<T>) {
         maxHeight={288}
         triggerRef={container}
         UNSTABLE_portalContainer={container.current ?? undefined}
-        className="z-50 flex w-[var(--trigger-width)] flex-col overflow-hidden rounded-md border border-border bg-card p-1 shadow-surface"
+        className="z-50 flex w-[var(--trigger-width)] flex-col overflow-hidden rounded-md border border-border bg-raised p-1 shadow-surface"
       >
         <ListBox<T>
           aria-label={t("core.searchBox.results", { label: props.label })}

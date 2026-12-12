@@ -8,3 +8,22 @@
 @source "../../app/components/ui/button.tsx";
 @source "../../app/components/ui/input.tsx";
 @source "../../app/components/ui/dialog.tsx";
+
+/* Offline player and layout editor keep their own device palette. */
+@layer base {
+  :root {
+    @variant dark {
+      --rgb-background: 21 28 27;
+      --color-foreground: #e6ede9;
+      --color-card: #202a27;
+      --rgb-muted: 164 181 173;
+      --color-border: #43564d;
+      --color-input: #6a8175;
+      --rgb-primary: 101 198 179;
+      --color-primary-foreground: #102b25;
+      --color-accent: #f2a16f;
+      --color-destructive: #f3948a;
+      --color-destructive-foreground: #351713;
+    }
+  }
+}

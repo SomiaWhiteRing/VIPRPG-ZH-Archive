@@ -18,7 +18,9 @@
 
 根文档在服务端渲染时输出账户的 `data-theme`，CSS 在首屏直接应用主题；跟随系统通过 `prefers-color-scheme` 自动响应系统变化，不等待客户端脚本。原生控件使用对应的 `color-scheme`。根 loader 失败时回退跟随系统，沿用既有根路由重验证策略。页面内预览通过根文档的临时状态应用，离开偏好表单时清除。
 
-网站主题覆盖与 `dark` 变体只定义在 `app/globals.css`，包含正文、卡片、输入、弹窗、通知及状态配色；Android 离线页仍使用原有共享样式。游戏画面、截图、图片预览的固定底色和外站 iframe 保持原内容，不反色。仅改变网站界面颜色，不改变游戏、资源、安装与存档数据。
+`app/shared.css` 统一定义 `dark` 变体和原生控件的 `color-scheme`。跟随系统时优先使用 Android 提供的 `data-system-theme`，没有该属性时使用浏览器媒体查询。网站夜间配色集中在 `app/globals.css`，Android 离线播放器在 `android/web/styles.css` 中沿用原配色。
+
+网站用 `background`、`card`、`raised` 区分页面、卡片与浮层。`primary` 用于链接、主要操作和小面积指示，`selected` 用于导航和筛选等持续选中状态。页脚与私信页底部遮挡共用 `footer`，避免大面积铺主色。游戏画面、截图、图片预览的固定底色和外站 iframe 保持原内容，不反色。
 
 ## 上传作品的评论提醒
 

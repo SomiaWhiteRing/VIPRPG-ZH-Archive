@@ -314,7 +314,7 @@ export function EmojiSourcePicker({
           onOpenAutoFocus={() => {
             if (tree.current) tree.current.scrollTop = scrollTop.current;
           }}
-          className="z-[75] flex max-h-[var(--radix-popover-content-available-height)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border border-border bg-card p-2 text-foreground shadow-surface"
+          className="z-[75] flex max-h-[var(--radix-popover-content-available-height)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border border-border bg-raised p-2 text-foreground shadow-surface"
         >
           <div className="relative mb-2 shrink-0">
             <Search

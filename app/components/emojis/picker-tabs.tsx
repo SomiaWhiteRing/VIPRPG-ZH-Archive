@@ -68,11 +68,11 @@ export function EmojiPickerTabs({ groups, value, onSelect, disabled = false }: {
         </Button>)}
       </div>
     </div>
-    {overflow.left ? <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center bg-linear-to-r from-card via-card/90 to-transparent">
+    {overflow.left ? <div className="pointer-events-none absolute inset-y-0 left-0 flex w-10 items-center bg-linear-to-r from-raised via-raised/90 to-transparent">
       <Button type="button" size="icon" variant="ghost" className="pointer-events-auto size-6 rounded-none" disabled={disabled}
         aria-label={t("emoji.source.scrollLeft")} title={t("emoji.source.scrollLeft")} onClick={() => scroll(-1)}><ChevronLeft aria-hidden /></Button>
     </div> : null}
-    {overflow.right ? <div className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-linear-to-l from-card via-card/90 to-transparent">
+    {overflow.right ? <div className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-linear-to-l from-raised via-raised/90 to-transparent">
       <Button type="button" size="icon" variant="ghost" className="pointer-events-auto size-6 rounded-none" disabled={disabled}
         aria-label={t("emoji.source.scrollRight")} title={t("emoji.source.scrollRight")} onClick={() => scroll(1)}><ChevronRight aria-hidden /></Button>
     </div> : null}

@@ -185,7 +185,7 @@ function PreferenceToggle({ id, name, label, value, options, onChange }: {
       >
         {options.map((option) => (
           <ToggleGroup.Item key={option.value} value={option.value} asChild>
-            <Button type="button" variant="ghost" size="sm" className="min-h-8 rounded-full px-3 text-xs font-medium data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-sm data-[state=on]:hover:bg-primary/90">
+            <Button type="button" variant="ghost" size="sm" className="min-h-8 rounded-full px-3 text-xs font-medium data-[state=on]:bg-selected data-[state=on]:text-selected-foreground data-[state=on]:shadow-sm data-[state=on]:hover:bg-selected-hover">
               {option.label}
             </Button>
           </ToggleGroup.Item>

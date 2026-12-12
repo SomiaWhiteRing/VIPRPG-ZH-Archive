@@ -22,13 +22,13 @@ html[lang="ja"] {
   color: var(--banner-ink);
 
   @variant dark {
-    --banner-surface: #293e34;
-    --banner-border: #496355;
-    --banner-phone: #a3c8b3;
-    --banner-screen: #e4ede3;
+    --banner-surface: var(--color-card);
+    --banner-border: var(--color-border);
+    --banner-phone: var(--color-secondary);
+    --banner-screen: var(--color-raised);
     --banner-phone-detail: #456a57;
-    --banner-ink: #e6ede9;
-    --banner-arrow: #a3c8b3;
+    --banner-ink: var(--color-foreground);
+    --banner-arrow: var(--color-primary);
   }
 }
 
@@ -133,43 +133,75 @@ html[lang="ja"] {
   }
 }
 
-/* Website dark utilities also respect the Android system appearance override. */
-@custom-variant dark {
-  &:where(:root[data-theme="dark"], :root[data-theme="dark"] *, :root[data-theme="system"][data-system-theme="dark"], :root[data-theme="system"][data-system-theme="dark"] *) {
-    @slot;
-  }
-  @media (prefers-color-scheme: dark) {
-    &:where(:root[data-theme="system"]:not([data-system-theme]), :root[data-theme="system"]:not([data-system-theme]) *) {
-      @slot;
-    }
-  }
+/* Site palette. Light surfaces keep their existing colors. At night, use
+   primary for links and small controls, selected for persistent choices,
+   raised for floating panels and footer for the full-width page edge. */
+@theme {
+  --color-card-foreground: var(--color-foreground);
+  --color-muted-foreground: var(--color-muted);
+  --color-secondary: #1f6f67;
+  --color-accent-foreground: #ffffff;
+  --color-info: #0369a1;
+  --color-success: #047857;
+  --color-warning: var(--color-amber-700);
+  --color-warning-surface: var(--color-amber-50);
+  --color-warning-border: var(--color-amber-300);
+  --color-success-surface: var(--color-emerald-50);
+  --color-success-border: var(--color-emerald-300);
+  --color-destructive-surface: var(--color-red-50);
+  --color-destructive-border: var(--color-red-300);
+  --color-selected: var(--color-primary);
+  --color-selected-strong: var(--color-secondary);
+  --color-selected-foreground: var(--color-primary-foreground);
+  --color-selected-hover: rgb(var(--rgb-primary) / 90%);
+  --color-footer: var(--color-primary);
+  --color-footer-foreground: var(--color-primary-foreground);
+  --color-footer-copyright: rgb(255 255 255 / 75%);
+  --color-footer-muted: rgb(255 255 255 / 60%);
+  --shadow-surface: 0 4px 12px rgb(23 33 43 / 6%);
+  --shadow-card-hover: 0 6px 16px rgb(23 33 43 / 8%);
 }
 
-/* Website-only card labels, semantic colors and shadows. */
 @layer base {
-  :root:is([data-theme="dark"], [data-theme="system"][data-system-theme="dark"]) {
-    --color-card-foreground: #e6ede9;
-    --color-muted-foreground: #a4b5ad;
-    --color-secondary: #98d6c9;
-    --color-secondary-foreground: #102b25;
-    --color-accent-foreground: #302016;
-    --color-info: #7dcaf3;
-    --color-success: #81d3a5;
-    --shadow-surface: 0 4px 12px rgb(0 0 0 / 24%);
-    --shadow-card-hover: 0 6px 16px rgb(0 0 0 / 32%);
-  }
+  :root {
+    @variant dark {
+      /* Keep large surfaces close in luminance, with a slight green tint. */
+      --rgb-background: 19 24 24;
+      --color-card: #1d2424;
+      --color-raised: #252e2e;
+      --color-border: #384543;
+      --color-input: #718580;
+      --color-foreground: #dce5e2;
+      --rgb-muted: 165 180 176;
 
-  @media (prefers-color-scheme: dark) {
-    :root[data-theme="system"]:not([data-system-theme]) {
-      --color-card-foreground: #e6ede9;
-      --color-muted-foreground: #a4b5ad;
-      --color-secondary: #98d6c9;
-      --color-secondary-foreground: #102b25;
+      --rgb-primary: 112 187 170;
+      --color-primary-foreground: #102621;
+      --color-secondary: #a1cfc4;
+      --color-accent: #e9a372;
       --color-accent-foreground: #302016;
-      --color-info: #7dcaf3;
-      --color-success: #81d3a5;
-      --shadow-surface: 0 4px 12px rgb(0 0 0 / 24%);
-      --shadow-card-hover: 0 6px 16px rgb(0 0 0 / 32%);
+      --color-info: #88bfe3;
+      --color-warning: #e6bf80;
+      --color-warning-surface: #342e23;
+      --color-warning-border: #695638;
+      --color-success: #87cba5;
+      --color-success-surface: #1e322b;
+      --color-success-border: #3c6150;
+      --color-destructive-surface: #372625;
+      --color-destructive-border: #724741;
+      --color-destructive: #ed978e;
+      --color-destructive-foreground: #351713;
+
+      --color-selected: #2b574e;
+      --color-selected-strong: var(--color-selected);
+      --color-selected-hover: #32655a;
+      --color-selected-foreground: #c0eee2;
+      --color-footer: #101b19;
+      --color-footer-foreground: #bbd3cd;
+      --color-footer-copyright: var(--color-muted);
+      --color-footer-muted: var(--color-muted);
+
+      --shadow-surface: 0 4px 16px rgb(0 0 0 / 28%);
+      --shadow-card-hover: 0 6px 18px rgb(0 0 0 / 32%);
     }
   }
 }
@@ -286,18 +318,9 @@ html[lang="ja"] {
   }
 }
 
-/* Website-only theme and component animations. Cross-platform rules live in shared.css. */
+/* Website typography and component animations. */
 @theme {
-  --color-card-foreground: #17212b;
-  --color-muted-foreground: #68737d;
-  --color-secondary: #1f6f67;
-  --color-secondary-foreground: #ffffff;
-  --color-accent-foreground: #ffffff;
-  --color-info: #0369a1;
-  --color-success: #047857;
   --font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
-  --shadow-surface: 0 4px 12px rgb(23 33 43 / 6%);
-  --shadow-card-hover: 0 6px 16px rgb(23 33 43 / 8%);
 
   --animate-select-roll-open: select-roll-open 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   --animate-select-roll-closed: select-roll-closed 160ms cubic-bezier(0.4, 0, 1, 1) both;

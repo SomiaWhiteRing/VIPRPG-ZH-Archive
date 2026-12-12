@@ -249,7 +249,7 @@ const paginationItem = cn(
   "h-8 w-auto min-w-8 rounded-md px-2 py-0 text-xs tabular-nums sm:text-sm",
 );
 const activePaginationItem =
-  "bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground";
+  "bg-selected text-selected-foreground hover:bg-selected-hover hover:text-selected-foreground";
 
 function pageWindow(page: number, totalPages: number, size: number): number[] {
   const count = Math.min(size, totalPages);

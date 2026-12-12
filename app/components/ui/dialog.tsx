@@ -32,7 +32,7 @@ export const Content = forwardRef<
     <Primitive.Content
       ref={ref}
       className={cn(
-        "fixed z-50 min-w-0 wrap-anywhere border border-border bg-card text-card-foreground shadow-surface",
+        "fixed z-50 min-w-0 wrap-anywhere border border-border bg-raised text-card-foreground shadow-surface",
         className,
       )}
       {...props}
