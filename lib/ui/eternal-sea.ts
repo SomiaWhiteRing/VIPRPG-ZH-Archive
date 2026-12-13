@@ -9,7 +9,7 @@ export const SEA_LINE_HEIGHT = 16;
 export const SEA_MAX_LINES = 4;
 export const SEA_MAX_BODY_LINES = SEA_MAX_LINES - 1;
 export const SEA_ASSETS = "/assets/eternal-sea";
-export const SEA_FONT_ATLAS = `${SEA_ASSETS}/font.png?v=20261210`;
+export const SEA_FONT_ATLAS = `${SEA_ASSETS}/font.png?v=20261214`;
 export type SeaDialogueSide = "left" | "right";
 
 export function seaTextLeft(side: SeaDialogueSide) {
@@ -211,7 +211,9 @@ export function seaBitmap(url: string) {
   if (cached) return cached;
   const promise = new Promise<HTMLImageElement>((resolve, reject) => {
     const bitmap = new Image();
-    bitmap.onload = () => resolve(bitmap);
+    if (url === SEA_FONT_ATLAS) bitmap.fetchPriority = "low";
+    // All consumers await the same decode, including translated redraws.
+    bitmap.onload = () => { void bitmap.decode().catch(() => undefined).then(() => resolve(bitmap)); };
     bitmap.onerror = () => {
       bitmaps.delete(url);
       reject(new Error("无法载入对话框图片"));

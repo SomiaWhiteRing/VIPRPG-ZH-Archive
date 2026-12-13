@@ -84,7 +84,7 @@ export async function renderApplication(runtime: AppRuntime) {
   const { default: frames } = await import("virtual:astro-static");
   const state = { loaderData, actionData, failure, path: url.pathname + url.search, locale: runtime.uiLocale };
   const root = loaderData.root as Awaited<ReturnType<typeof import("../root.server").loader>> | undefined;
-  const scene = url.pathname === "/sea" && !failure && root && !root.embedded;
+  const scene = (url.pathname === "/sea" || url.pathname === "/sea/") && !failure && root && !root.embedded;
   const html = scene
     ? frames[`${runtime.uiLocale}/scene`].replace(/__PAGE_(THEME|STATE)__/g,
       (_, slot) => slot === "THEME" ? root.session?.preferences.colorTheme ?? DEFAULT_COLOR_THEME : stringify(state))

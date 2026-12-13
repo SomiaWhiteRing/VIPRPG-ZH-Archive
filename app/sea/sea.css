@@ -103,6 +103,8 @@ body:has(.eternal-sea-page) {
   display: block;
   overflow: hidden;
   white-space: pre;
+  font-variant-ligatures: none;
+  font-kerning: none;
 }
 
 .sea-dialogue-text::selection,

@@ -143,7 +143,7 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
     return this.legacyWindow = { revision, font: current.font, messages: messages.map(current.message) };
   }
   private async syncSockets(sockets: WebSocket[]) {
-    const text = JSON.stringify({ type: "sync", revision: this.revision() } satisfies SeaEvent);
+    const text = JSON.stringify({ type: "sync", revision: this.revision(), canSync: true } satisfies SeaEvent);
     const legacy: WebSocket[] = [];
     for (const socket of sockets) {
       if (this.ctx.getTags(socket).includes(textSocketTag)) {
@@ -291,7 +291,12 @@ export class EternalSeaRoom extends DurableObject<CloudflareEnv> {
     this.ctx.waitUntil(this.syncSockets([pair[1]]).catch(() => this.close(pair[1], 1011, "同步失败")));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
-  webSocketMessage(socket: WebSocket) { this.close(socket, 1008, "请通过发言接口提交"); }
+  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer) {
+    // Regular ping/pong stays on the hibernation auto-response path.
+    if (message === "sync" && this.ctx.getTags(socket).includes(textSocketTag))
+      return this.syncSockets([socket]);
+    this.close(socket, 1008, "请通过发言接口提交");
+  }
   webSocketClose(socket: WebSocket) { this.close(socket, 1000, "连接已结束"); }
   webSocketError(socket: WebSocket) { this.close(socket, 1011, "连接已失效"); }
 }

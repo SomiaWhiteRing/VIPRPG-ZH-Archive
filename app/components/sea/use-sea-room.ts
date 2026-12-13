@@ -1,117 +1,178 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { SEA_ROOM_LIMIT, type SeaEvent, type SeaWindow } from "@/lib/dto/sea";
+import { useEffect, useRef, useState } from "react";
+import { SEA_ROOM_LIMIT, type SeaEvent, type SeaMessage, type SeaPublishResult, type SeaWindow } from "@/lib/dto/sea";
 import { requestJson } from "@/lib/ui/api-response";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM, type UiLocale } from "@/lib/i18n/locale";
 
+const heartbeatMs = 25_000;
+const responseMs = 15_000;
+const stableMs = 60_000;
+
 export function useSeaRoom(initial: SeaWindow, locale: UiLocale) {
-  const [window, setWindow] = useState(initial);
+  const [room, setRoom] = useState(initial);
   const current = useRef(initial);
-  const apply = useCallback((next: SeaWindow) => {
-    if (next.revision < current.current.revision) return;
-    const target = { revision: next.revision, messages: next.messages.slice(-SEA_ROOM_LIMIT) };
-    current.current = target;
-    setWindow(target);
-  }, []);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    const detail = translate(locale, "sea.sync");
-    const next = await requestJson<SeaWindow>(`/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`, { signal, cache: "no-store" }, detail);
-    if ("font" in next) throw new Error(detail);
-    apply(next);
-  }, [apply, locale]);
+  const onPublish = useRef<(result: SeaPublishResult) => void>(() => {});
 
   useEffect(() => {
-    let active = true;
-    let attempt = 0;
-    let reconnect: ReturnType<typeof setTimeout> | undefined;
-    let bootstrap: ReturnType<typeof setTimeout> | undefined;
     let socket: WebSocket | undefined;
-    let buffered: SeaEvent[] = [];
-    let initializing = true;
-    let receivedAt = Date.now();
-    let syncing = false;
-    const controller = new AbortController();
-    function finishSync() {
-      initializing = false;
-      const pending = buffered;
-      buffered = [];
-      for (const item of pending.sort((a, b) => a.revision - b.revision)) receive(item);
-    }
-    function resync() {
-      if (syncing || !active) return;
-      syncing = true;
-      initializing = true;
-      const connection = socket;
-      void refresh(controller.signal).then(() => {
-        if (!active || connection !== socket) return;
-        syncing = false;
-        finishSync();
-      }).catch(() => { if (connection === socket) { syncing = false; connection?.close(); } });
-    }
-    function receive(event: SeaEvent) {
-      receivedAt = Date.now();
-      if (syncing || (initializing && event.type === "message")) {
-        if (buffered.length >= SEA_ROOM_LIMIT) { buffered = []; socket?.close(); return; }
-        buffered.push(event);
-        return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let loading: AbortController | undefined;
+    let failures = 0;
+    let syncedAt = 0;
+    let canSync = false;
+    let paused = document.hidden || !navigator.onLine;
+    let away = false;
+    let target = current.current.revision;
+    const pending = new Map<number, SeaMessage>();
+
+    // The HTTP response and the broadcast can arrive in either order. A
+    // revision without a message (e.g. moderation) requires a real snapshot.
+    function advance(revision: number, message?: SeaMessage) {
+      if (revision <= current.current.revision) return;
+      target = Math.max(target, revision);
+      if (message && pending.size < SEA_ROOM_LIMIT) pending.set(revision, message);
+      let next = current.current;
+      while (pending.has(next.revision + 1)) {
+        const id = next.revision + 1;
+        const entry = pending.get(id)!;
+        pending.delete(id);
+        next = { revision: id, messages: [...next.messages, entry].slice(-SEA_ROOM_LIMIT) };
       }
-      const previous = current.current;
-      if (event.type === "sync") {
-        if (event.revision === previous.revision) finishSync();
-        else resync();
-        return;
+      if (next !== current.current) {
+        current.current = next;
+        setRoom(next);
       }
-      if (event.revision <= previous.revision) return;
-      if (event.revision !== previous.revision + 1) { resync(); return; }
-      const messages = [...previous.messages.filter(message => message.id !== event.message.id), event.message].sort((a, b) => a.id - b.id);
-      apply({ revision: event.revision, messages });
+      if (target > next.revision && !loading && !paused) void refresh();
     }
+
+    async function refresh() {
+      const requested = target;
+      const controller = new AbortController();
+      loading = controller;
+      const timeout = setTimeout(() => controller.abort(), responseMs);
+      try {
+        const detail = translate(locale, "sea.sync");
+        const snapshot = await requestJson<SeaWindow>(
+          `/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`,
+          { signal: controller.signal, cache: "no-store" }, detail,
+        );
+        if (loading !== controller) return;
+        if ("font" in snapshot || snapshot.revision < requested) throw new Error(detail);
+        loading = undefined;
+        if (snapshot.revision > current.current.revision) {
+          current.current = { revision: snapshot.revision, messages: snapshot.messages };
+          setRoom(current.current);
+          for (const id of pending.keys()) if (id <= snapshot.revision) pending.delete(id);
+        }
+        if (target > current.current.revision) advance(target);
+      } catch {
+        if (loading === controller) retry();
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    onPublish.current = result => {
+      // A replay refers to an older message but carries the *current* room
+      // revision. Never append it as a new event, especially after a hide.
+      advance(result.revision, result.repeated ? undefined : result.message);
+    };
+
+    function stop() {
+      clearTimeout(timer);
+      const previous = socket;
+      socket = undefined;
+      syncedAt = 0;
+      canSync = false;
+      loading?.abort();
+      loading = undefined;
+      previous?.close();
+    }
+
+    function retry() {
+      stop();
+      if (paused) return;
+      const delay = Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5));
+      timer = setTimeout(connect, delay + Math.random() * 500);
+    }
+
+    // One timer owns the next action: connect, await sync, ping, or time out.
+    function probe(resume: boolean) {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return retry();
+      socket.send(resume && canSync ? "sync" : "ping");
+      timer = setTimeout(retry, resume ? responseMs : 45_000);
+    }
+
     function connect() {
-      if (!active) return;
-      initializing = true;
-      syncing = false;
-      buffered = [];
-      const url = new URL("/api/sea/socket", location.href);
-      url.searchParams.set("format", "text");
+      if (paused || socket) return;
+      const url = new URL("/api/sea/socket?format=text", location.href);
       url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const connection = new WebSocket(url);
       socket = connection;
-      bootstrap = setTimeout(() => connection.close(), 15000);
+      timer = setTimeout(retry, responseMs);
       connection.onmessage = event => {
-        if (!active || socket !== connection) return;
-        if (event.data === "pong") { receivedAt = Date.now(); return; }
-        try {
-          const value = JSON.parse(String(event.data)) as SeaEvent;
-          if (!Number.isSafeInteger(value.revision)) return;
-          // An open tab may reconnect to the previous deployment after rollback.
-          if (value.type === "sync" && !("fontId" in value)) { clearTimeout(bootstrap); attempt = 0; }
-          else if (value.type !== "message" || "glyphs" in value.message) return;
-          receive(value);
-        } catch { connection.close(); }
+        if (connection !== socket) return;
+        if (event.data !== "pong") {
+          try {
+            const value = JSON.parse(String(event.data)) as SeaEvent;
+            if (!Number.isSafeInteger(value.revision)) return;
+            if (value.type === "sync" && !("fontId" in value)) {
+              syncedAt ||= Date.now();
+              canSync = value.canSync === true;
+              advance(value.revision);
+            } else if (value.type === "message" && !("glyphs" in value.message)) {
+              advance(value.revision, value.message);
+            } else return;
+          } catch { retry(); return; }
+        }
+        if (!syncedAt || paused) return;
+        if (Date.now() - syncedAt >= stableMs) failures = 0;
+        clearTimeout(timer);
+        timer = setTimeout(() => probe(false), heartbeatMs);
       };
-      connection.onerror = () => connection.close();
-      connection.onclose = () => {
-        clearTimeout(bootstrap);
-        if (active) reconnect = setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(attempt++, 5)) + Math.random() * 500);
-      };
+      connection.onerror = () => { if (socket === connection) retry(); };
+      connection.onclose = () => { if (socket === connection) retry(); };
     }
+
+    // A hidden tab can keep receiving messages. Don't start new connections
+    // or judge liveness using the time its timers spent suspended.
+    function visibility() {
+      const suspend = away || document.hidden || !navigator.onLine;
+      if (!navigator.onLine || away) stop();
+      if (suspend === paused) return;
+      paused = suspend;
+      clearTimeout(timer);
+      if (paused) return;
+      if (!socket || socket.readyState >= WebSocket.CLOSING) {
+        stop();
+        connect();
+      } else if (!syncedAt) {
+        timer = setTimeout(retry, responseMs);
+      } else {
+        probe(true);
+        // Older deployments have no revision probe. Keep their HTTP fallback.
+        if (!canSync && !loading) void refresh();
+      }
+    }
+    const hide = () => { away = true; visibility(); };
+    const show = () => { away = false; visibility(); };
     connect();
-    const heartbeat = setInterval(() => {
-      if (socket?.readyState !== WebSocket.OPEN) return;
-      if (Date.now() - receivedAt > 70000) socket.close();
-      else socket.send("ping");
-    }, 25000);
-    const resume = () => { if (document.visibilityState === "visible") resync(); };
-    document.addEventListener("visibilitychange", resume);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("offline", visibility);
+    window.addEventListener("online", visibility);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", show);
     return () => {
-      active = false;
-      controller.abort();
-      clearTimeout(reconnect);
-      clearTimeout(bootstrap);
-      clearInterval(heartbeat);
-      document.removeEventListener("visibilitychange", resume);
-      socket?.close();
+      paused = true;
+      stop();
+      onPublish.current = () => {};
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("offline", visibility);
+      window.removeEventListener("online", visibility);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
     };
-  }, [apply, refresh]);
-  return { messages: window.messages, refresh };
+  }, [locale]);
+
+  return { messages: room.messages, published: (result: SeaPublishResult) => onPublish.current(result) };
 }

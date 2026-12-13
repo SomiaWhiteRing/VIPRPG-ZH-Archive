@@ -18,6 +18,22 @@ GLYPHS = ROOT / "lib/ui/eternal-sea-glyphs.json"
 SUPPLEMENT = ROOT / "lib/ui/eternal-sea-font-supplement.json"
 
 
+def save_font_atlas(atlas):
+    # Preserve the exact System gradient, shadow and transparent entry.
+    colors = sorted(atlas.getcolors(16) or [], reverse=True)
+    if not colors:
+        raise ValueError("Sea font no longer fits the 4-bit palette")
+    indices = {rgba: i for i, (_, rgba) in enumerate(colors)}
+    indexed = Image.frombytes("P", atlas.size, bytes(indices[p] for p in atlas.getdata()))
+    indexed.putpalette(bytes(c for _, rgba in colors for c in rgba[:3]))
+    encoded = io.BytesIO()
+    indexed.save(encoded, "PNG", bits=4, optimize=True, transparency=bytes(rgba[3] for _, rgba in colors))
+    encoded.seek(0)
+    if Image.open(encoded).convert("RGBA").tobytes() != atlas.tobytes():
+        raise ValueError("Sea font pixel mismatch")
+    (PUBLIC / "font.png").write_bytes(encoded.getvalue())
+
+
 def bitmap_font(path):
     rows = re.findall(r"\{\s*(\d+),\s*(true|false),\s*\{([^}]+)\}\s*\}", path.read_text(encoding="utf-8"))
     return {int(code): (12 if full == "true" else 6, [int(n.strip()) for n in bits.split(",") if n.strip()]) for code, full, bits in rows}
@@ -119,7 +135,7 @@ def main():
             for x in range(width):
                 if row & (1 << x):
                     pixels[ax + x, ay + y] = palette.getpixel((2 + x, 52 + y))
-    atlas.save(PUBLIC / "font.png", optimize=True)
+    save_font_atlas(atlas)
     GLYPHS.write_text(json.dumps(metadata, separators=(",", ":")) + "\n", encoding="utf-8")
     for name in ["shinonome_gothic.h", "bitmapfont_wqy.h"]:
         provenance["resources"][name] = hashlib.sha256((generated / name).read_bytes()).hexdigest()

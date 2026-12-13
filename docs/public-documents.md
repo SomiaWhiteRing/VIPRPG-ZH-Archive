@@ -22,7 +22,7 @@ Hono 为页面、API 和下载提供统一入口。Astro 在构建时生成固�
 
 ## 应用框架与登录态
 
-`documents/Frame.astro` 和 `documents/pages/static/frame.astro` 在构建时确定 CSS、脚本和文档结构。每次请求独立填充语言、主题、元数据、正文和安全序列化的页面状态。永恒之海预生成各语言初始场景，访客身份、会话 Cookie、初始消息和实时连接仍由原逻辑负责。
+`documents/Frame.astro` 和 `documents/pages/static/frame.astro` 在构建时确定 CSS、脚本和文档结构。每次请求独立填充语言、主题、元数据、正文和安全序列化的页面状态。永恒之海直达文档使用 `app/sea/scene.tsx` 独立入口，预生成各语言初始场景并预加载点阵字库，访客身份、会话 Cookie、初始消息和实时连接仍由原逻辑负责。
 
 - `app/routes.ts` 同时提供服务端与浏览器的路由 ID。每个 ID 对应 `app/<id>.tsx` 视图和可选的 `app/<id>.server.ts` 数据模块。视图仅通过类型导入引用服务端模块。
 - `app/.server/application.server.ts` 按匹配路由加载 loader 和 action，处理重定向、错误与 Set-Cookie。每个受保护的 loader 和 action 分别鉴权。会话、主题、未读数和屏蔽关系由根数据提供，随私有页面一次交付。只读筛选在同页且语言不变时跳过重复根查询，显式刷新和写操作继续重新验证。

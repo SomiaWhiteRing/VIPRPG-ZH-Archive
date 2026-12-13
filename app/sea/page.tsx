@@ -1,29 +1,31 @@
 import { translate, type MessageKey } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useLoaderData, useRouteLoaderData, type LinksFunction, type MetaFunction } from "react-router";
 import { Settings } from "lucide-react";
 import type { loader as rootLoader } from "@/app/root";
 import { Button } from "@/app/components/ui/button";
 import * as Dialog from "@/app/components/ui/dialog";
-import { CharacterAvatarPicker, type CharacterAvatarSelection } from "@/app/components/ui/character-avatar-picker";
+import type { CharacterAvatarSelection } from "@/app/components/ui/character-avatar-picker";
 import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
 import { Textarea } from "@/app/components/ui/textarea";
-import { RpgDialogue, RpgFace } from "@/app/components/ui/rpg-dialogue";
+import { RpgDialogues, RpgFace } from "@/app/components/ui/rpg-dialogue";
 import { layoutSeaBody, limitSeaBodyInput, SEA_ASSETS, SEA_FONT_ATLAS, seaBitmap, seaBodyByteBudget } from "@/lib/ui/eternal-sea";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 import { useSeaRoom } from "@/app/components/sea/use-sea-room";
-import { useIsPostAuthorHidden } from "@/app/components/use-is-post-author-hidden";
 import { useToast } from "@/app/components/ui/toast";
-import { SEA_ANONYMOUS_NAME, SEA_ANONYMOUS_NAME_LIMIT, SEA_FACE_COUNT, type SeaSubmission } from "@/lib/dto/sea";
+import { SEA_ANONYMOUS_NAME, SEA_ANONYMOUS_NAME_LIMIT, SEA_FACE_COUNT, type SeaPublishResult, type SeaSubmission } from "@/lib/dto/sea";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 import { useClientEnvironment } from "@/app/components/use-client-environment";
 import type { PageLayoutHandle } from "@/app/components/use-page-layout";
 import "./sea.css";
 import type { loader } from "./page.server";
+
+const CharacterAvatarPicker = lazy(() => import("@/app/components/ui/character-avatar-picker")
+  .then(module => ({ default: module.CharacterAvatarPicker })));
 
 const sendErrorKeys: Readonly<Record<string, MessageKey>> = {
   sea_request_conflict: "sea.conflict",
@@ -49,6 +51,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 export const links: LinksFunction = () => [
   { rel: "preload", as: "image", href: `${SEA_ASSETS}/ocean.gif`, media: "(prefers-reduced-motion: no-preference)", fetchPriority: "high" },
   { rel: "preload", as: "image", href: `${SEA_ASSETS}/ocean.png`, media: "(prefers-reduced-motion: reduce)", fetchPriority: "high" },
+  { rel: "preload", as: "image", href: SEA_FONT_ATLAS, fetchPriority: "low" },
 ];
 
 export default function EternalSeaPage() {
@@ -72,14 +75,19 @@ export default function EternalSeaPage() {
       ? { faceSheetId: anonymousPortrait.faceSheetId, row: anonymousPortrait.row, column: anonymousPortrait.column }
       : undefined,
   } satisfies Omit<SeaSubmission, "clientMessageId" | "body">;
-  const { messages, refresh } = useSeaRoom(useLoaderData<typeof loader>(), locale);
-  const isPostAuthorHidden = useIsPostAuthorHidden();
+  const { messages, published } = useSeaRoom(useLoaderData<typeof loader>(), locale);
+  const hidden = session?.hiddenPostAuthorIds;
+  const visibleMessages = useMemo(() => messages.filter(message => message.anonymous ||
+    message.publicAuthorId == null || !hidden?.includes(message.publicAuthorId)), [messages, hidden]);
   const toast = useToast();
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const [backgroundReady, setBackgroundReady] = useState(false);
   const [composerReady, setComposerReady] = useState(false);
   const [dialoguesStarted, setDialoguesStarted] = useState(false);
+  const [images, setImages] = useState<{
+    window: HTMLImageElement; font: HTMLImageElement; faces: HTMLImageElement;
+  } | null>();
   const [roomReady, setRoomReady] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -106,14 +114,17 @@ export default function EternalSeaPage() {
     }
     let active = true;
     let frame = 0;
+    // A direct document preloads this in the head. SPA navigation starts
+    // the same cached request here. Neither path delays the input controls.
     const ocean = matchMedia("(prefers-reduced-motion: reduce)").matches ? "ocean.png" : "ocean.gif";
-    void seaBitmap(`${SEA_ASSETS}/${ocean}`).then(image => image.decode()).catch(() => undefined).then(() => {
+    void seaBitmap(`${SEA_ASSETS}/${ocean}`).catch(() => undefined).then(() => {
       if (!active) return;
       // Give the ocean a paint before mounting the rest of the interface.
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => { if (active) setBackgroundReady(true); });
       });
     });
+    void seaBitmap(SEA_FONT_ATLAS).catch(() => undefined);
     return () => { active = false; cancelAnimationFrame(frame); };
   }, []);
 
@@ -121,46 +132,75 @@ export default function EternalSeaPage() {
     if (!backgroundReady || composerReady) return;
     let active = true;
     let frame = 0;
-    const images = [`${SEA_ASSETS}/window.png`, `${SEA_ASSETS}/faces.png`, ...(accountAvatar ? [accountAvatar] : [])];
-    void Promise.allSettled(images.map(url => seaBitmap(url).then(image => image.decode()))).then(() => document.fonts.ready).then(() => {
+    const assets: Promise<unknown>[] = [
+      seaBitmap(SEA_ASSETS + "/window.png"), seaBitmap(SEA_ASSETS + "/faces.png"),
+    ];
+    if (useOwnAvatar && accountAvatar) assets.push(seaBitmap(accountAvatar));
+    else if (anonymousPortrait) assets.push(seaBitmap("/api/media/blobs/" + anonymousPortrait.blobSha256));
+    // Other site font subsets are unrelated to the composer.
+    for (const control of [inputRef.current, submitRef.current]) {
+      if (!control) continue;
+      const style = getComputedStyle(control);
+      const label = control instanceof HTMLTextAreaElement ? control.placeholder : control.textContent;
+      assets.push(document.fonts.load(style.fontWeight + " " + style.fontSize + " " + style.fontFamily, label ?? ""));
+    }
+    void Promise.allSettled(assets).then(() => {
       if (!active) return;
       frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => { if (active) setComposerReady(true); });
       });
     });
     return () => { active = false; cancelAnimationFrame(frame); };
-  }, [backgroundReady, composerReady, accountAvatar]);
+  }, [backgroundReady, composerReady, accountAvatar, anonymousPortrait, useOwnAvatar]);
+
+  useEffect(() => {
+    if (!backgroundReady) return;
+    let active = true;
+    void Promise.all([seaBitmap(SEA_ASSETS + "/window.png"), seaBitmap(SEA_FONT_ATLAS),
+      seaBitmap(SEA_ASSETS + "/faces.png")]).then(([window, font, faces]) => {
+      if (active) setImages({ window, font, faces });
+    }, () => { if (active) setImages(null); });
+    return () => { active = false; };
+  }, [backgroundReady]);
 
   useEffect(() => {
     if (!composerReady) return;
-    // Paint the usable composer before mounting and loading the dialogue list.
+    // The composer gets its own paint before any dialogue mounts.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => setDialoguesStarted(true));
     });
     return () => cancelAnimationFrame(frame);
   }, [composerReady]);
 
+  const portraitUrls = useMemo(() => {
+    if (!dialoguesStarted || roomReady) return "";
+    const urls = new Set<string>();
+    for (const message of visibleMessages) {
+      if (message.portrait) urls.add("/api/media/blobs/" + message.portrait.blobSha256);
+      else if (message.avatarUrl) urls.add(message.avatarUrl);
+    }
+    return [...urls].sort().join("\n");
+  }, [dialoguesStarted, roomReady, visibleMessages]);
+
+  const [readyPortraits, setReadyPortraits] = useState("");
   useEffect(() => {
-    if (!dialoguesStarted || roomReady) return;
+    if (!portraitUrls) return;
     let active = true;
-    let frame = 0;
-    const images = new Set([
-      ...["window.png", "faces.png"].map(file => `${SEA_ASSETS}/${file}`),
-      SEA_FONT_ATLAS,
-      ...messages.flatMap(message => message.portrait ? [`/api/media/blobs/${message.portrait.blobSha256}`]
-        : message.avatarUrl ? [message.avatarUrl] : []),
-      ...(accountAvatar ? [accountAvatar] : []),
-    ]);
-    void Promise.allSettled([...images].map(url => seaBitmap(url).then(image => image.decode()))).then(() => document.fonts.ready).then(() => {
-      if (!active) return;
-      // Dialogue effects draw while hidden; allow fallback state and initial
-      // scrolling to settle before revealing the complete room in one frame.
-      frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => { if (active) setRoomReady(true); });
-      });
-    }).catch(() => undefined);
-    return () => { active = false; cancelAnimationFrame(frame); };
-  }, [dialoguesStarted, roomReady, messages, accountAvatar]);
+    void Promise.allSettled(portraitUrls.split("\n").map(seaBitmap)).then(() => {
+      if (active) setReadyPortraits(portraitUrls);
+    });
+    return () => { active = false; };
+  }, [portraitUrls]);
+
+  useEffect(() => {
+    if (!dialoguesStarted || roomReady || images === undefined || (portraitUrls && readyPortraits !== portraitUrls)) return;
+    // Layout effects have drawn the whole list. Allow avatar fallbacks and
+    // the initial scroll position to settle before revealing it together.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setRoomReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dialoguesStarted, roomReady, images, portraitUrls, readyPortraits]);
 
   useLayoutEffect(() => {
     if (environment === null) return;
@@ -233,9 +273,13 @@ export default function EternalSeaPage() {
     sendingRef.current = true;
     setSending(true);
     try {
-      await requestJson(`/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission) }, t("sea.sendFailed"));
+      const result = await requestJson<SeaPublishResult>(`/api/sea/messages?format=text&${UI_LOCALE_PARAM}=${locale}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission) }, t("sea.sendFailed"));
       followingRef.current = true;
-      await refresh();
+      // The broadcast can arrive before this acknowledgement. In that case
+      // the list is already up to date and won't trigger the scroll effect.
+      const scroller = native ? document.scrollingElement : logRef.current;
+      scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "instant" });
+      published(result);
       submissionRef.current = null;
       setDraft(current => current === submission.body ? "" : current);
       inputRef.current?.focus();
@@ -306,10 +350,12 @@ export default function EternalSeaPage() {
                             <span className="size-12 shrink-0 overflow-hidden rounded-md">
                               <RpgFace index={settings.face} portrait={settings.portrait} />
                             </span>
-                            <CharacterAvatarPicker disabled={false} shape="square" sourceEndpoint="/api/sea/portraits" initialPortrait={settings.portrait ?? null} onSave={async portrait => {
-                              setSettings(current => ({ ...current, portrait }));
-                              return true;
-                            }} />
+                            <Suspense fallback={null}>
+                              <CharacterAvatarPicker disabled={false} shape="square" sourceEndpoint="/api/sea/portraits" initialPortrait={settings.portrait ?? null} onSave={async portrait => {
+                                setSettings(current => ({ ...current, portrait }));
+                                return true;
+                              }} />
+                            </Suspense>
                           </div>
                           <div className="grid gap-2">
                             <Label htmlFor="sea-anonymous-name">{t("sea.name")}</Label>
@@ -357,10 +403,7 @@ export default function EternalSeaPage() {
             const log = logRef.current;
             if (!native && scrollInitializedRef.current && log) followingRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
           }}>
-          <div className="sea-messages">
-            {messages.map(message => message.anonymous !== true && isPostAuthorHidden(message.publicAuthorId)
-              ? null : <RpgDialogue key={message.id} {...message} />)}
-          </div>
+          <RpgDialogues messages={visibleMessages} images={images} />
         </div>}
       </div>}
     </main>

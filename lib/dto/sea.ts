@@ -24,8 +24,9 @@ export type SeaWindow = { revision: number; messages: SeaMessage[] };
 export type LegacySeaMessage = SeaMessage & { glyphs: SeaGlyph[] };
 export type LegacySeaWindow = { revision: number; font: SeaFont; messages: LegacySeaMessage[] };
 export type SeaEvent =
-  | { type: "sync"; revision: number }
+  | { type: "sync"; revision: number; canSync?: boolean }
   | { type: "message"; revision: number; message: SeaMessage };
+export type SeaPublishResult = { revision: number; message: SeaMessage; repeated: boolean };
 export type SeaSubmission = {
   clientMessageId: string;
   body: string;
