@@ -91,6 +91,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-project
+      - name: Preserve lazy-loaded Astro assets across staging releases
+        uses: actions/cache@v4
+        with:
+          path: output/astro-history-staging
+          key: astro-staging-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: astro-staging-v1-
       - name: Restore staging configuration
         run: node scripts/prepare-wrangler-config.mjs --env staging
         env:
@@ -119,6 +125,12 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup-project
+      - name: Preserve lazy-loaded Astro assets across production releases
+        uses: actions/cache@v4
+        with:
+          path: output/astro-history-production
+          key: astro-production-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: astro-production-v1-
       - name: Require production credentials
         shell: bash
         run: |

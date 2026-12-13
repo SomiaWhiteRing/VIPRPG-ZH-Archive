@@ -35,4 +35,6 @@ Hono 为页面、API 和下载提供统一入口。Astro 在构建时生成固�
 
 `scripts/app.mjs` 依次运行 Astro 和 Vite 构建。Astro 写入 `.astro/site`，Vite 的 Cloudflare 插件将渲染入口和预生成模板打进 Worker。带内容指纹的浏览器资源复制到 `build/client/_astro`，原始模板不公开。保持各部分来自同一次构建。
 
+已打开的标签页会按原文件名延迟加载页面模块。部署时，`scripts/app.mjs` 将同一环境前四次发布的 `_astro` 资源补入上传目录，当前构建的同名文件优先。主站 Worker 发布后，仅用本次 Astro 原始输出更新历史。GitHub Actions 按环境缓存 `output/astro-history-<环境>`，本地部署使用本机历史。首次发布或缓存被清除后从当前版本重新积累。排查站内导航失败时，同时核对同一时刻的 `.data` 和 `/_astro/` 请求状态。
+
 使用与本地预览地址一致的 `APP_ORIGIN` 及 `PUBLIC_READ_MODELS` 绑定。检查 `Server-Timing` 的 `astro;desc=static`、`scene`、`index`、`detail`、`application`，以及 `public-document` 的 MISS 和 HIT。浏览器验收要覆盖身份切换、语言、隐私、页面直达和站内前进后退。性能对照需区分首次生成、重复读取和站内数据请求，计入新增接口及 DO 开销。参见[本地 CPU 对照](./astro-cpu-benchmark.md)。

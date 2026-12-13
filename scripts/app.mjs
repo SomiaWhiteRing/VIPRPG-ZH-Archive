@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { readConfig, selectDeployment, validateDeployment, validateIsolation, deploymentSummary, confirmProduction } from "./deployment-config.mjs";
@@ -58,6 +58,12 @@ else if (command === "build" || command === "preview") {
     validateDeployment(built, environment, "build/server");
     if (JSON.stringify(deploymentSummary(built, environment)) !== JSON.stringify(summary))
       throw new Error("Built Worker resources differ from the selected deployment");
+    // Open tabs still import chunks by their original fingerprint after a release.
+    const history = resolve(`output/astro-history-${environment}`);
+    const previous = Array.from({ length: 4 }, (_, i) => resolve(history, String(i)));
+    for (const directory of previous) {
+      if (existsSync(directory)) cpSync(directory, "build/client/_astro", { recursive: true, force: false });
+    }
     await buildAndroidPlayer(resolve("build/server", built.assets.directory), target.vars.APP_ORIGIN);
     if (environment === "production") {
       run("scripts/production-migrations.mjs", ["--plan"]);
@@ -87,6 +93,12 @@ else if (command === "build" || command === "preview") {
     writeFileSync("build/server/wrangler.json", JSON.stringify(built));
     run(wrangler, ["deploy", "--config", "build/server/wrangler.json",
       ...(secrets ? ["--secrets-file", secrets] : [])]);
+    // Snapshot only the current graph so older generations actually expire.
+    rmSync(previous.at(-1), { recursive: true, force: true });
+    for (let i = previous.length - 1; i > 0; i--) {
+      if (existsSync(previous[i - 1])) renameSync(previous[i - 1], previous[i]);
+    }
+    cpSync(".astro/site/client/_astro", previous[0], { recursive: true });
     writeFileSync(imageConfig, JSON.stringify({ ...images, routes: [{
       pattern: summary.publicImages.route, zone_name: "viprpg.org",
     }] }));
