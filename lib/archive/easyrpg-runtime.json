@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.13-kai-sdw-self-switch.1",
-  "revision": "83108e268f0aff2745ee2dac6fc8cba9590b875c",
-  "build": "nightly-web-49070334209",
+  "version": "2026.12.13-kai-pointer-lock.1",
+  "revision": "5955a00c5f7b0650a2f46792754945f61184480b",
+  "build": "web-pointer-lock-49097433147",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "d29c800038c5c75c39e7c1cce1fd6dce53af7b31a338cbc95b4b6214da462642",
+  "archiveSha256": "3ed137fd66670f583d7a8b403d482a11035dd5c83dcadf76391f749c3fdcc5af",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
