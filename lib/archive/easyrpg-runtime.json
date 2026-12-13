@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.13-kai-pointer-lock.1",
-  "revision": "5955a00c5f7b0650a2f46792754945f61184480b",
-  "build": "web-pointer-lock-49097433147",
+  "version": "2026.12.14-kai-web-perf-pointer.1",
+  "revision": "82a2dcc9f1f8f12b15e347a690f9ff11cfa8f4c3",
+  "build": "org-web-emsdk-5.0.5-82a2dcc9f1f8",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "3ed137fd66670f583d7a8b403d482a11035dd5c83dcadf76391f749c3fdcc5af",
+  "archiveSha256": "ca2d15147cf61d08eb56fdbfc546d6baeef2d8fc121eeff6748eb4ed26a6c892",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
