@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai",
-  "revision": "82a2dcc9f1f8f12b15e347a690f9ff11cfa8f4c3",
-  "version": "2026.12.14-kai-web-perf-pointer.1",
-  "build": "org-web-emsdk-5.0.5-82a2dcc9f1f8",
+  "revision": "bf7a6485c6f266f11a59f667f30e7b96876274eb",
+  "version": "2026.12.14-kai-web-render.1",
+  "build": "org-web-emsdk-5.0.5-bf7a6485c6f2",
   "artifact": "EasyRPG-Player-Kai-org-web.zip",
-  "archiveSha256": "ca2d15147cf61d08eb56fdbfc546d6baeef2d8fc121eeff6748eb4ed26a6c892",
-  "source": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/tree/82a2dcc9f1f8f12b15e347a690f9ff11cfa8f4c3",
-  "license": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/blob/82a2dcc9f1f8f12b15e347a690f9ff11cfa8f4c3/COPYING",
+  "archiveSha256": "a2f8a47b654d33253108f8a685cba60532dbc5fd5f6398a99383d7d0f7850c0f",
+  "source": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/tree/bf7a6485c6f266f11a59f667f30e7b96876274eb",
+  "license": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai/blob/bf7a6485c6f266f11a59f667f30e7b96876274eb/COPYING",
   "liblcfRevision": "4056dbf533182dd46c0a9b1831da23bc16cc0ae8",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
@@ -37,24 +37,24 @@
       "sha256": "e7f172f78ab6c018e91fb956bbe9a6cf11a6116b1040e701abdaf2fc5f6cd8b5"
     },
     "easyrpg-player.js": {
-      "size": 132171,
-      "sha256": "6fea30b8fdec6c47ddfa3f6be1f500c66047043ed51846d7c960085c6663aab3"
+      "size": 132691,
+      "sha256": "c5ded0b126c134496d1468dbc50d14c07856e436094a8f7c7a20e0d3022d2966"
     },
     "easyrpg-player.wasm": {
-      "size": 13236500,
-      "sha256": "ed57570e9f346c2f6c880fc39c09b66cfd3e75cba64093da9c185b86baa32c76"
+      "size": 13241026,
+      "sha256": "58ea96c469e0ceb144db851a615c4e749b3c7b9f0b9f55cd20240ac91be1b3c9"
     },
     "easyrpg-player.data": {
       "size": 7557598,
       "sha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6"
     },
     "easyrpg-player-asyncify.js": {
-      "size": 138182,
-      "sha256": "dd508fb369bffe183cbaf7e29bba9a0ca77b8804413279b50e4a587a0185aac7"
+      "size": 138702,
+      "sha256": "517a3496bb33014ac1120fa564c51bb0e751345d9aceb99159d3593183be1efe"
     },
     "easyrpg-player-asyncify.wasm": {
-      "size": 17457845,
-      "sha256": "892d0673e8b5175d547086e0308f7c364518b3cfa4fd34a4b04c5eeac42c341d"
+      "size": 17464562,
+      "sha256": "c16d702c606cccd2686316be5792cac7375d0ad931cef4ea325bb1f1e44cbb2a"
     },
     "player-worker.js": {
       "size": 92067,
@@ -129,16 +129,16 @@
       "sha256": "1c48774c63b1cd1220e8484af17e2bce0d49bb2fe376355b9fa23e4ec8b879a3"
     },
     "easyrpg-player.wasm.br": {
-      "size": 4077646,
-      "sha256": "87fce97206f7af02358988ab28486a810623784212b5960ada5e2a266c54bc18"
+      "size": 4077324,
+      "sha256": "3a30be476bd48fbef93a095c948057e3e37e65bb76b10e6c75dc3c15573ede24"
     },
     "easyrpg-player.data.br": {
       "size": 6311434,
       "sha256": "dfeef2a7cca1aee072450b553c6e372c90c4f4c8b2149e95899b6b4bb634f702"
     },
     "easyrpg-player-asyncify.wasm.br": {
-      "size": 4681046,
-      "sha256": "3e94bbcd83130d06568abd5f09f842d9146099ca86a6e055d02b4c401b70e7b8"
+      "size": 4680117,
+      "sha256": "d04f97a458076c03e3710be2ae3a6e30b796767ac961cf9d51d717d517a2bcc3"
     }
   }
 }
