@@ -118,6 +118,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
     }
     if (name !== "netplay.replays") return { data: { error: "unavailable" } };
     let data;
+    if (input.operation === "available" && input.includeOnline === true) return { data: await once("online", () => fetchReplay(input)) };
     if (input.operation === "available") {
       data = await once("available", () => fetchReplay(input));
       // Revalidate the account before serving cached personal data on room entry.

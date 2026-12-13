@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.06-kai-netplay-route.1",
-  "revision": "7e5e938cab44d7675d716b12aa697358de1b0f90",
-  "build": "nightly-web-47653788479",
+  "version": "2026.12.13-kai-sdw-self-switch.1",
+  "revision": "83108e268f0aff2745ee2dac6fc8cba9590b875c",
+  "build": "nightly-web-49070334209",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "a7a2ec48dc78d21392637062136ce23cce1f590fa0093dc5ad59d754f2b2867c",
+  "archiveSha256": "d29c800038c5c75c39e7c1cce1fd6dce53af7b31a338cbc95b4b6214da462642",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
