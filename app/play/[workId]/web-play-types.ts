@@ -81,6 +81,8 @@ export type WebPlayInstallation = {
   downloadBytesTotal: number;
   installedFiles: number;
   installedBytes: number;
+  downloadFilesTotal?: number;
+  downloadedFiles?: number;
   reusedFiles?: number;
   reusedBytes?: number;
   currentPath: string | null;
@@ -108,6 +110,7 @@ export type WebPlayFileRecord = {
 };
 
 export type WebPlayInstallWorkerInput =
+  | { type: "preview"; metadata: WebPlayMetadata }
   | {
       type: "install";
       metadata: WebPlayMetadata;

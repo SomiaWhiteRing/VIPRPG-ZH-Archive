@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useConfirm } from "@/app/components/ui/confirm-provider";
 import { Notice } from "@/app/components/ui/notice";
 import { InfoTooltip } from "@/app/components/ui/info-tooltip";
@@ -41,7 +42,8 @@ import {
 } from "@/app/play/[workId]/web-play-db";
 import { canManageGameResources, cleanupExpiredGameResources, cleanupObsoleteGameResources, deleteLocalGame } from "./web-play-cleanup";
 import { chooseGameStorage } from "./web-play-storage";
-import { subscribeGameResourcesChanged } from "./web-play-events";
+import { installRuntime, planRuntime, type RuntimePlan } from "./web-play-runtime";
+import { notifyGameResourcesChanged, subscribeGameResourcesChanged } from "./web-play-events";
 import { createInstallWorker, InstallDiagnosticsPanel } from "./web-play-install-worker-entry";
 import type {
   WebPlayInstallation,
@@ -111,6 +113,13 @@ export function WebPlayClient({
   const [metadata, setMetadata] = useState(providedMetadata);
   const [availableMetadata, setAvailableMetadata] = useState(providedMetadata);
   const [hasPreviousInstallation, setHasPreviousInstallation] = useState(false);
+  const [plan, setPlan] = useState<{
+    metadata: WebPlayMetadata; runtime: RuntimePlan; game: { files: number; bytes: number };
+  }>();
+  const [runtimeProgress, setRuntimeProgress] = useState<{ bytes: number; files: number }>();
+  const runtimeController = useRef<AbortController | null>(null);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const [runtimeFailed, setRuntimeFailed] = useState(false);
   const automaticInstallAttempts = useRef(new Set<string>());
   const [installation, setInstallation] = useState<WebPlayInstallation | null>(
     null,
@@ -158,16 +167,26 @@ export function WebPlayClient({
   const captureRef = useRef(capture);
   useEffect(() => { captureRef.current = capture; }, [capture]);
 
-  const installed = installation?.status === "ready";
+  const gameReady = installation?.status === "ready";
+  const enginePending = Boolean(plan?.runtime.files);
+  const installed = gameReady && !enginePending && Boolean(plan);
   const installing = installation?.status === "installing";
-  const installAction = hasPreviousInstallation ? "update" : "install";
+  const updating = hasPreviousInstallation || (gameReady && enginePending && plan?.game.files === 0);
+  const installAction = updating ? "update" : "install";
+  const failed = installation?.status === "failed" || runtimeFailed;
   const localStatusLabel = installSessionActive || installing
-    ? t("play.install.inProgress", { action: installAction })
-    : hasPreviousInstallation && !installed
-      ? installation?.status === "failed" ? t("play.install.updateFailed") : t("play.install.pendingUpdate")
+    ? updating && runtimeProgress && plan && runtimeProgress.files < plan.runtime.files
+      ? t("play.install.engineUpdating")
+      : t("play.install.inProgress", { action: installAction })
+    : updating && !installed
+      ? failed ? t("play.install.updateFailed")
+        : enginePending ? t(gameReady ? "play.install.enginePending" : "play.install.bothPending")
+        : t("play.install.pendingUpdate")
       : t(`play.install.status.${installation?.status ?? "deleted"}`);
   const interruptedInstalling = installing && !installSessionActive;
-  const failed = installation?.status === "failed";
+  const attemptKey = metadata.playKey + "/" + metadata.easyRpgRuntimeVersion;
+  const plannedBytes = plan ? plan.game.bytes + plan.runtime.bytes : metadata.installTotalSizeBytes;
+  const plannedFiles = plan ? plan.game.files + plan.runtime.files : metadata.installTotalFiles;
   const playerBusy = running || playerStarting;
   const immersive = nativeFullscreen || pageFullscreen;
   const desktopControlsHelp = clientEnvironment === "browser" && !mobileControls;
@@ -178,7 +197,11 @@ export function WebPlayClient({
   // A running game keeps its resource and room-service version until it stops.
   useEffect(() => {
     if (playerBusy || installSessionActive || availableMetadata === metadata) return;
-    if (availableMetadata.playKey !== metadata.playKey) {
+    if (availableMetadata.playKey !== metadata.playKey ||
+        availableMetadata.easyRpgRuntimeVersion !== metadata.easyRpgRuntimeVersion) {
+      setPlan(undefined);
+      setRuntimeFailed(false);
+      setOperationError(null);
       workerRef.current?.terminate();
       workerRef.current = null;
       setInstallation(null);
@@ -266,6 +289,7 @@ export function WebPlayClient({
     lifetimeRef.current = lifetime;
     return () => {
       lifetime.abort();
+      runtimeController.current?.abort();
       if (logTimer.current !== null) clearTimeout(logTimer.current);
       logTimer.current = null;
       pendingLogs.current = [];
@@ -313,6 +337,8 @@ export function WebPlayClient({
 
   useEffect(() => {
     let mounted = true;
+    let preview: Worker | undefined;
+    const controller = new AbortController();
     const refresh = async () => {
       if (installSessionActive || playerBusy) return;
       try {
@@ -330,14 +356,35 @@ export function WebPlayClient({
           row => row.workId === metadata.workId && row.playKey !== metadata.playKey && row.status === "ready",
         );
         if (!mounted) return;
+        const ready = value?.status === "ready";
+        const delta = previous ? new Promise<{ files: number; bytes: number } | null>(resolve => {
+          const worker = createInstallWorker();
+          preview = worker;
+          worker.onmessage = event => { worker.terminate(); resolve(event.data); };
+          worker.onerror = () => { worker.terminate(); resolve(null); };
+          worker.postMessage({ type: "preview", metadata } satisfies WebPlayInstallWorkerInput);
+        }) : null;
+        const [runtime, totals] = await Promise.all([
+          planRuntime(metadata, controller.signal), delta,
+        ]);
+        if (!mounted) return;
         setInstallation(value);
-        if (value?.status !== "ready") setHasPreviousInstallation(previous);
+        if (ready && !runtime.files) {
+          setRuntimeFailed(false);
+        }
+        setHasPreviousInstallation(previous);
+        setPlan({ metadata, runtime, game: ready ? { files: 0, bytes: 0 } :
+          totals ?? { files: metadata.installTotalFiles, bytes: metadata.installTotalSizeBytes } });
         if (value?.status === "installing") {
           addLog("warning", t("play.diagnostic.unfinished"));
         }
       } catch (error) {
         if (mounted) {
-          addLog("warning", formatFeedbackError(error, locale, t("play.diagnostic.readState")));
+          setPlan(undefined);
+          setRuntimeFailed(true);
+          const message = formatFeedbackError(error, locale, t("play.diagnostic.readState"));
+          setOperationError(message);
+          addLog("warning", message);
         }
       } finally {
         if (mounted) setLoadingLocalState(false);
@@ -350,10 +397,12 @@ export function WebPlayClient({
 
     return () => {
       mounted = false;
+      controller.abort();
+      preview?.terminate();
       unsubscribe();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [addLog, metadata, installSessionActive, playerBusy, locale, t]);
+  }, [addLog, metadata, installSessionActive, playerBusy, locale, previewAttempt, t]);
 
 
   useEffect(() => {
@@ -447,11 +496,15 @@ export function WebPlayClient({
       if (message.type === "install-finished") {
         installSessionRef.current = false;
         setInstallSessionActive(false);
+        setRuntimeProgress(undefined);
+        setLoadingLocalState(true);
         return;
       }
       if (message.type === "install-rejected") {
         installSessionRef.current = false;
         setInstallSessionActive(false);
+        setRuntimeProgress(undefined);
+        setLoadingLocalState(true);
         setOperationError(message.errorMessage ?? message.message);
         addLog("error", message.message, { errorMessage: message.errorMessage });
         return;
@@ -475,10 +528,19 @@ export function WebPlayClient({
 
   const startInstall = useCallback(async () => {
     if (installSessionRef.current) return;
+    if (!plan) {
+      setLoadingLocalState(true);
+      setOperationError(null);
+      setRuntimeFailed(false);
+      setPreviewAttempt(value => value + 1);
+      return;
+    }
     installSessionRef.current = true;
+    setRuntimeFailed(false);
+    setRuntimeProgress(undefined);
     const signal = lifetimeRef.current!.signal;
     setOperationError(null);
-    automaticInstallAttempts.current.add(metadata.playKey);
+    automaticInstallAttempts.current.add(attemptKey);
 
     analyticsInstallStarted.current = canTrackAnalytics() ? performance.now() : null;
     if (analyticsInstallStarted.current !== null) trackAnalytics("install_start", {
@@ -507,6 +569,31 @@ export function WebPlayClient({
         throw new Error(t("play.diagnostic.storageUnsupported"));
       }
       signal.throwIfAborted();
+      if (plan.runtime.assets.length) {
+        const controller = new AbortController();
+        runtimeController.current = controller;
+        setRuntimeProgress({ bytes: 0, files: 0 });
+        await installRuntime(plan.runtime, controller.signal, (bytes, files) => {
+          if (gameReady && files === plan.runtime.files) flushSync(() => setRuntimeProgress({ bytes, files }));
+          else setRuntimeProgress({ bytes, files });
+        });
+        controller.signal.throwIfAborted();
+        runtimeController.current = null;
+        notifyGameResourcesChanged();
+      }
+      if (gameReady) {
+        setRuntimeProgress(undefined);
+        setPlan({ ...plan, runtime: { assets: [], bytes: 0, files: 0 } });
+        const start = analyticsInstallStarted.current;
+        analyticsInstallStarted.current = null;
+        if (start !== null) trackAnalytics("install_result", {
+          install_outcome: "success", duration_ms: Math.round(performance.now() - start),
+          size_bucket: analyticsSizeBucket(plannedBytes), work_id: metadata.workId,
+          archive_version_id: metadata.archiveVersionId });
+        installSessionRef.current = false;
+        setInstallSessionActive(false);
+        return;
+      }
       const worker = ensureWorker();
 
       worker.postMessage({
@@ -527,19 +614,26 @@ export function WebPlayClient({
         work_id: metadata.workId, archive_version_id: metadata.archiveVersionId });
       installSessionRef.current = false;
       setInstallSessionActive(false);
+      const canceled = runtimeController.current?.signal.aborted;
+      runtimeController.current = null;
+      setRuntimeProgress(undefined);
+      setLoadingLocalState(true);
+      if (canceled) return;
+      setRuntimeFailed(true);
       const message = formatFeedbackError(error, locale, t("play.install.startFailed", { action: installAction }));
       setOperationError(message);
       addLog("error", message);
     }
-  }, [addLog, ensureWorker, installAction, metadata, playerBusy, locale, t]);
+  }, [addLog, attemptKey, ensureWorker, gameReady, installAction, metadata, plan, plannedBytes, playerBusy, locale, t]);
 
   useEffect(() => {
-    if (loadingLocalState || !hasPreviousInstallation || installed || installing || playerBusy || installSessionActive ||
-        automaticInstallAttempts.current.has(metadata.playKey)) return;
+    if (loadingLocalState || !plan || plan.metadata !== metadata || !updating || installed || installing || playerBusy || installSessionActive ||
+        automaticInstallAttempts.current.has(attemptKey)) return;
     void startInstall();
-  }, [hasPreviousInstallation, installed, installing, installSessionActive, loadingLocalState, metadata.playKey, playerBusy, startInstall]);
+  }, [attemptKey, updating, installed, installing, installSessionActive, loadingLocalState, metadata, plan, playerBusy, startInstall]);
 
   const cancelInstall = useCallback(() => {
+    runtimeController.current?.abort();
     workerRef.current?.postMessage({
       type: "cancel",
       playKey: metadata.playKey,
@@ -560,6 +654,9 @@ export function WebPlayClient({
       }
       await deleteLocalGame(metadata.playKey);
       setInstallation(null);
+      setPlan(undefined);
+      setLoadingLocalState(true);
+      setPreviewAttempt(value => value + 1);
       setBrowserStorage(await readBrowserStorage());
       addLog("info", t("play.diagnostic.uninstalled"));
     } catch (error) {
@@ -586,12 +683,21 @@ export function WebPlayClient({
       setPlayerStarting(true);
       const latest = await checkForUpdate();
       signal.throwIfAborted();
-      if (latest && latest.playKey !== metadata.playKey) return false;
+      if (latest && (latest.playKey !== metadata.playKey ||
+          latest.easyRpgRuntimeVersion !== metadata.easyRpgRuntimeVersion)) return false;
+      const runtime = await planRuntime(latest ?? metadata, signal);
+      if (runtime.files) {
+        automaticInstallAttempts.current.delete(attemptKey);
+        return false;
+      }
+      signal.throwIfAborted();
       if (!playerHostRef.current) return false;
       analyticsStarted = canTrackAnalytics() ? performance.now() : null;
       if (analyticsStarted !== null) trackAnalytics("play_start", { work_id: metadata.workId,
         archive_version_id: metadata.archiveVersionId });
-      const player = createPlayerSession(playerHostRef.current, latest ?? metadata, addLog, () => {
+      const launch = latest ?? metadata;
+      const player = createPlayerSession(playerHostRef.current,
+        navigator.serviceWorker?.controller ? { ...launch, runtimeAssetBasePath: launch.runtimeBasePath } : launch, addLog, () => {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
         else setPageFullscreen(value => !value);
         focusPlayerCanvas();
@@ -632,7 +738,7 @@ export function WebPlayClient({
       startingRef.current = false;
       if (!signal.aborted) setPlayerStarting(false);
     }
-  }, [addLog, checkForUpdate, installed, metadata, running, locale, t]);
+  }, [addLog, attemptKey, checkForUpdate, installed, metadata, running, locale, t]);
 
   const lockOrientation = useCallback(
     async (next: DisplayOrientation): Promise<boolean> => {
@@ -831,7 +937,7 @@ export function WebPlayClient({
                             ? t("play.install.processingFiles", { action: installAction })
                             : installed
                               ? t("play.install.ready")
-                              : hasPreviousInstallation ? t("play.install.pendingUpdate") : t("play.install.status.deleted")}
+                              : updating ? t("play.install.pendingUpdate") : t("play.install.status.deleted")}
                       </div>
                     ) : null}
                     toolbar={immersive ? (
@@ -919,8 +1025,9 @@ export function WebPlayClient({
                   </Notice>
                 ) : null}
 
-                {installSessionActive && installing && installation ? (
-                  <InstallProgress action={installAction} installation={installation} />
+                {installSessionActive && (installing || runtimeProgress) ? (
+                  <InstallProgress action={installAction} installation={installing || (gameReady && plan?.game.files !== 0) ? installation : null}
+                    runtime={runtimeProgress && plan ? { ...runtimeProgress, totalBytes: plan.runtime.bytes, totalFiles: plan.runtime.files } : undefined} plan={plan?.game} />
                 ) : null}
 
                 {loadingLocalState ? (
@@ -930,12 +1037,12 @@ export function WebPlayClient({
                 ) : installSessionActive ? (
                   <Button
                     className="w-full"
-                    disabled={!installing}
+                    disabled={!installing && !runtimeProgress}
                     onClick={cancelInstall}
                     type="button"
                     variant="outline"
                   >
-                    {installing ? t("play.install.cancel", { action: installAction }) : t("play.install.working", { action: installAction })}
+                    {installing || runtimeProgress ? t("play.install.cancel", { action: installAction }) : t("play.install.working", { action: installAction })}
                   </Button>
                 ) : failed || interruptedInstalling ? (
                   <Rm2kButton
@@ -1004,7 +1111,7 @@ export function WebPlayClient({
                     onClick={startInstall}
                     type="button"
                   >
-                    {t("play.install.start", { action: installAction })} ({formatBytes(metadata.installTotalSizeBytes)})
+                    {t("play.install.start", { action: installAction })} ({formatBytes(plannedBytes)})
                   </Rm2kButton>
                 )}
 
@@ -1030,7 +1137,7 @@ export function WebPlayClient({
                         />
                         <DiagnosticRow
                           label={t("play.install.content", { action: installAction })}
-                          value={t("play.diagnostic.sizeFiles", { size: formatBytes(metadata.installTotalSizeBytes), count: metadata.installTotalFiles })}
+                          value={t("play.diagnostic.sizeFiles", { size: formatBytes(installed ? metadata.installTotalSizeBytes : plannedBytes), count: installed ? metadata.installTotalFiles : plannedFiles })}
                         />
                         {storageSummary?.map((item) => (
                           <DiagnosticRow
@@ -1178,44 +1285,48 @@ export function WebPlayClient({
 function InstallProgress({
   action,
   installation,
+  runtime,
+  plan,
   compact = false,
 }: {
   action: "install" | "update";
-  installation: WebPlayInstallation;
+  installation: WebPlayInstallation | null;
+  runtime?: { bytes: number; files: number; totalBytes: number; totalFiles: number };
+  plan?: { bytes: number; files: number };
   compact?: boolean;
 }) {
   const t = useMessages();
   const progressLabel = t("play.install.progress", { action });
-  const downloadPercent = percent(
-    installation.downloadedBytes,
-    installation.downloadBytesTotal,
-  );
-  const extractPercent =
-    installation.totalSizeBytes > 0
-      ? percent(installation.installedBytes, installation.totalSizeBytes)
-      : percent(installation.installedFiles, installation.totalFiles);
+  const bytes = (runtime?.bytes ?? 0) + (installation?.downloadedBytes ?? 0);
+  const files = (runtime?.files ?? 0) + (installation?.downloadedFiles ?? installation?.installedFiles ?? 0);
+  const gameBytes = installation?.downloadFilesTotal !== undefined ? installation.downloadBytesTotal
+    : installation?.downloadBytesTotal || (plan?.bytes ?? installation?.totalSizeBytes ?? 0);
+  const totalBytes = (runtime?.totalBytes ?? 0) + gameBytes;
+  const gameFiles = installation?.downloadFilesTotal ??
+    (installation?.downloadBytesTotal ? installation.totalFiles : plan?.files ?? installation?.totalFiles ?? 0);
+  const totalFiles = (runtime?.totalFiles ?? 0) + gameFiles;
 
   return (
     <div className={`grid gap-2 ${compact ? "text-xs" : "text-sm"}`}>
       <div className="flex items-center justify-between gap-3">
         <span>{t("play.install.downloadProgress")}</span>
         <strong className="text-right font-medium">
-          {formatBytes(installation.downloadedBytes)} /{" "}
-          {formatBytes(installation.downloadBytesTotal)}
+          {formatBytes(bytes)} /{" "}
+          {formatBytes(totalBytes)}
         </strong>
       </div>
-      <Progress aria-label={t("play.install.downloadProgress")} value={downloadPercent} />
+      <Progress aria-label={t("play.install.downloadProgress")} value={percent(bytes, totalBytes)} />
       <div className="flex items-center justify-between gap-3">
         <span>{progressLabel}</span>
         <strong className="text-right font-medium">
           {t("play.install.fileProgress", {
-            done: installation.installedFiles,
-            total: installation.totalFiles,
+            done: files,
+            total: totalFiles,
           })}
         </strong>
       </div>
-      <Progress aria-label={progressLabel} value={extractPercent} />
-      {installation.error ? (
+      <Progress aria-label={progressLabel} value={percent(files, totalFiles)} />
+      {installation?.error ? (
         <Notice tone="error" className="m-0 rounded-md border p-3 text-sm">
           {installation.errorMessage ? t(installation.errorMessage.key, installation.errorMessage.values) : installation.error}
         </Notice>

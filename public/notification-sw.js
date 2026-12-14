@@ -1,6 +1,27 @@
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
+// Only intercept the player's immutable, same-origin runtime resources.
+self.addEventListener("fetch", event => {
+  const { request } = event;
+  if (request.method !== "GET" || !request.url.startsWith(self.location.origin + "/play/runtime/easyrpg/")) return;
+  const url = new URL(request.url);
+  if (!/\.(js|wasm|data)$/.test(url.pathname) || request.headers.has("Range")) return;
+  event.respondWith((async () => {
+    const cache = await caches.open("web-play-easyrpg-v1");
+    const version = url.pathname.split("/").at(-2);
+    const source = await cache.match(`/play/runtime/android/v1/web-${version}.json`);
+    if (source) {
+      const file = (await source.json()).files[url.pathname.split("/").pop()];
+      if (file) {
+        const response = await cache.match("/play/runtime/easyrpg/content/" + file.sha256);
+        if (response) return response;
+      }
+    }
+    return fetch(request);
+  })());
+});
+
 // Pushes in a burst share the same notification list; update that list in order.
 let pending = Promise.resolve();
 self.addEventListener("push", event => {

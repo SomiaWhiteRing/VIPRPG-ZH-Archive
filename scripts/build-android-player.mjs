@@ -66,6 +66,13 @@ export async function buildAndroidPlayer(assets, origin) {
       }
       files.push(entry);
     }
+    // Publish a pinned index for the browser using the same immutable gzip parts.
+    // Do not include native adapters, optional codecs or Android patch chains.
+    const webFiles = Object.fromEntries(files.filter(file =>
+      /^(?:index|player-(?:audio(?:-worker)?|files|worker)|game-services|easyrpg-player(?:-asyncify)?)\.(?:js|wasm|data)$/.test(file.name))
+      .map(({ name, size, sha256, parts }) => [name, { size, sha256, parts }]));
+    await writeFile(join(directory, `web-${runtime.version}.json`),
+      JSON.stringify({ version: runtime.version, files: webFiles }));
     const currentParts = new Set(files.flatMap(file =>
       [...file.parts, ...(file.patch?.parts ?? [])].map(part => part.sha256 + ".bin")));
     for (const name of await readdir(partsDir)) {

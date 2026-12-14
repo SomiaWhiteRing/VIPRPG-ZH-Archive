@@ -78,6 +78,12 @@ const retryBaseDelayMs = 1500;
 self.onmessage = (event: MessageEvent<WebPlayInstallWorkerInput>) => {
   const message = event.data;
 
+  if (message.type === "preview") {
+    withDeltaPlan(message.metadata, AbortSignal.timeout(30_000), async plan => plan.totals)
+      .then(totals => postMessage(totals), () => postMessage(null));
+    return;
+  }
+
   if (message.type === "install") {
     startInstallObservation(message);
     canceledPlayKeys.delete(message.metadata.playKey);
@@ -280,10 +286,16 @@ async function runInstallAttempt(input: {
   return installation;
 }
 
-async function tryDeltaInstall(input: {
-  metadata: WebPlayMetadata; installation: WebPlayInstallation; signal: AbortSignal;
-}): Promise<{ installation: WebPlayInstallation; packIndex: WebPlayPackIndex } | null> {
-  const { metadata, signal } = input;
+type DeltaIndex = {
+  schema: number; archiveVersionId: number; workId: number; manifestSha256: string;
+  zipSize: number; etag: string; files: Array<{ path: string; offset: number; size: number; crc32: number }>;
+};
+
+// Keep the old packs locked only while comparing or copying their contents.
+async function withDeltaPlan<T>(
+  metadata: WebPlayMetadata, signal: AbortSignal,
+  applyPlan: (plan: { index: DeltaIndex; reusable: Map<string, Blob>; totals: { files: number; bytes: number } }) => Promise<T>,
+): Promise<T | null> {
   const base = (await listWebPlayInstallations()).filter(row => row.status === "ready" &&
     row.workId === metadata.workId && row.playKey !== metadata.playKey)
     .sort((a, b) => (b.readyAt ?? "").localeCompare(a.readyAt ?? ""))[0];
@@ -298,10 +310,7 @@ async function tryDeltaInstall(input: {
       signal.throwIfAborted();
       return null;
     }
-    const index = await requestJson<{
-      schema: number; archiveVersionId: number; workId: number; manifestSha256: string;
-      zipSize: number; etag: string; files: Array<{ path: string; offset: number; size: number; crc32: number }>;
-    }>(`/api/archive-versions/${metadata.archiveVersionId}/file-index`, { cache: "no-store", signal })
+    const index = await requestJson<DeltaIndex>(`/api/archive-versions/${metadata.archiveVersionId}/file-index`, { cache: "no-store", signal })
       .catch((error: unknown) => {
         if (error instanceof ApiResponseError && error.status === 404) return null;
         throw error;
@@ -326,15 +335,28 @@ async function tryDeltaInstall(input: {
     const local = new Map<string, { pack: Blob; start: number; end: number; crc32?: number }>();
     for (const pack of packages) for (const file of pack.metadata.files)
       local.set(packLookupKey(file.filename.slice(1)), { pack: pack.blob, start: file.start, end: file.end, crc32: file.crc32 });
+    const totals = { files: 0, bytes: 0 };
     const reusable = new Map<string, Blob>();
     for (const file of index.files) {
       const previous = local.get(packLookupKey(file.path));
       if (previous && previous.end - previous.start === file.size && previous.crc32 === file.crc32) {
         reusable.set(file.path, previous.pack.slice(previous.start, previous.end));
+      } else if (file.size) {
+        totals.files++;
+        totals.bytes += file.size;
       }
     }
+    return await applyPlan({ index, reusable, totals });
+  } finally { release?.(); }
+}
+
+async function tryDeltaInstall(input: {
+  metadata: WebPlayMetadata; installation: WebPlayInstallation; signal: AbortSignal;
+}): Promise<{ installation: WebPlayInstallation; packIndex: WebPlayPackIndex } | null> {
+  const { metadata, signal } = input;
+  return withDeltaPlan(metadata, signal, async ({ index, reusable, totals }) => {
     let installation = await persistAndPost({ ...input.installation, phase: "extracting_zip",
-      downloadBytesTotal: index.files.reduce((total, file) => total + (reusable.has(file.path) ? 0 : file.size), 0),
+      downloadBytesTotal: totals.bytes, downloadFilesTotal: totals.files, downloadedFiles: 0,
       reusedFiles: 0, reusedBytes: 0,
     }, true);
     const writer = new PackWriter(installation), records: WebPlayFileRecord[] = [];
@@ -372,6 +394,7 @@ async function tryDeltaInstall(input: {
           path: file.path, size: file.size, updatedAt: new Date().toISOString() });
         installation = await persistAndPost({ ...installation, installedFiles: installation.installedFiles + 1,
           installedBytes: installation.installedBytes + file.size, currentPath: file.path,
+          downloadedFiles: (installation.downloadedFiles ?? 0) + Number(!blob && file.size > 0),
           reusedFiles: (installation.reusedFiles ?? 0) + Number(Boolean(blob)),
           reusedBytes: (installation.reusedBytes ?? 0) + (blob ? file.size : 0), updatedAt: new Date().toISOString(),
         });
@@ -384,7 +407,7 @@ async function tryDeltaInstall(input: {
     }
     await saveFileRecordsInBatches(records);
     return { installation: await persistAndPost(installation, true), packIndex };
-  } finally { release?.(); }
+  });
 }
 
 async function requestStorage(

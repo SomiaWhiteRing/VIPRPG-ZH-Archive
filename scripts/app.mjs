@@ -31,6 +31,7 @@ const passthrough = args.filter((arg) => !arg.startsWith("--env="));
 const environmentIndex = passthrough.indexOf("--env");
 if (environmentIndex >= 0) passthrough.splice(environmentIndex, 2);
 if (command === "dev") {
+  await buildAndroidPlayer(resolve("public"));
   run("node_modules/astro/bin/astro.mjs", ["build"]);
   run(vite, ["dev", ...passthrough]);
 }
