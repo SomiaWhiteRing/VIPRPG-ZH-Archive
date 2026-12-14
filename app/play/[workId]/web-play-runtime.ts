@@ -1,3 +1,4 @@
+import { requestJsonValue, requestOk } from "@/lib/ui/api-response";
 import { UiFeedbackError } from "@/lib/i18n/feedback";
 import type { WebPlayMetadata } from "./web-play-types";
 
@@ -21,9 +22,9 @@ export async function planRuntime(metadata: WebPlayMetadata, signal: AbortSignal
   const cache = await caches.open(cacheName);
   const source = `/play/runtime/android/v1/web-${metadata.easyRpgRuntimeVersion}.json`;
   const cached = await cache.match(source);
-  const response = cached ?? await fetch(source, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
-  if (!response.ok) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
-  const manifest: { version: string; files: Record<string, Entry> } = await response.clone().json();
+  const manifest: { version: string; files: Record<string, Entry> } = cached
+    ? JSON.parse(await cached.text())
+    : await requestJsonValue(source, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
   if (manifest.version !== metadata.easyRpgRuntimeVersion) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
 
   // Match the runtime entry point's JSPI selection. Movie and export modules remain lazy.
@@ -50,7 +51,7 @@ export async function planRuntime(metadata: WebPlayMetadata, signal: AbortSignal
     plan.bytes += bytes;
     plan.files++;
   }
-  if (!cached) await cache.put(source, response);
+  if (!cached) await cache.put(source, new Response(JSON.stringify(manifest)));
   return plan;
 }
 
@@ -62,8 +63,8 @@ export async function installRuntime(plan: RuntimePlan, signal: AbortSignal,
     signal.throwIfAborted();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     for (const part of asset.parts) {
-      const response = await fetch(`/play/runtime/android/v1/parts/${part.sha256}.bin`, { signal });
-      if (!response.ok || !response.body) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
+      const response = await requestOk(`/play/runtime/android/v1/parts/${part.sha256}.bin`, { signal });
+      if (!response.body) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
       const reader = response.body.getReader();
       let size = 0;
       for (;;) {
