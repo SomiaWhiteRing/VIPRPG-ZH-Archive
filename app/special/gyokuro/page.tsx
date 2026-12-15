@@ -180,7 +180,7 @@ export default function GyokuroStatsPage() {
       <h1 className="sr-only">{t("gyokuro.title")}</h1>
       <canvas
         ref={canvas} width={chartWidth} height={height} tabIndex={0} data-gyokuro-chart
-        className="mx-auto block h-auto w-full [image-rendering:pixelated] pointer-fine:w-[640px] pointer-fine:supports-[width:round(down,320px,320px)]:w-[max(640px,round(down,min(100%,calc(100dvh*var(--gyokuro-aspect,0))),320px))]"
+        className="mx-auto block h-auto w-full max-w-full [image-rendering:pixelated] pointer-fine:w-[640px] pointer-fine:supports-[width:round(down,320px,320px)]:w-[max(640px,round(down,min(100%,calc(100dvh*var(--gyokuro-aspect,0))),320px))]"
         aria-label={t("gyokuro.title")} aria-describedby="gyokuro-canvas-description"
         onFocus={(event) => {
           if (event.currentTarget.matches(":focus-visible")) setFocus(hits[0]?.id ?? null);

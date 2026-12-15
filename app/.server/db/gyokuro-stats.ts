@@ -32,7 +32,7 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
         UNION SELECT space_id FROM work_netplay_slot_bindings WHERE work_id IN (?1, ?2)
         UNION SELECT ?7 UNION SELECT ?8
       )
-    ), matches AS (
+    ), matches AS MATERIALIZED (
       SELECT json_extract(c.start_json, '$.fighters[0]') AS first_fighter,
              json_extract(c.start_json, '$.fighters[1]') AS second_fighter,
              json_extract(c.terminal_json, '$[0]') AS frames,
@@ -41,8 +41,8 @@ export async function readGyokuroStats(runtime: AppRuntime, viewerId: number | n
              (CASE WHEN a.user_id=?3 THEN 1 ELSE 0 END
               + CASE WHEN b.user_id=?3 THEN 2 ELSE 0 END) AS viewer_seats,
              c.started_at
-      FROM netplay_replay_catalog c
-      JOIN netplay_matches match ON match.id=c.match_id
+      FROM netplay_matches match INDEXED BY replay_stats_by_ruleset
+      CROSS JOIN netplay_replay_catalog c INDEXED BY replay_stats_by_match ON match.id=c.match_id
       JOIN netplay_match_seats a ON a.match_id=c.match_id AND a.seat=1
       JOIN netplay_match_seats b ON b.match_id=c.match_id AND b.seat=2
       WHERE c.started_at>=?4 AND c.started_at<?5
