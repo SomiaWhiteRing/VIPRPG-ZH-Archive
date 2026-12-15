@@ -2,13 +2,12 @@ import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { getInboxItemForUser } from "@/app/.server/db/inbox";
 import { getForumRuntime } from "@/app/.server/forum/context";
 import { forumDetail, forumEmojis } from "@/app/.server/forum/detail";
+import { unavailableForumHistory } from "@/app/.server/forum/location";
 import { forumViewer } from "@/app/.server/forum/queries";
 import { redirectPage, throwNotFound } from "@/app/.server/http/page-response";
 import { routeInput } from "@/app/.server/route-input";
 import { runtimeContext } from "@/app/.server/router-context";
-import type { AppRuntime } from "@/app/.server/runtime";
-import { forumHref, forumHistoryHref, forumListReturn, forumPage } from "@/lib/forum";
-import { hasPermission } from "@/lib/authz/permissions";
+import { forumHref, forumListReturn, forumPage } from "@/lib/forum";
 import { HttpError } from "@/lib/http";
 import type { LoaderFunctionArgs } from "react-router";
 import { translate } from "@/lib/i18n/core";
@@ -25,34 +24,6 @@ function optionalId(value: unknown) {
   return Number(value);
 }
 
-const loadDetail = async (
-  runtime: AppRuntime,
-  id: number,
-  page: number,
-  floor: number | undefined,
-  commentPage: number,
-  comment: number | undefined,
-  onlyAuthor: boolean,
-) => {
-  try {
-    return await forumDetail(
-      getForumRuntime(runtime),
-      id,
-      { page, floor, commentPage, comment, onlyAuthor },
-      await getCurrentUser(runtime),
-    );
-  } catch (error) {
-    if (error instanceof HttpError && error.status === 404) {
-      if (hasPermission(await getCurrentUser(runtime), "forum.content.moderate_any") &&
-        await runtime.db.prepare("SELECT id FROM forum_topics WHERE id=? AND status IN('hidden','deleted')").bind(id).first()) {
-        redirectPage(forumHistoryHref({ kind: "topic", id }), runtime.request);
-      }
-      throwNotFound();
-    }
-    throw error;
-  }
-};
-
 export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
   const { params, searchParams } = routeInput(args);
@@ -64,15 +35,19 @@ export async function loader(args: LoaderFunctionArgs) {
   const user = await getCurrentUser(runtime);
   const viewer = forumViewer(user);
   const ctx = getForumRuntime(runtime);
-  const detail = await loadDetail(
-    runtime,
-    Number(topicId),
-    forumPage(query.page),
-    optionalId(query.floor),
-    forumPage(query.commentPage),
-    optionalId(query.comment),
-    query.onlyAuthor === "1",
-  );
+  const floor = optionalId(query.floor), comment = optionalId(query.comment);
+  let detail;
+  try {
+    detail = await forumDetail(ctx, Number(topicId), {
+      page: forumPage(query.page), floor, comment, commentPage: forumPage(query.commentPage),
+      onlyAuthor: query.onlyAuthor === "1",
+    }, user);
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+    const history = await unavailableForumHistory(ctx, user, Number(topicId), { postNumber: floor, commentId: comment });
+    if (history) redirectPage(history, runtime.request);
+    throwNotFound();
+  }
   const commentPage = detail.floor
     ? detail.posts.items.find((p) => p.postNumber === detail.floor)?.comments
         .page

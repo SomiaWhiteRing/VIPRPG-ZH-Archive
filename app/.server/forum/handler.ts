@@ -53,7 +53,7 @@ async function read(runtime: AppRuntime, request: Request) {
     case "history": {
       const auth = await requireForumUser(ctx, request, ["forum.content.moderate_any"], locale);
       const target = forumTarget({ kind: p.get("kind"), id: id("id") }, locale);
-      return result({ history: await forumHistory(ctx, auth.user, target, forumPage(p.get("page"))) });
+      return result({ history: await forumHistory(ctx, auth.user, target, forumPage(p.get("page")), p.has("entry") ? id("entry") : undefined) });
     }
     case "detail": {
       const detail = await forumDetail(

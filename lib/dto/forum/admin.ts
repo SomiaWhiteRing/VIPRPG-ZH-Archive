@@ -10,6 +10,10 @@ export type ForumAdminRow = {
   author: string;
   state: string;
   createdAt: string;
+  auditId?: number;
+  actor?: string;
+  afterTitle?: string | null;
+  afterBody?: string | null;
   reportId?: number;
   reason?: string;
   explanation?: string;

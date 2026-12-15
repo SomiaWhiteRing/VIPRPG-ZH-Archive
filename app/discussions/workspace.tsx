@@ -537,12 +537,17 @@ export function DiscussionWorkspace({
     setDraft(null);
     setAction(next);
   }
-  function menu(content: ForumContent): ForumMenuItem[] {
-    if (!detail) return [];
+  function menu(content: ForumContent) {
+    if (!detail) return null;
     const target: ForumTarget =
       content.kind === "post" && content.postNumber === 1
         ? { kind: "topic", id: content.topicId }
         : { kind: content.kind, id: content.id };
+    if (viewer?.moderate && content.state === "deleted") {
+      return <Button size="sm" variant="ghost" type="button" onClick={() => setSelectedHistory(target)}>
+        {t("forum.history.viewDeleted")}
+      </Button>;
+    }
     const base = {
       target,
       summary: `${detail.topic.title} (#${content.postNumber}${content.kind === "comment" ? ` ${t("forum.nestedSuffix")}` : ""})`,
@@ -573,7 +578,7 @@ export function DiscussionWorkspace({
             action: content.state === "hidden" ? "restore" : "hide",
           }),
       });
-    return items;
+    return <ForumMenu items={items} />;
   }
   const topic = detail?.topic;
   const topicMenu: ForumMenuItem[] = topic
@@ -1169,7 +1174,7 @@ function ForumFloorView({
   returnTo?: string;
   emojis: FaceEmoji[];
   initialExpanded: boolean;
-  menu: (content: ForumContent) => ForumMenuItem[];
+  menu: (content: ForumContent) => React.ReactNode;
   onReply: (parent: ForumContent, reply?: ForumContent) => void;
   editor: React.ReactNode;
   onLocationChange: (href: string, replace?: boolean, targetId?: string) => void;
@@ -1424,7 +1429,7 @@ function ForumFloorView({
                 {t("forum.loginShortReply")}
               </Link>
             ) : null}
-            <ForumMenu items={menu(post)} />
+            {menu(post)}
           </div>
         </div>}
         {post.postNumber > 1 && post.commentsAvailable && (visibleComments.length > 0 || post.comments.total > FORUM_PREVIEW_SIZE || editor) ? (
@@ -1473,7 +1478,7 @@ function ForumFloorView({
                       {t("comment.reply")}
                     </Button>
                   ) : null}
-                  <ForumMenu items={menu(comment)} />
+                  {menu(comment)}
                 </>}
               >
                   {comment.author ? (

@@ -1,8 +1,6 @@
 import { getForumRuntime } from "@/app/.server/forum/context";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { hasPermission } from "@/lib/authz/permissions";
-import { forumHistoryHref } from "@/lib/forum";
-import { forumLocation } from "@/app/.server/forum/location";
+import { forumLocation, unavailableForumHistory } from "@/app/.server/forum/location";
 import { redirectPage, throwNotFound } from "@/app/.server/http/page-response";
 import { routeInput } from "@/app/.server/route-input";
 import { runtimeContext } from "@/app/.server/router-context";
@@ -27,21 +25,16 @@ export async function loader(args: LoaderFunctionArgs) {
     )
   )
     throwNotFound();
+  const ctx = getForumRuntime(runtime);
+  const topicId = Number(value.topicId);
+  const target = { postNumber: Number(value.postNumber) };
   let href;
   try {
-    href = (
-      await forumLocation(getForumRuntime(runtime), Number(value.topicId), {
-        postNumber: Number(value.postNumber),
-      })
-    ).href;
+    href = (await forumLocation(ctx, topicId, target)).href;
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) {
-      if (hasPermission(await getCurrentUser(runtime), "forum.content.moderate_any")) {
-        const post = await runtime.db.prepare("SELECT id FROM forum_posts WHERE topic_id=? AND post_number=?")
-          .bind(Number(value.topicId), Number(value.postNumber)).first<{ id: number }>();
-        if (post) redirectToForum(forumHistoryHref(Number(value.postNumber) === 1
-          ? { kind: "topic", id: Number(value.topicId) } : { kind: "post", id: post.id }));
-      }
+      const history = await unavailableForumHistory(ctx, await getCurrentUser(runtime), topicId, target);
+      if (history) redirectToForum(history);
       throwNotFound();
     }
     throw error;

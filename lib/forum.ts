@@ -132,18 +132,28 @@ export type ForumPage<T> = {
   page: number;
   pageSize: number;
 };
+export type ForumHistorySnapshot = Record<string, unknown> & {
+  authorName?: string;
+  createdAt?: string;
+  title?: string;
+  body?: string;
+  tags?: { name: string }[];
+  images?: { id: string; offset: number }[];
+};
 export type ForumHistoryEntry = {
   id: number;
   operation: "edit" | "delete";
   actor: { id: number | null; name: string };
   createdAt: string;
-  before: Record<string, unknown> | null;
-  after: Record<string, unknown> | null;
+  before: ForumHistorySnapshot | null;
+  after: ForumHistorySnapshot | null;
 };
 export type ForumHistory = ForumPage<ForumHistoryEntry> & {
   target: ForumTarget;
   topicId: number;
   state: ForumState;
+  images: ForumImage[];
+  current: { title: string | null; authorName: string; createdAt: string; body: string; images: ForumImage[] } | null;
 };
 
 export function forumHistoryHref(target: ForumTarget): string {

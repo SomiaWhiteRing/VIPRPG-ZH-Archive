@@ -15,6 +15,7 @@ import {
   normalizeForumTag,
 } from "@/lib/forum";
 import type { ForumRuntime } from "./runtime";
+import { forumAuditEvents, forumAuditTarget } from "./history";
 
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import { HttpError } from "@/lib/http";
@@ -34,6 +35,11 @@ import {
   unavailable,
 } from "./queries";
 
+function beforeDelete(field: "title" | "body", typeSql: string, idSql: string) {
+  return `(SELECT json_extract(a.detail_json,'$.before.${field}') FROM auth_audit_logs a
+    WHERE ${forumAuditTarget(typeSql, idSql)} AND a.event_type='forum_delete' ORDER BY a.id DESC LIMIT 1)`;
+}
+
 export async function adminForumList(
   ctx: ForumRuntime,
   actor: ArchiveUser,
@@ -46,40 +52,73 @@ export async function adminForumList(
     throw new HttpError(403, "没有此视图权限。");
   const query = (input.query ?? "").trim().slice(0, 200),
     state = input.state ?? "";
+  const history = input.view === "history";
+  const title = moderate
+    ? `CASE WHEN t.status='deleted' THEN COALESCE(${beforeDelete("title", "'forum_topic'", "t.id")},t.title) ELSE t.title END`
+    : "t.title";
+  const postBody = moderate
+    ? `CASE WHEN p.status='deleted' THEN COALESCE(${beforeDelete("body", "CASE WHEN p.post_number=1 THEN 'forum_topic' ELSE 'forum_post' END", "CASE WHEN p.post_number=1 THEN t.id ELSE p.id END")},p.body) ELSE p.body END`
+    : "p.body";
   let source: string;
-  if (input.view === "reports")
+  if (history)
+    source = `SELECT a.id AS auditId,CAST(json_extract(a.detail_json,'$.targets[0].id') AS INTEGER) AS id,
+    substr(json_extract(a.detail_json,'$.targets[0].type'),7) AS kind,t.id AS topicId,
+    json_extract(a.detail_json,'$.before.postNumber') AS postNumber,
+    COALESCE(json_extract(a.detail_json,'$.before.title'),${title}) AS title,
+    json_extract(a.detail_json,'$.before.body') AS body,
+    COALESCE(json_extract(a.detail_json,'$.before.authorName'),u.display_name,'') AS author,
+    COALESCE(json_extract(a.detail_json,'$.actor.displayName'),u.display_name) AS actor,
+    CASE WHEN a.event_type='forum_delete' THEN 'deleted' ELSE 'edited' END AS state,a.created_at AS createdAt,
+    json_extract(a.detail_json,'$.after.title') AS afterTitle,json_extract(a.detail_json,'$.after.body') AS afterBody,
+    json_extract(a.detail_json,'$.before.tags') AS beforeTags,json_extract(a.detail_json,'$.after.tags') AS afterTags
+    FROM auth_audit_logs a JOIN forum_topics t ON t.id=json_extract(a.detail_json,'$.before.topicId')
+    LEFT JOIN users u ON u.id=a.user_id WHERE ${forumAuditEvents}
+    AND json_extract(a.detail_json,'$.targets[0].type') IN ('forum_topic','forum_post','forum_comment')`;
+  else if (input.view === "reports")
     source = `SELECT r.id AS reportId,r.reason,r.explanation,reporter.display_name AS reporter,r.created_at AS createdAt,
-    r.target_id AS id,r.target_kind AS kind,r.topic_id AS topicId,COALESCE(p.post_number,1) AS postNumber,t.title,
-    COALESCE(c.body,p.body,root.body,'') AS body,COALESCE(c.status,p.status,t.status) AS state,u.display_name AS author
+    r.target_id AS id,r.target_kind AS kind,r.topic_id AS topicId,COALESCE(p.post_number,1) AS postNumber,${title} AS title,
+    COALESCE(CASE WHEN COALESCE(c.status,p.status,t.status)='deleted'
+      THEN ${beforeDelete("body", "'forum_'||r.target_kind", "r.target_id")} END,c.body,p.body,root.body,'') AS body,
+    COALESCE(c.status,p.status,t.status) AS state,u.display_name AS author
     FROM forum_content_reports r JOIN forum_topics t ON t.id=r.topic_id JOIN users reporter ON reporter.id=r.user_id
     LEFT JOIN forum_posts p ON p.id=r.post_id LEFT JOIN forum_posts root ON root.topic_id=t.id AND root.post_number=1
     LEFT JOIN forum_post_comments c ON c.id=r.comment_id JOIN users u ON u.id=COALESCE(c.user_id,p.user_id,t.user_id) WHERE r.status='pending'
     UNION ALL SELECT r.id,r.reason,r.explanation,reporter.display_name,r.created_at,r.id,'message',0,0,peer.display_name,'','pending',peer.display_name
     FROM direct_message_reports r JOIN users reporter ON reporter.id=r.user_id JOIN users peer ON peer.id=r.peer_user_id WHERE r.status='pending'`;
   else if (input.view === "posts")
-    source = `SELECT p.id,'post' AS kind,p.topic_id AS topicId,p.post_number AS postNumber,t.title,p.body,p.status AS state,u.display_name AS author,p.created_at AS createdAt FROM forum_posts p JOIN forum_topics t ON t.id=p.topic_id JOIN users u ON u.id=p.user_id
-    UNION ALL SELECT c.id,'comment',p.topic_id,p.post_number,t.title,c.body,c.status,u.display_name,c.created_at FROM forum_post_comments c JOIN forum_posts p ON p.id=c.post_id JOIN forum_topics t ON t.id=p.topic_id JOIN users u ON u.id=c.user_id`;
+    source = `SELECT p.id,'post' AS kind,p.topic_id AS topicId,p.post_number AS postNumber,${title} AS title,${postBody} AS body,
+    p.status AS state,u.display_name AS author,p.created_at AS createdAt FROM forum_posts p JOIN forum_topics t ON t.id=p.topic_id JOIN users u ON u.id=p.user_id
+    UNION ALL SELECT c.id,'comment',p.topic_id,p.post_number,${title},
+    CASE WHEN c.status='deleted' THEN COALESCE(${beforeDelete("body", "'forum_comment'", "c.id")},c.body) ELSE c.body END,
+    c.status,u.display_name,c.created_at FROM forum_post_comments c JOIN forum_posts p ON p.id=c.post_id JOIN forum_topics t ON t.id=p.topic_id JOIN users u ON u.id=c.user_id`;
   else
-    source = `SELECT t.id,'topic' AS kind,t.id AS topicId,1 AS postNumber,t.title,p.body,t.status AS state,u.display_name AS author,t.updated_at AS createdAt,t.locked,t.featured_at AS featured,
+    source = `SELECT t.id,'topic' AS kind,t.id AS topicId,1 AS postNumber,${title} AS title,${postBody} AS body,t.status AS state,u.display_name AS author,t.updated_at AS createdAt,t.locked,t.featured_at AS featured,
     t.reply_count AS replies,
     (SELECT group_concat(g.name,' / ') FROM forum_topic_tags x JOIN forum_tags g ON g.id=x.tag_id WHERE x.topic_id=t.id AND g.status<>'hidden') AS tags
     FROM ${moderate ? "forum_topics" : "forum_public_topics"} t JOIN forum_posts p ON p.topic_id=t.id AND p.post_number=1 JOIN users u ON u.id=t.user_id`;
-  const where = `WHERE (?='' OR instr(lower(title),lower(?))>0 OR instr(lower(body),lower(?))>0 OR instr(lower(author),lower(?))>0 OR CAST(id AS TEXT)=?
-    OR EXISTS(SELECT 1 FROM forum_topic_tags x JOIN forum_tags g ON g.id=x.tag_id WHERE x.topic_id=rows.topicId ${moderate ? "" : "AND g.status<>'hidden'"} AND instr(g.name_key,lower(?))>0)) AND (?='' OR state=?)`;
-  const args = [query, query, query, query, query, query, state, state];
+  const where = `WHERE (?1='' OR state=?1) AND (?2='' OR instr(lower(title),lower(?2))>0 OR instr(lower(body),lower(?2))>0
+    OR instr(lower(author),lower(?2))>0 OR CAST(id AS TEXT)=?2 OR CAST(topicId AS TEXT)=?2
+    OR EXISTS(SELECT 1 FROM forum_topic_tags x JOIN forum_tags g ON g.id=x.tag_id WHERE x.topic_id=rows.topicId ${moderate ? "" : "AND g.status<>'hidden'"} AND instr(g.name_key,lower(?2))>0)
+    ${history ? `OR instr(lower(actor),lower(?2))>0 OR instr(lower(afterTitle),lower(?2))>0 OR instr(lower(afterBody),lower(?2))>0
+      OR EXISTS(SELECT 1 FROM json_each(beforeTags) WHERE instr(lower(json_extract(value,'$.name')),lower(?2))>0)
+      OR EXISTS(SELECT 1 FROM json_each(afterTags) WHERE instr(lower(json_extract(value,'$.name')),lower(?2))>0)` : ""})`;
   const total = (await ctx.db
     .prepare(`WITH rows AS(${source}) SELECT COUNT(*) AS n FROM rows ${where}`)
-    .bind(...args)
+    .bind(state, query)
     .first<{ n: number }>())!.n;
   const page = Math.min(
     forumPage(input.page),
     Math.max(1, Math.ceil(total / FORUM_PAGE_SIZE)),
   );
+  const columns = history ? `auditId,id,kind,topicId,postNumber,title,substr(body,1,250) AS body,author,actor,state,createdAt,
+    CASE WHEN state='edited' AND afterTitle<>title THEN afterTitle END AS afterTitle,
+    CASE WHEN state='edited' AND afterBody<>body THEN substr(afterBody,1,250) END AS afterBody` : "*";
+  const order = history ? "auditId DESC" : `createdAt ${input.view === "reports" ? "ASC" : "DESC"},kind,id`;
   const rows = await ctx.db
     .prepare(
-      `WITH rows AS(${source}) SELECT * FROM rows ${where} ORDER BY createdAt ${input.view === "reports" ? "ASC" : "DESC"},id LIMIT ? OFFSET ?`,
+      `WITH rows AS(${source}) SELECT ${columns} FROM rows ${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
     )
-    .bind(...args, FORUM_PAGE_SIZE, (page - 1) * FORUM_PAGE_SIZE)
+    .bind(state, query, FORUM_PAGE_SIZE, (page - 1) * FORUM_PAGE_SIZE)
     .all<ForumAdminRow>();
   return { items: rows.results, total, page, pageSize: FORUM_PAGE_SIZE };
 }
@@ -122,11 +161,19 @@ export async function adminForumDetail(
     target.kind === "comment"
       ? await rawContent(ctx, { kind: "post", id: row.post_id })
       : null;
+  const deleted = moderate && (row.status === "deleted" || topic.status === "deleted" || parent?.status === "deleted")
+    ? await ctx.db.prepare(`SELECT ${beforeDelete("title", "'forum_topic'", "?")} AS title,
+        ${beforeDelete("body", "?", "?")} AS body, ${beforeDelete("body", "'forum_post'", "?")} AS parentBody`)
+        .bind(topic.status === "deleted" ? String(topic.id) : null,
+          `forum_${normalized.kind}`, row.status === "deleted" ? String(normalized.id) : null,
+          parent?.status === "deleted" ? String(parent.id) : null)
+        .first<{ title: string | null; body: string | null; parentBody: string | null }>()
+    : null;
   return {
     target: normalized,
     topicRevision: dto.revision,
-    title: topic.title,
-    body: row.body,
+    title: deleted?.title ?? topic.title,
+    body: deleted?.body ?? row.body,
     images: contentImages(row),
     state: row.status,
     locked: !!topic.locked,
@@ -139,7 +186,7 @@ export async function adminForumDetail(
         : `/discussions/${topic.id}/posts/${row.post_number}`
       : null,
     context: parent
-      ? `#${parent.post_number}：${parent.body}`
+      ? `#${parent.post_number}：${deleted?.parentBody ?? parent.body}`
       : `#${row.post_number}`,
     tags: dto.tags.map((t) => t.name),
     audit: audit.results,

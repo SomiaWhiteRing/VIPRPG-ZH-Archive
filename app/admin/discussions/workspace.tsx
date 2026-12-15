@@ -15,13 +15,14 @@ import { PageHeader } from "@/app/components/ui/page-header";
 import { SelectField } from "@/app/components/ui/select";
 import { Textarea } from "@/app/components/ui/textarea";
 import { ForumImages } from "@/app/discussions/images";
+import { ForumHistoryContent, ForumHistoryDialog } from "@/app/discussions/history";
 import {
   ForumModal,
   ForumTagEditor,
   forumRequest,
 } from "@/app/discussions/shared";
 import type { ForumAdminDetail, ForumAdminRow } from "@/lib/dto/forum/admin";
-import { type ForumPage, type ForumViewer, forumHref } from "@/lib/forum";
+import { type ForumPage, type ForumTarget, type ForumViewer, forumHref } from "@/lib/forum";
 
 import { useState } from "react";
 import { useRevalidator } from "react-router";
@@ -41,6 +42,8 @@ export function AdminDiscussions({
   const t = useMessages();
   const navigationLocale = useNavigationLocale();
   const toast = useToast();
+  const history = view === "history";
+  const [entry, setEntry] = useState<{ target: ForumTarget; id: number } | null>(null);
   const [selected, setSelected] = useState<{
       row: ForumAdminRow;
       detail: ForumAdminDetail;
@@ -49,6 +52,11 @@ export function AdminDiscussions({
 
   const revalidator = useRevalidator();
   async function open(row: ForumAdminRow) {
+    if (row.kind === "message") return;
+    if (row.auditId) {
+      setEntry({ target: { kind: row.kind, id: row.id }, id: row.auditId });
+      return;
+    }
     setBusy(true);
     try {
       const result = await forumRequest<{ detail: ForumAdminDetail }>(
@@ -75,6 +83,7 @@ export function AdminDiscussions({
               ["reports", t("admin.discussions.reports")],
               ["topics", t("admin.discussions.topics")],
               ["posts", t("admin.discussions.posts")],
+              ["history", t("forum.history.title")],
             ]
           : [["topics", t("admin.discussions.topics")]]
         ).map(([value, label]) => (
@@ -93,6 +102,7 @@ export function AdminDiscussions({
         ) : null}
       </nav>
       <form
+        key={view}
         className="admin-filter-row"
         action="/admin/discussions"
       >
@@ -103,16 +113,21 @@ export function AdminDiscussions({
           <Input id="admin-forum-query" name="q" defaultValue={query} />
         </div>
         <div className="admin-field">
-          <Label htmlFor="admin-forum-state">{t("admin.discussions.state")}</Label>
+          <Label htmlFor="admin-forum-state">{t(history ? "admin.audit.action" : "admin.discussions.state")}</Label>
           <SelectField
             id="admin-forum-state"
             name="state"
             defaultValue={state}
             options={[
               { value: "", label: t("admin.discussionTags.all") },
-              { value: "published", label: t("admin.discussions.public") },
-              { value: "hidden", label: t("admin.discussionTags.hidden") },
-              { value: "deleted", label: t("admin.discussions.deleted") },
+              ...(history ? [
+                { value: "edited", label: t("core.action.edit") },
+                { value: "deleted", label: t("timeline.action.delete") },
+              ] : [
+                { value: "published", label: t("admin.discussions.public") },
+                { value: "hidden", label: t("admin.discussionTags.hidden") },
+                { value: "deleted", label: t("admin.discussions.deleted") },
+              ]),
             ]}
           />
         </div>
@@ -123,8 +138,8 @@ export function AdminDiscussions({
           <thead>
             <tr className="border-b border-border">
               <th>{t("admin.discussions.target")}</th>
-              <th className="hidden md:table-cell">{t("admin.discussions.authorReporter")}</th>
-              <th className="hidden md:table-cell">{t("admin.discussions.stateReason")}</th>
+              <th className="hidden md:table-cell">{t(history ? "admin.audit.actor" : "admin.discussions.authorReporter")}</th>
+              <th className="hidden md:table-cell">{t(history ? "admin.audit.action" : "admin.discussions.stateReason")}</th>
               <th className="hidden md:table-cell">{t("admin.discussions.time")}</th>
               <th className="admin-action-column">{t("admin.characterList.actions")}</th>
             </tr>
@@ -133,12 +148,15 @@ export function AdminDiscussions({
             {data.items.map((row) => (
               <tr
                 className="border-b border-border"
-                key={`${row.kind}-${row.reportId ?? row.id}`}
+                key={`${row.kind}-${row.auditId ?? row.reportId ?? row.id}`}
               >
                 <td className="max-w-96">
                   <strong className="admin-cell-title wrap-anywhere">
                     {row.title || t("admin.discussions.topicDeleted")}
                   </strong>
+                  {row.afterTitle ? <p className="wrap-anywhere text-sm font-semibold">
+                    <span className="mr-2 text-xs font-normal text-muted">{t("forum.history.after")}</span>{row.afterTitle}
+                  </p> : null}
                   <p className="text-xs text-muted">
                     {row.kind === "message" ? t("admin.discussions.message") : row.kind === "topic"
                       ? t("admin.discussions.topic")
@@ -154,14 +172,19 @@ export function AdminDiscussions({
                     </p>
                   ) : null}
                   <p className="line-clamp-2 whitespace-pre-wrap wrap-anywhere text-xs text-muted">
+                    {history ? <span className="mr-2">{t(row.state === "deleted" ? "forum.history.beforeDelete" : "forum.history.beforeEdit")}</span> : null}
                     {row.body}
                   </p>
-                  <p className="mt-2 text-xs md:hidden">
+                  {row.afterBody != null ? <p className="line-clamp-2 whitespace-pre-wrap wrap-anywhere text-xs">
+                    <span className="mr-2 text-muted">{t("forum.history.after")}</span>{row.afterBody || t("entryHistory.blank")}
+                  </p> : null}
+                  <p className="mt-2 flex flex-wrap gap-x-2 text-xs md:hidden">
+                    {history ? <><span>{row.actor}</span><Timestamp value={row.createdAt} /></> : null}
                     {row.reason ?? t(Object.hasOwn(contentStateKeys, row.state) ? contentStateKeys[row.state] : "admin.discussions.unavailable")}
                   </p>
                 </td>
                 <td className="hidden md:table-cell">
-                  {row.author}
+                  {row.actor ?? row.author}
                   {row.reporter ? (
                     <p className="text-xs">{t("admin.discussions.reporter", { name: row.reporter ?? "" })}</p>
                   ) : null}
@@ -199,6 +222,7 @@ export function AdminDiscussions({
         total={data.total}
         params={{ view, q: query, state }}
       />
+      {entry ? <ForumHistoryDialog target={entry.target} entryId={entry.id} onClose={() => setEntry(null)} /> : null}
       {selected ? (
         <AdminDiscussionPanel
           key={`${selected.row.reportId}-${selected.detail.target.kind}-${selected.detail.target.id}`}
@@ -216,6 +240,7 @@ export function AdminDiscussions({
   );
 }
 const contentStateKeys: Readonly<Record<string, MessageKey>> = {
+  edited: "core.action.edit",
   published: "admin.discussions.public",
   hidden: "admin.discussionTags.hidden",
   deleted: "admin.discussions.deleted",
@@ -236,6 +261,7 @@ function AdminDiscussionPanel({
   const t = useMessages();
   const navigationLocale = useNavigationLocale();
   const toast = useToast();
+  const [showHistory, setShowHistory] = useState(false);
   const [action, setAction] = useState("none"),
     [resolution, setResolution] = useState("resolved"),
     [reason, setReason] = useState(""),
@@ -277,6 +303,7 @@ function AdminDiscussionPanel({
         ]
       : []),
   ];
+  const canAct = !!row.reportId || options.length > 1;
   async function submit() {
     setBusy(true);
     try {
@@ -300,7 +327,7 @@ function AdminDiscussionPanel({
   }
   return (
     <ForumModal
-      confirm
+      confirm={canAct}
       open
       onOpenChange={(value) => {
         if (!value && !busy) onClose();
@@ -323,7 +350,7 @@ function AdminDiscussionPanel({
           </p>
         </section>
       ) : null}
-      <h3 className="mb-2 text-sm font-bold">{t("admin.discussions.current")}</h3>
+      <h3 className="mb-2 text-sm font-bold">{t(detail.state === "deleted" ? "forum.history.beforeDelete" : "admin.discussions.current")}</h3>
       <p className="flex flex-wrap gap-x-2 text-xs text-muted">
         <span>{t(`admin.discussions.${detail.target.kind}`)} #{detail.target.id}</span>
         <span>{t(Object.hasOwn(contentStateKeys, detail.state) ? contentStateKeys[detail.state] : "admin.discussions.unavailable")}</span>
@@ -337,6 +364,7 @@ function AdminDiscussionPanel({
       ) : null}
       <div className="my-3 max-h-64 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
         <ForumImages
+          interactiveElements={false}
           diceKey={detail.target.kind === "comment" ? undefined : `${row.topicId}/${row.postNumber}`}
           body={detail.body || (detail.images.length ? "" : t("admin.discussions.bodyDeleted"))}
           images={detail.images}
@@ -357,7 +385,11 @@ function AdminDiscussionPanel({
       ) : (
         <p className="text-sm">{t("admin.discussions.noPublic")}</p>
       )}
-      <form
+      {viewer.moderate ? <details className="my-3" onToggle={event => setShowHistory(event.currentTarget.open)}>
+        <summary className="mb-2 cursor-pointer text-sm font-bold">{t("forum.history.title")}</summary>
+        {showHistory ? <ForumHistoryContent target={detail.target} /> : null}
+      </details> : null}
+      {canAct ? <form
         className="my-4 grid gap-3"
         onSubmit={(e) => {
           e.preventDefault();
@@ -426,7 +458,7 @@ function AdminDiscussionPanel({
             {busy ? t("admin.discussionTags.saving") : t("admin.discussions.confirm")}
           </Button>
         </div>
-      </form>
+      </form> : null}
       <details>
         <summary className="cursor-pointer text-sm">{t("admin.discussions.audit")}</summary>
         <ol className="my-2 grid gap-3 text-xs">

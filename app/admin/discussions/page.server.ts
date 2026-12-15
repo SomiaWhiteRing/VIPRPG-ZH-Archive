@@ -25,7 +25,7 @@ export async function loader(args: LoaderFunctionArgs) {
     redirectPage("/", args.request);
   const p = await searchParams,
     view =
-      moderate && ["reports", "posts", "topics"].includes(String(p.view))
+      moderate && ["reports", "posts", "topics", "history"].includes(String(p.view))
         ? String(p.view)
         : moderate && !p.view
           ? "reports"
