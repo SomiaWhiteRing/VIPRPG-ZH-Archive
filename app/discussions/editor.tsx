@@ -45,6 +45,7 @@ export function ForumEditor({
   onChange,
   onError,
   onCancel,
+  onCancelDirected,
   onSubmit,
   busy: submitting,
   error,
@@ -55,10 +56,11 @@ export function ForumEditor({
   focusRequest = 0,
 }: {
   draft: ForumDraft;
-  onChange: (draft: ForumDraft) => void;
+  onChange: (changes: Partial<Pick<ForumDraft, "body" | "images" | "title" | "tags">>) => void;
   onError: (message: string) => void;
   onCancel: () => void;
-  onSubmit: (draft: ForumDraft) => void;
+  onCancelDirected: () => void;
+  onSubmit: (content: Pick<ForumDraft, "body" | "images">) => Promise<void>;
   busy: boolean;
   error: string;
   progress: string;
@@ -81,6 +83,7 @@ export function ForumEditor({
   const picker = useRef<HTMLInputElement>(null);
   const mixed = useRef<BodyEditorHandle>(null);
   const submitButton = useRef<HTMLButtonElement>(null);
+  const reading = useRef(false);
   const section = useRef<HTMLElement>(null);
   const scrollArea = useRef<HTMLDivElement>(null);
   const originalHeight = useRef(0);
@@ -309,11 +312,20 @@ export function ForumEditor({
         }
         onSubmit={async (event) => {
           event.preventDefault();
-          if (busy) return;
-          const content = await mixed.current?.readContent();
-          if (!content || (!content.body.trim() && !content.images.length) ||
-            (inline ? bodyLength : forumBodyLength)(content.body) > limit) return;
-          onSubmit({ ...draft, ...content });
+          if (busy || reading.current) return;
+          reading.current = true;
+          try {
+            // Keyboard submission does not move focus like a pointer click.
+            // Give the picker the same chance to commit or reject its input.
+            const tagInput = event.currentTarget.querySelector<HTMLInputElement>("#forum-editor-tags");
+            tagInput?.blur();
+            const content = await mixed.current?.readContent();
+            if (!content || tagInput?.value.trim() || (!content.body.trim() && !content.images.length) ||
+              (inline ? bodyLength : forumBodyLength)(content.body) > limit) return;
+            await onSubmit(content);
+          } finally {
+            reading.current = false;
+          }
         }}
       >
         <div
@@ -332,7 +344,7 @@ export function ForumEditor({
                 id="forum-editor-tags"
                 disabled={busy}
                 values={draft.tags}
-                onChange={(tags) => onChange({ ...draft, tags })}
+                onChange={(tags) => onChange({ tags })}
               />
               <div>
                 <Label htmlFor="forum-title">{t("library.title")}</Label>
@@ -344,7 +356,7 @@ export function ForumEditor({
                   required
                   disabled={busy}
                   onChange={(event) =>
-                    onChange({ ...draft, title: event.target.value })
+                    onChange({ title: event.target.value })
                   }
                 />
               </div>
@@ -360,13 +372,7 @@ export function ForumEditor({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  onChange({
-                    ...draft,
-                    replyToId: undefined,
-                    replyName: undefined,
-                  })
-                }
+                onClick={onCancelDirected}
               >
                 {t("forum.editor.cancelDirected")}
               </Button>
@@ -404,6 +410,7 @@ export function ForumEditor({
             <div className={fullscreen ? "flex min-h-0 flex-1 flex-col" : "min-w-0"}>
               <BodyEditor
                 ref={mixed}
+                forumDraft
                 preview={previewing}
                 className={bbcodeOpen && !inline ? "rounded-b-none" : undefined}
                 body={draft.body}
@@ -422,7 +429,7 @@ export function ForumEditor({
                 onCompositionChange={(value) => {
                   composing.current = value;
                 }}
-                onChange={(body, images) => onChange({ ...draft, body, images })}
+                onChange={(body, images) => onChange({ body, images })}
               />
               {bbcodeOpen && !inline ? (
                 <div id={bbcodeId} role="group" aria-label={t("forum.editor.bbcode")} className="flex shrink-0 items-center overflow-x-auto rounded-b-md border border-t-0 border-border bg-muted/5 p-1">

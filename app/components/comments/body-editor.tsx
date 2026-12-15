@@ -153,9 +153,11 @@ export function BodyEditor({
   autoFocus = false,
   emojis = EMPTY_EMOJIS,
   preview = false,
+  forumDraft = false,
   className,
 }: {
   preview?: boolean;
+  forumDraft?: boolean;
   className?: string;
   textOnly?: boolean;
   allowMentions?: boolean;
@@ -289,6 +291,14 @@ export function BodyEditor({
         return true;
       },
       handleDOMEvents: {
+        beforeinput: (view, event) => {
+          // A single multiline insertText can otherwise create sibling
+          // paragraphs outside the editor's one-paragraph document.
+          if (!forumDraft || !event.cancelable || event.isComposing || event.inputType !== "insertText" ||
+              !event.data || !/[\r\n]/.test(event.data)) return false;
+          event.preventDefault();
+          return view.pasteText(event.data);
+        },
         compositionstart: () => {
           if (compositionFrame.current !== null) cancelAnimationFrame(compositionFrame.current);
           compositionFrame.current = null;
@@ -323,6 +333,11 @@ export function BodyEditor({
           return false;
         },
       },
+      // The default plain-text parser merges consecutive line breaks into
+      // a single paragraph boundary. Let inlineSlice split the original lines.
+      clipboardTextParser: forumDraft
+        ? (text, context) => new Slice(Fragment.from(context.doc.type.schema.text(text.replace(/\r\n?/g, "\n"))), 0, 0)
+        : undefined,
       transformPasted: (slice, view) =>
         inlineSlice(slice, view.state.schema, assets),
       clipboardTextSerializer: (slice) =>
@@ -337,10 +352,18 @@ export function BodyEditor({
                 ? forumElementToken(node.attrs.source)
               : "",
         ),
-      handlePaste: (_view, event, slice) => {
+      handlePaste: (view, event, slice) => {
         if (busy || pending.current) return true;
+        const data = event.clipboardData;
+        // External HTML may discard indentation or empty blocks. Keep the
+        // clipboard text when the slice contains no editor-specific nodes.
+        if (forumDraft && data?.types.includes("text/html") && !data.files.length &&
+            slice.content.content.every(node => node.isText || node.type.name === "hardBreak")) {
+          const text = data.getData("text/plain");
+          if (text) return view.pasteText(text);
+        }
         if (textOnly) return false;
-        const files = Array.from(event.clipboardData?.files ?? []);
+        const files = Array.from(data?.files ?? []);
         // Internal HTML represents an editable slice, even if the browser also provides a file.
         if (
           slice.content.content.some((node) => node.type.name === "forumImage")
@@ -385,12 +408,13 @@ export function BodyEditor({
     if (!editor) return;
     for (const image of images) assets.set(image.key, image);
     if (composing.current || editor.view.composing || compositionFrame.current !== null) return;
-    const current = readDocument(editor.state.doc, assets);
+    // Forum editors are keyed by draft. React receives copies for preview and
+    // persistence, which must never overwrite more recent editor transactions.
+    const current = forumDraft ? null : readDocument(editor.state.doc, assets);
     if (
-      current.body !== body ||
-      JSON.stringify(
-        current.images.map((image) => [image.key, image.offset]),
-      ) !== JSON.stringify(images.map((image) => [image.key, image.offset]))
+      current && (current.body !== body ||
+        JSON.stringify(current.images.map((image) => [image.key, image.offset])) !==
+          JSON.stringify(images.map((image) => [image.key, image.offset])))
     ) {
       editor.commands.setContent(editorDocument(body, images, allowMentions, forumElements), {
         emitUpdate: false,
@@ -414,7 +438,7 @@ export function BodyEditor({
             .setMeta("preventUpdate", true),
         );
     }
-  }, [editor, body, images, assets, allowMentions, forumElements]);
+  }, [editor, body, images, assets, allowMentions, forumElements, forumDraft]);
   useEffect(() => {
     editor?.setEditable(!busy, false);
   }, [editor, busy]);
@@ -549,10 +573,10 @@ export function BodyEditor({
   useImperativeHandle(ref, () => ({
     readContent: async () => {
       if (!editor || editor.isDestroyed || composing.current || editor.view.composing || pending.current) return null;
-      // compositionend can precede the final ProseMirror transaction.
-      if (compositionFrame.current !== null)
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      if (editor.isDestroyed) return null;
+      // A native replacement and submit can occur in the same browser task,
+      // before ProseMirror's DOM observer has delivered the final transaction.
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (!mounted.current || editor.isDestroyed || composing.current || editor.view.composing || pending.current) return null;
       return readDocument(editor.state.doc, assets);
     },
     mention: () => {

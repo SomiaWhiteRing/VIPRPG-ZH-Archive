@@ -178,6 +178,7 @@ export function DiscussionWorkspace({
   const listReturn = detail ? returnTo : listHref;
   const navigateAccepted = navigate;
   const restoreSequence = useRef(0);
+  const activeDraft = useRef<ForumDraft | null>(null);
   const cacheErrorShown = useRef(false);
   const draftFeedback = useRef({ toast, t });
   draftFeedback.current = { toast, t };
@@ -192,10 +193,14 @@ export function DiscussionWorkspace({
     void preloadEditor().catch(() => undefined);
   }, [userId]);
   const restoreDraft = useCallback(
-    async (next: ForumDraft, onlyCached = false) => {
+    async (next: ForumDraft, onlyCached = false, directed?: ForumDraft) => {
       if (userId === undefined) return;
       const sequence = ++restoreSequence.current;
       const cacheKey = forumDraftKey(userId, topicId, next);
+      if (!onlyCached && activeDraft.current?.cacheKey === cacheKey) {
+        setReplyFocusRequest(value => value + 1);
+        return;
+      }
       let saved: ForumDraft | null = null;
       try {
         saved = await readForumDraft(cacheKey);
@@ -205,20 +210,20 @@ export function DiscussionWorkspace({
       if (sequence !== restoreSequence.current) {
         return;
       }
-      // An untouched edit draft must not replace the current server version.
-      if (saved && next.target && draftValue(saved) === draftValue(saved.original)) {
+      if (saved && draftValue(saved) === draftValue(saved.original)) {
+        void deleteForumDraft(cacheKey).catch(reportCacheError);
         saved = null;
       }
       if (onlyCached && !saved) return;
+      // Removing the addressee can move text to an empty parent slot. If the
+      // parent has a draft of its own, restore it and keep both texts separate.
+      if (directed && !saved && directed.body) {
+        next = { ...next, body: directed.body, editorId: directed.editorId };
+      }
       setDraft({
         ...(saved ? restoreForumDraft(saved) : next),
-        ...(next.replyToId !== undefined && next.replyToId !== saved?.replyToId
-          ? {
-              replyToId: next.replyToId,
-              replyName: next.replyName,
-              requestKey: crypto.randomUUID(),
-            }
-          : {}),
+        replyToId: next.replyToId,
+        replyName: next.replyName,
         cacheKey,
         collapsed: onlyCached,
       });
@@ -230,10 +235,16 @@ export function DiscussionWorkspace({
   // Commit every edit without a debounce that could lose the last keystrokes
   // when the user follows a link or closes the editor immediately afterward.
   useLayoutEffect(() => {
-    if (draft) {
-      void saveForumDraft(draft).catch(reportCacheError);
+    const previous = activeDraft.current;
+    activeDraft.current = draft;
+    if (!draft) return;
+    const sameEditor = previous?.editorId === draft.editorId;
+    if (dirty) {
+      void saveForumDraft(draft, sameEditor ? previous.cacheKey : undefined).catch(reportCacheError);
+    } else if (sameEditor && draft.cacheKey) {
+      void deleteForumDraft(draft.cacheKey).catch(reportCacheError);
     }
-  }, [draft, reportCacheError]);
+  }, [draft, dirty, reportCacheError]);
   const initialDraftContext = useRef({ initialDetail, initialReply });
   useEffect(() => {
     const sequence = restoreSequence;
@@ -428,8 +439,12 @@ export function DiscussionWorkspace({
       toast.error(e instanceof Error ? e.message : t("forum.readFailed"));
     }
   }
-  async function submitDraft(draft: ForumDraft) {
-    if (busy) return;
+  async function submitDraft(editorId: string, content: Pick<ForumDraft, "body" | "images">) {
+    const current = activeDraft.current;
+    if (busy || !current || current.editorId !== editorId) return;
+    restoreSequence.current++;
+    const draft = { ...current, ...content };
+    if (draftValue(draft) !== draftValue(current)) draft.requestKey = crypto.randomUUID();
     setDraft(draft);
     setBusy(true);
     setError("");
@@ -443,7 +458,7 @@ export function DiscussionWorkspace({
           targetId: draft.target?.id,
         },
         (images, progress) => {
-          setDraft((current) => (current ? { ...current, images } : current));
+          setDraft((current) => current?.editorId === editorId ? { ...current, images } : current);
           setUploadProgress(progress);
         },
         locale,
@@ -686,18 +701,22 @@ export function DiscussionWorkspace({
         draft={draft}
         focusRequest={replyFocusRequest}
         canInsertElements={viewer?.elements}
-        onChange={(next) => {
-          if (draftValue(next) !== draftValue(draft))
-            next.requestKey = crypto.randomUUID();
-          setDraft(next);
+        onChange={(changes) => {
+          const requestKey = crypto.randomUUID();
+          setDraft(current => {
+            if (current?.editorId !== draft.editorId) return current;
+            const next = { ...current, ...changes };
+            if (draftValue(next) !== draftValue(current)) next.requestKey = requestKey;
+            return next;
+          });
         }}
         onError={setError}
         onCancel={() => void switchDraft(null)}
-        onSubmit={(next) => {
-          if (draftValue(next) !== draftValue(draft))
-            next.requestKey = crypto.randomUUID();
-          void submitDraft(next);
+        onCancelDirected={() => {
+          const parent = detail?.posts.items.find(post => post.id === draft.postId);
+          if (parent) void restoreDraft(createDraft("comment", draft.title, parent), false, draft);
         }}
+        onSubmit={content => submitDraft(draft.editorId, content)}
         busy={busy}
         error={error}
         progress={uploadProgress}

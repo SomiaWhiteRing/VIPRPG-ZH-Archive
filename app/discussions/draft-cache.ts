@@ -5,8 +5,30 @@ let queue: Promise<unknown> = Promise.resolve();
 
 function openDatabase() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("forum-drafts", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+    const request = indexedDB.open("forum-drafts", 2);
+    request.onupgradeneeded = (event) => {
+      if (!event.oldVersion) {
+        request.result.createObjectStore("drafts");
+        return;
+      }
+      // v1 shared a slot between a floor and every reply on that floor.
+      const store = request.transaction!.objectStore("drafts");
+      const scan = store.openCursor();
+      scan.onsuccess = () => {
+        const cursor = scan.result;
+        if (!cursor) return;
+        const draft: ForumDraft = cursor.value;
+        if (draft.mode === "comment" && !draft.target && draft.replyToId !== undefined) {
+          const [userId, , , topicId] = JSON.parse(String(cursor.key));
+          const key = forumDraftKey(userId, topicId, draft);
+          if (cursor.key !== key) {
+            store.put({ ...draft, cacheKey: key }, key);
+            cursor.delete();
+          }
+        }
+        cursor.continue();
+      };
+    };
     request.onsuccess = () => {
       const db = request.result;
       db.onversionchange = () => {
@@ -40,10 +62,11 @@ export function forumDraftKey(
     draft.target?.kind ?? null,
     draft.target?.id ?? (draft.mode === "topic" ? null : topicId),
     draft.mode === "comment" ? draft.postId : null,
+    ...(!draft.target && draft.mode === "comment" && draft.replyToId !== undefined ? [draft.replyToId] : []),
   ]);
 }
 
-export function saveForumDraft(draft: ForumDraft) {
+export function saveForumDraft(draft: ForumDraft, previousKey?: string) {
   if (!draft.cacheKey) return Promise.resolve();
   // Store File/Blob data, not a blob URL tied to the current document.
   const stored = {
@@ -55,6 +78,7 @@ export function saveForumDraft(draft: ForumDraft) {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("drafts", "readwrite");
       tx.objectStore("drafts").put(stored, draft.cacheKey);
+      if (previousKey && previousKey !== draft.cacheKey) tx.objectStore("drafts").delete(previousKey);
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error);
     });

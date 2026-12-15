@@ -40,7 +40,7 @@ const rateSql = `((SELECT COUNT(*) FROM forum_posts WHERE user_id=? AND created_
   (SELECT COUNT(*) FROM forum_post_comments WHERE user_id=? AND created_at>=datetime('now','-1 minute'))+
   (SELECT COUNT(*) FROM forum_content_reports WHERE user_id=? AND created_at>=datetime('now','-1 minute'))) < ${FORUM_WRITES_PER_MINUTE}`;
 export function forumText(value: unknown, max: number, label: string, errorMessage?: string): string {
-  if (typeof value !== "string" || !value.trim() || (label === "正文" ? forumBodyLength(value.trim()) : value.trim().length) > max)
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max)
     throw new HttpError(400, errorMessage ?? `${label}需要 1–${max} 个字符。`);
   return value.trim().replace(/\r\n?/g, "\n");
 }
@@ -56,7 +56,12 @@ function mixedBody(
       : kind === "post"
         ? FORUM_POST_BODY_LENGTH
         : FORUM_COMMENT_LENGTH;
-  if (!images.length) return forumText(value, limit, "正文", translate(locale, "forum.write.bodyLength", { max: limit }));
+  if (!images.length) {
+    const body = typeof value === "string" ? value.replace(/\r\n?/g, "\n") : "";
+    if (!body.trim() || forumBodyLength(body) > limit)
+      throw new HttpError(400, translate(locale, "forum.write.bodyLength", { max: limit }));
+    return body;
+  }
   if (typeof value !== "string" || forumBodyLength(value) > limit || value.includes("\r"))
     throw new HttpError(400, translate(locale, "forum.write.bodyFormat"));
   return value;
