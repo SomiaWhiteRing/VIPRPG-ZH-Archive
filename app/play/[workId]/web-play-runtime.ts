@@ -58,37 +58,61 @@ export async function planRuntime(metadata: WebPlayMetadata, signal: AbortSignal
 export async function installRuntime(plan: RuntimePlan, signal: AbortSignal,
   progress: (bytes: number, files: number) => void) {
   const cache = await caches.open(cacheName);
+  const stop = new AbortController();
+  const transfer = AbortSignal.any([signal, stop.signal]);
+  const parts = plan.assets.flatMap(asset => asset.parts);
+  const pending: Promise<Uint8Array<ArrayBuffer>[]>[] = [];
+  let next = 0;
   let bytes = 0, files = 0, lastUpdate = 0;
-  for (const asset of plan.assets) {
-    signal.throwIfAborted();
+  async function download(part: Part) {
+    const response = await requestOk(`/play/runtime/android/v1/parts/${part.sha256}.bin`, { signal: transfer });
+    if (!response.body) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
+    const reader = response.body.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
-    for (const part of asset.parts) {
-      const response = await requestOk(`/play/runtime/android/v1/parts/${part.sha256}.bin`, { signal });
-      if (!response.body) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
-      const reader = response.body.getReader();
-      let size = 0;
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        signal.throwIfAborted();
-        chunks.push(chunk.value);
-        size += chunk.value.byteLength;
-        bytes += chunk.value.byteLength;
-        if (performance.now() - lastUpdate >= 80) {
-          lastUpdate = performance.now();
-          progress(bytes, files);
-        }
+    let size = 0;
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      transfer.throwIfAborted();
+      chunks.push(chunk.value);
+      size += chunk.value.byteLength;
+      bytes += chunk.value.byteLength;
+      if (performance.now() - lastUpdate >= 80) {
+        lastUpdate = performance.now();
+        progress(bytes, files);
       }
-      if (size !== part.size) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
     }
-    progress(bytes, files);
-    const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream("gzip"));
-    const body = await new Response(stream).blob();
-    if (body.size !== asset.size) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
-    const type = asset.name.endsWith(".js") ? "text/javascript"
-      : asset.name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
-    signal.throwIfAborted();
-    await cache.put(asset.key, new Response(body, { headers: { "Content-Type": type } }));
-    progress(bytes, ++files);
+    if (size !== part.size) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
+    return chunks;
+  }
+  try {
+    for (const asset of plan.assets) {
+      const chunks: Uint8Array<ArrayBuffer>[] = [];
+      for (let i = 0; i < asset.parts.length; i++) {
+        transfer.throwIfAborted();
+        // The manifest uses 1 MiB parts. Receive ahead across file boundaries,
+        // but consume in wire order and only retain two extra parts.
+        while (pending.length < 3 && next < parts.length) {
+          pending.push(download(parts[next++]).catch(error => {
+            stop.abort(error);
+            return [];
+          }));
+        }
+        const part = await pending.shift()!;
+        transfer.throwIfAborted();
+        chunks.push(...part);
+      }
+      progress(bytes, files);
+      const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream("gzip"));
+      const body = await new Response(stream).blob();
+      if (body.size !== asset.size) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
+      const type = asset.name.endsWith(".js") ? "text/javascript"
+        : asset.name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
+      transfer.throwIfAborted();
+      await cache.put(asset.key, new Response(body, { headers: { "Content-Type": type } }));
+      progress(bytes, ++files);
+    }
+  } finally {
+    stop.abort();
   }
 }
