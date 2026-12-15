@@ -141,10 +141,21 @@ function publishDirectory(pool) {
 function watchDirectory(socket, { pool, identity }) {
   const { directory } = pool;
   directory.set(socket, identity);
+  // Browsers answer control frames even when the game isn't polling the lobby.
+  let lastPong = Date.now();
+  socket.on("pong", () => { lastPong = Date.now(); });
+  const heartbeat = setInterval(() => {
+    if (Date.now() - lastPong >= heartbeatTimeoutMs) {
+      socket.terminate();
+    } else if (socket.readyState === WebSocket.OPEN) {
+      socket.ping();
+    }
+  }, heartbeatIntervalMs);
   socket.on("message", (data, binary) => {
     if (!binary && data.toString() === "directory:ping") send(socket, "directory:pong");
   });
   socket.on("close", () => {
+    clearInterval(heartbeat);
     directory.delete(socket);
     publishDirectory(pool);
   });
