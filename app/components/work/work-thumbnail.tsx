@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { WORK_CARD_PREVIEW } from "@/lib/image-format";
 
 /** The caller owns the aspect ratio and link, so cards and list rows stay independent. */
 export function WorkThumbnail({
@@ -32,7 +33,7 @@ export function WorkThumbnail({
           ? imageClassName
           : `absolute inset-0 h-full w-full ${imageClassName ?? ""}`
       }
-      src={src || `/api/media/blobs/${blobSha256}`}
+      src={src || `/api/media/blobs/${blobSha256}${WORK_CARD_PREVIEW}`}
       {...(width && height ? { width, height } : { sizes })}
       loading={priority ? "eager" : "lazy"}
       fetchPriority={priority ? "high" : undefined}

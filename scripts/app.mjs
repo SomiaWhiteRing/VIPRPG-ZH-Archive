@@ -78,7 +78,7 @@ else if (command === "build" || command === "preview") {
       name: summary.publicImages.worker,
       main: relative(resolve("build"), resolve("worker/public-images.ts")),
       compatibility_date: "2026-12-01", workers_dev: false, preview_urls: false,
-      cache: { enabled: true }, observability: target.observability,
+      cache: { enabled: true }, images: { binding: "IMAGES" }, observability: target.observability,
       vars: { APP_ORIGIN: target.vars.APP_ORIGIN, SITE_NOINDEX: target.vars.SITE_NOINDEX },
       d1_databases: target.d1_databases.map(({ binding, database_name, database_id }) => ({ binding, database_name, database_id })),
       r2_buckets: target.r2_buckets,
