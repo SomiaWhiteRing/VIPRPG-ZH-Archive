@@ -128,6 +128,7 @@ export async function hotDownloadCache(db, cacheKey, estimatedR2GetCount = 0) {
 }
 
 export function downloadCacheSegment(cache, offset) {
+  if (cache.rangeSlot) return cache.rangeSlot;
   const hash = Number.parseInt(cache.digest.slice(0, 8), 16);
   const index = (hash + Math.floor(offset / downloadCacheMaxBytes)) % 256;
   return { objectKey: `${downloadCachePrefix}${index.toString(16).padStart(2, "0")}.zip`, maxBytes: downloadCacheMaxBytes };
@@ -143,10 +144,21 @@ function cachedInterval(object, cache, maxBytes) {
   return { size, start, end: start + object.size - 1 };
 }
 
-export async function readDownloadCache(bucket, cache, method, rangeHeader, parseRange) {
-  const start = /^bytes=(\d+)-/.exec(rangeHeader ?? "")?.[1];
-  const slot = downloadCacheSegment(cache, Number(start ?? 0));
-  return readSlot(bucket, { digest: cache.digest, ...slot }, method, rangeHeader, parseRange);
+export async function readDownloadCache(bucket, cache, method, rangeHeader, parseRange, ordinary = false) {
+  const bounds = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader ?? "");
+  const start = Number(bounds?.[1] ?? 0);
+  const slot = downloadCacheSegment(cache, start);
+  const hit = await readSlot(bucket, { digest: cache.digest, ...slot }, method, rangeHeader, parseRange);
+  if (hit || !ordinary || method !== "GET" || !bounds?.[2] || start % blockBytes ||
+      Number(bounds[2]) - start + 1 !== blockBytes) return hit;
+
+  // Four aligned 4 MiB requests would otherwise replace each other in the same
+  // 16 MiB slot. Prefer the original segment, then spread these exact requests
+  // over the existing slots outside the small-file block region.
+  const index = (parseInt(cache.digest.slice(0, 8), 16) + start / blockBytes) % (256 - blockSlots);
+  cache.rangeSlot = { objectKey: downloadCachePrefix + index.toString(16).padStart(2, "0") + ".zip", maxBytes: blockBytes };
+  if (cache.rangeSlot.objectKey === slot.objectKey) return null;
+  return readSlot(bucket, { digest: cache.digest, ...cache.rangeSlot }, method, rangeHeader, parseRange);
 }
 
 async function readSlot(bucket, cache, method, rangeHeader, parseRange, prepared) {
@@ -184,10 +196,12 @@ async function readSlot(bucket, cache, method, rangeHeader, parseRange, prepared
 }
 
 // Share game file bodies across ZIP layouts. Headers and ZIP offsets always belong to the target.
-export async function webPlayCacheSource(bucket, request, layout, range, budget, etag, metrics) {
+export async function webPlayCacheSource(bucket, request, layout, range, storage, etag, metrics) {
+  let budget = storage.cacheBudget;
   const windowBytes = 2 * 1024 * 1024;
   const windows = new Map();
-  for (const entry of layout.entries) {
+  for (let i = storage.firstLocal; i < storage.lastLocal; i++) {
+    const entry = layout.entries[i];
     if (entry.webOffset === undefined || !entry.size) continue;
     const from = entry.webOffset + Math.max(0, (range?.start ?? 0) - entry.dataStart);
     const end = entry.webOffset + Math.min(entry.size, (range?.end ?? layout.size) + 1 - entry.dataStart);
@@ -411,7 +425,9 @@ async function openSegmentWriter(bucket, cache, size, estimatedR2GetCount, zipSi
     const object = prefetchedHead !== undefined ? prefetchedHead : await bucket.head(slot.objectKey);
     const age = object ? Date.now() - new Date(object.uploaded).getTime() : Infinity;
     const interval = cachedInterval(object, cache, slot.maxBytes);
-    if (age < 1000 || (object?.customMetadata?.cacheDigest !== cache.digest && age < 60_000) ||
+    if ((slot.maxBytes === blockBytes && age < downloadCacheMaxAgeMs &&
+        (object.size > blockBytes || object.size === Number(object.customMetadata?.zipSize))) ||
+        age < 1000 || (object?.customMetadata?.cacheDigest !== cache.digest && age < 60_000) ||
         (object?.customMetadata?.smallBlock && age < 3600_000) ||
         (interval && interval.start <= (range?.start ?? 0) && interval.end >= (range?.end ?? zipSize - 1))) {
       pending.delete(slot.objectKey);
@@ -439,6 +455,7 @@ export async function pumpSegment(writer, cacheWriter, length, source) {
   let delivered = 0;
   let reader;
   const sink = {
+    closed: writer.closed,
     async write(value) {
       delivered += value.byteLength;
       if (delivered > length) throw new Error("Cached ZIP segment overflow");

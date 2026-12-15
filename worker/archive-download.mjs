@@ -17,6 +17,7 @@ import { loadRequestSession } from "../app/.server/auth/request-auth.ts";
 import { workReadCondition } from "../app/.server/db/work-visibility.ts";
 
 const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 const localFileHeaderSignature = 0x04034b50;
 const centralDirectorySignature = 0x02014b50;
 const endOfCentralDirectorySignature = 0x06054b50;
@@ -207,7 +208,7 @@ async function handleArchiveDownload(request, env, ctx, access) {
     if (!bypassDownloadCache) {
       try {
         sharedCache = await hotDownloadCache(env.DB, cacheKey, record.estimatedR2GetCount);
-        const cached = sharedCache && await readDownloadCache(bucket, sharedCache, request.method, rangeHeader, parseDownloadRange);
+        const cached = sharedCache && await readDownloadCache(bucket, sharedCache, request.method, rangeHeader, parseDownloadRange, profile === null);
         if (cached?.invalidRange) return new Response(null, {
           status: 416, headers: { "Content-Range": `bytes */${cached.size}`, "Cache-Control": "no-store" },
         });
@@ -236,7 +237,7 @@ async function handleArchiveDownload(request, env, ctx, access) {
       }
     }
 
-    const layout = await downloadLayout(request, bucket, record, profile, player, ctx, cacheKey + "/" + record.manifestSha256, env.ARCHIVE_BUCKET);
+    let layout = await downloadLayout(request, bucket, record, profile, player, ctx, cacheKey + "/" + record.manifestSha256, env.ARCHIVE_BUCKET, rangeHeader);
     const zipSizeBytes = layout.size;
     if (profile || player) record = { ...record, estimatedR2GetCount: layout.estimatedR2GetCount };
     const cacheStatus =
@@ -259,15 +260,16 @@ async function handleArchiveDownload(request, env, ctx, access) {
       return new Response(null, { headers });
     }
 
+    if (layout.pages) layout = expandZipLayout(layout, range);
     const parts = sharedCache ? Math.floor((range?.end ?? zipSizeBytes - 1) / downloadCacheMaxBytes)
       - Math.floor((range?.start ?? 0) / downloadCacheMaxBytes) + 1 : 0;
     // Allow for segment boundary reopens plus HEAD/GET/PUT and their race guards.
-    const storage = prepareZipRead(layout, bucket, player, range, parts * 5);
+    const storage = prepareZipRead(layout, bucket, player, range, parts * 5, metrics);
     storage.directCoreBytes = env.DOWNLOAD_CORE_BYTES !== "false";
     if (storage.spans) selectDownloadBlocks(storage, sharedCache, zipSizeBytes, range, env.ARCHIVE_BUCKET, metrics);
     if (layout.webSize && !bypassDownloadCache) {
       const webRequest = downloadCacheRequest(request, { ...record, playerSha256: null }, webPlayDownloadProfile);
-      storage.webCache = await webPlayCacheSource(bucket, webRequest, layout, range, storage.cacheBudget,
+      storage.webCache = await webPlayCacheSource(bucket, webRequest, layout, range, storage,
         downloadEtag({ ...record, playerSha256: null }, webPlayDownloadProfile), metrics);
     }
     let edgeWriter;
@@ -318,7 +320,7 @@ async function handleArchiveDownload(request, env, ctx, access) {
       );
     }
 
-    logDownloadFailure(error, request, record, failureKind, "prepare");
+    logDownloadFailure(error, request, record, failureKind, "prepare", metrics);
 
     return request.method === "HEAD"
       ? new Response(null, { status: error?.status ?? 500, headers: importHeaders })
@@ -469,7 +471,7 @@ function buildZipEntries(files) {
     }));
 }
 
-async function downloadLayout(request, bucket, record, profile, player, ctx, key, cacheBucket) {
+async function downloadLayout(request, bucket, record, profile, player, ctx, key, cacheBucket, rangeHeader) {
   let cache = zipLayoutCaches.get(cacheBucket);
   if (!cache) zipLayoutCaches.set(cacheBucket, cache = { layouts: new Map(), bytes: 0 });
   let layout = cache.layouts.get(key);
@@ -501,17 +503,27 @@ async function downloadLayout(request, bucket, record, profile, player, ctx, key
         storage: { kind: "shared_player" } });
       entries.sort(compareManifestFiles);
     }
-    let webSize = 0;
-    if (ordinary) {
-      const web = prepareZipLayout(buildZipEntries(webFiles));
-      const offsets = new Map(web.entries.map(entry => [(root ? root + "/" : "") + entry.path, entry.dataStart]));
-      for (const entry of entries) entry.webOffset = offsets.get(entry.path);
-      webSize = web.size;
-    }
-    layout = { ...prepareZipLayout(entries), webSize,
+    layout = { ...prepareZipLayout(entries), webSize: 0,
       usesSharedPlayer: Boolean(manifest.archiveVersion.sharedPlayer),
       corePacks: new Map(manifest.corePacks.map(({ id, sha256 }) => [id, { sha256 }])),
       estimatedR2GetCount: estimateR2GetCount(manifest, files) + (player ? 1 : 0) };
+    if (ordinary) {
+      // The donor needs only STORE offsets. Reuse the verified local entries
+      // and their UTF-8 lengths instead of building a second complete ZIP.
+      const prefix = root ? root + "/" : "";
+      const prefixBytes = textEncoder.encode(prefix).length;
+      const byPath = new Map(layout.entries.map(entry => [entry.path, entry]));
+      let offset = 0, directorySize = 0;
+      for (const file of webFiles.sort(compareManifestFiles)) {
+        if (root) validateZipPath(file.path);
+        const entry = byPath.get(prefix + file.path);
+        const nameBytes = entry.pathBytes.length - prefixBytes;
+        entry.webOffset = offset + 30 + nameBytes;
+        offset = entry.webOffset + entry.size;
+        directorySize += 46 + nameBytes;
+      }
+      layout.webSize = offset + directorySize + 22;
+    }
     layout.blocks = ordinary || profile === webPlayDownloadProfile
       ? planDownloadBlocks(layout.entries, record.manifestSha256, ordinary, manifest.archiveVersion.gameRoot)
       : [];
@@ -520,12 +532,16 @@ async function downloadLayout(request, bucket, record, profile, player, ctx, key
       (entry.block ? 48 + (entry.blockPath === entry.pathBytes ? 0 : entry.blockPath.length + 64) : 0) +
       2 * (entry.path.length + (entry.storage.entry?.length ?? 0) + (entry.storage.packId?.length ?? 0)),
     512 + layout.corePacks.size * 256);
-    if (layout.weight <= zipLayoutCacheMaxBytes) {
+    // Large archives exceed the object budget even for a tiny resume. Keep
+    // compact pages only when Range traffic can reuse them, with the same cap.
+    const saved = layout.weight <= zipLayoutCacheMaxBytes ? layout :
+      rangeHeader && packZipLayout(layout, ordinary ? null : manifest.archiveVersion.gameRoot);
+    if (saved) {
       // Another request may have populated this key while we read its manifest.
       cache.bytes -= cache.layouts.get(key)?.weight ?? 0;
       cache.layouts.delete(key);
-      cache.layouts.set(key, layout);
-      cache.bytes += layout.weight;
+      cache.layouts.set(key, saved);
+      cache.bytes += saved.weight;
       while (cache.layouts.size > 16 || cache.bytes > zipLayoutCacheMaxBytes) {
         const oldest = cache.layouts.keys().next().value;
         cache.bytes -= cache.layouts.get(oldest).weight;
@@ -537,6 +553,50 @@ async function downloadLayout(request, bucket, record, profile, player, ctx, key
     throw new Error("Shared player policy does not match archive record");
   }
   return layout;
+}
+
+// Internal, isolate-local metadata only. Do not retain entry objects, file
+// streams or the original manifest. The published ZIP and end record are unchanged.
+function packZipLayout(layout, webRoot) {
+  const pages = [];
+  const blockIds = new Map(layout.blocks.map((block, i) => [block, i]));
+  let weight = 512 + layout.corePacks.size * 256 + layout.blocks.length * 512;
+  for (let i = 0; i < layout.entries.length; i += 128) {
+    const page = layout.entries.slice(i, i + 128);
+    const first = page[0], last = page.at(-1);
+    const bytes = textEncoder.encode(JSON.stringify(page.map(e => [
+      e.path, e.size, e.crc32, e.storage, e.cacheBlob, e.dosDate, e.dosTime,
+      e.localHeaderOffset, e.centralHeaderOffset, e.webOffset, blockIds.get(e.block), e.blockOffset,
+    ])));
+    weight += bytes.byteLength + 256;
+    if (weight > zipLayoutCacheMaxBytes) return null;
+    pages.push({ start: first.localHeaderOffset, end: last.dataStart + last.size,
+      central: first.centralHeaderOffset, centralEnd: last.centralHeaderOffset + 46 + last.pathBytes.length, bytes });
+  }
+  return { ...layout, entries: undefined, pages, webRoot, weight };
+}
+
+function expandZipLayout(layout, range) {
+  const entries = [];
+  for (const page of layout.pages) {
+    // A range at the end of local data can also contain the first directory
+    // records. Keep both sets in the original file order and absolute offsets.
+    if (range && (range.end < page.start || range.start >= page.end) &&
+        (range.end < page.central || range.start >= page.centralEnd)) continue;
+    for (const [path, size, crc32, storage, cacheBlob, dosDate, dosTime,
+      localHeaderOffset, centralHeaderOffset, webOffset, blockId, blockOffset] of JSON.parse(textDecoder.decode(page.bytes))) {
+      const pathBytes = textEncoder.encode(path);
+      const entry = { path, size, crc32, storage, cacheBlob, dosDate, dosTime, localHeaderOffset, centralHeaderOffset,
+        pathBytes, dataStart: localHeaderOffset + 30 + pathBytes.length, webOffset: webOffset ?? undefined };
+      if (blockId !== null) {
+        entry.block = layout.blocks[blockId];
+        entry.blockPath = layout.webRoot ? textEncoder.encode(layout.webRoot + "/" + path) : pathBytes;
+        entry.blockOffset = blockOffset;
+      }
+      entries.push(entry);
+    }
+  }
+  return { ...layout, entries };
 }
 
 async function openManifestFile(file, context, range) {
@@ -679,11 +739,12 @@ function firstOverlappingEntry(entries, offset, endOf) {
   return low;
 }
 
-function prepareZipRead(layout, bucket, player, range, cacheOperations = 0) {
+function prepareZipRead(layout, bucket, player, range, cacheOperations, metrics) {
   const { entries } = layout;
   const firstLocal = range ? firstOverlappingEntry(entries, range.start, (entry) => entry.dataStart + entry.size) : 0;
   let lastLocal = firstLocal;
-  const storage = { bucket, player, corePacks: layout.corePacks,
+  metrics.generatedZipBytes = 0;
+  const storage = { bucket, player, metrics, corePacks: layout.corePacks,
     corePackCache: new Map(), corePackEntries: new Map(), blobReadCache: new BlobReadCache(bucket) };
   if (cacheOperations && layout.blocks.length && (!range || range.end - range.start + 1 >= 256 * 1024))
     storage.spans = new Map();
@@ -713,6 +774,8 @@ function prepareZipRead(layout, bucket, player, range, cacheOperations = 0) {
   if (sourceReadUpperBound + downloadSubrequestReserve + cacheOperations > downloadSubrequestLimit) {
     throw new HttpError(503, "此归档需要分段下载，当前下载范围过大。请缩小下载范围后重试。", "download_requires_range");
   }
+  storage.firstLocal = firstLocal;
+  storage.lastLocal = lastLocal;
   storage.cacheBudget = downloadSubrequestLimit - downloadSubrequestReserve - cacheOperations - sourceReadUpperBound;
   return storage;
 }
@@ -736,6 +799,12 @@ function createFixedLengthZipStream(layout, storage, range, edgeWriter) {
 }
 
 async function writeZip(writer, layout, storage, range) {
+  // A disconnected reader may never request the next 64 KiB flush. Watch
+  // the public writer once, across every segment of this download.
+  if (!storage.watchingOutput) {
+    storage.watchingOutput = true;
+    writer.closed.catch(() => { storage.disconnected = true; });
+  }
   const firstLocal = range ? firstOverlappingEntry(layout.entries, range.start, (entry) => entry.dataStart + entry.size) : 0;
   const lastLocal = range ? firstOverlappingEntry(layout.entries, range.end, (entry) => entry.localHeaderOffset) : layout.entries.length;
   const { entries } = layout;
@@ -757,10 +826,12 @@ async function writeZip(writer, layout, storage, range) {
   function emit(bytes) {
     if (bytes.byteLength >= zipWriteBufferBytes) {
       const pending = flush();
+      storage.metrics.generatedZipBytes += bytes.byteLength;
       return pending ? pending.then(() => writer.write(bytes)) : writer.write(bytes);
     }
     if (buffered + bytes.byteLength > buffer.byteLength) return flush().then(() => emit(bytes));
     buffer.set(bytes, buffered);
+    storage.metrics.generatedZipBytes += bytes.byteLength;
     buffered += bytes.byteLength;
     if (buffered === buffer.byteLength) return flush();
   }
@@ -817,6 +888,7 @@ async function writeZip(writer, layout, storage, range) {
 
   try {
     for (let index = firstLocal; index < lastLocal; index += 1) {
+      if (storage.disconnected) throw new DOMException("Download interrupted", "AbortError");
       const entry = entries[index];
       const { pathBytes, dosTime, dosDate, localHeaderOffset } = entry;
       let header;
@@ -928,6 +1000,7 @@ async function writeZip(writer, layout, storage, range) {
   } finally {
     // A failed read, write or canceled consumer must not leave prefetched
     // responses occupying connections. Pending opens are canceled on arrival.
+    storage.metrics.pendingOpens = openPromises.size;
     await Promise.allSettled(
       [...openPromises.values()].map(async ({ promise }) => {
         const source = await promise;
@@ -1329,10 +1402,10 @@ function downloadFailureKind(error) {
     ? "interrupted" : "server";
 }
 
-function logDownloadFailure(error, request, record, failureKind, stage) {
+function logDownloadFailure(error, request, record, failureKind, stage, metrics) {
   const log = failureKind === "interrupted" ? console.warn : console.error;
   log.call(console, `Native archive download ${failureKind === "interrupted" ? "interrupted" : "failed"}`, {
-    archiveVersionId: record?.id ?? null, stage, failureKind,
+    archiveVersionId: record?.id ?? null, stage, failureKind, ...metrics,
     range: request.headers.get("Range")?.slice(0, 160) ?? null,
     errorMessage: String(error?.message ?? "Unknown error").slice(0, 1000),
   });
