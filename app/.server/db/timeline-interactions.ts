@@ -6,6 +6,7 @@ import { assertInteractionAllowed, interactionRestrictedSql } from "./interactio
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { sha256Hex } from "@/lib/sha256";
 import { getD1 } from "./d1";
+import { communityImageSnapshot } from "./entity-audit";
 import { assertTimelinePermission } from "./timeline";
 import { contentEmojiStatements, validateBodyEmojis } from "@/app/.server/emojis/service";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -119,15 +120,21 @@ export async function createTimelineReply(runtime: AppRuntime, eventId: number, 
 
 export async function deleteTimelineReply(runtime: AppRuntime, replyId: number, userId: number) {
   const db = getD1(runtime);
+  const allowed = `((r.user_id=actor.id AND ${userPermissionSql("actor.id", "timeline.reply.delete_own")})
+    OR ${userPermissionSql("actor.id", "timeline.reply.moderate_any")})`;
   const [, result] = await db.batch([
     db.prepare(`INSERT INTO auth_audit_logs(user_id,email,event_type,detail_json)
-      SELECT actor.id,actor.email,'timeline_reply_moderation',json_object('replyId',r.id,'eventId',r.event_id,'targetUserId',r.user_id,'action','remove')
+      SELECT actor.id,actor.email,CASE WHEN actor.id=r.user_id THEN 'timeline_reply_delete' ELSE 'timeline_reply_moderation' END,
+        json_object('replyId',r.id,'eventId',r.event_id,'targetUserId',r.user_id,'action','remove',
+          'operation','delete','after',NULL,'actor',json_object('userId',actor.id,'displayName',actor.display_name),
+          'targets',json_array(json_object('type','timeline_reply','id',r.id)),
+          'before',json_object('id',r.id,'eventId',r.event_id,'userId',r.user_id,
+            'authorName',(SELECT display_name FROM users WHERE id=r.user_id),'body',r.body,
+            'createdAt',r.created_at,'images',${communityImageSnapshot("timeline_reply_id=r.id")}))
       FROM users actor JOIN timeline_status_replies r ON r.id=? WHERE actor.id=? AND actor.status='active'
-      AND r.user_id<>actor.id AND r.hidden_at IS NULL AND ${userPermissionSql("actor.id", "timeline.reply.moderate_any")}`).bind(replyId, userId),
-    db.prepare(`UPDATE timeline_status_replies SET hidden_at=COALESCE(hidden_at,CURRENT_TIMESTAMP),body=NULL WHERE id=?
-      AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND
-        ((timeline_status_replies.user_id=actor.id AND ${userPermissionSql("actor.id", "timeline.reply.delete_own")})
-         OR ${userPermissionSql("actor.id", "timeline.reply.moderate_any")}))`).bind(replyId, userId),
+      AND r.hidden_at IS NULL AND ${allowed}`).bind(replyId, userId),
+    db.prepare(`UPDATE timeline_status_replies AS r SET hidden_at=COALESCE(hidden_at,CURRENT_TIMESTAMP),body=NULL WHERE id=?
+      AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active' AND ${allowed})`).bind(replyId, userId),
     db.prepare("DELETE FROM timeline_reply_face_emojis WHERE content_id=? AND EXISTS(SELECT 1 FROM timeline_status_replies WHERE id=? AND hidden_at IS NOT NULL)").bind(replyId, replyId),
   ]);
   if (!result.meta.changes) throw new HttpError(404, translate(runtime.uiLocale, "timeline.error.replyDelete"), undefined, "timeline.error.replyDelete");

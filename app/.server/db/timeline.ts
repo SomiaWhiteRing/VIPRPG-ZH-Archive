@@ -2,10 +2,13 @@ import { translate } from "@/lib/i18n/core";
 import { contentEmojiStatements, validateBodyEmojis } from "@/app/.server/emojis/service";
 import { statusBody, timelineBody, timelineEmojiMap } from "@/app/.server/timeline/content";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
+import { communityHistoryHref } from "@/lib/community-history";
+import { forumHistoryHref } from "@/lib/forum";
 import { hasPermission, type PermissionKey } from "@/lib/authz/permissions";
 import { userPermissionSql } from "@/app/.server/auth/permission-sql";
 import { sha256Hex } from "@/lib/sha256";
 import { getD1 } from "@/app/.server/db/d1";
+import { communityImageSnapshot } from "./entity-audit";
 import { listedCreatorSql } from "@/app/.server/db/creator-visibility";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { emojiText } from "@/lib/face-emojis";
@@ -92,9 +95,10 @@ const COLUMNS = `e.id,e.user_id,e.kind,e.action,e.created_at,e.updated_at,e.body
     ELSE NULL END AS source_reply_count,
   c.work_id AS comment_work_id,c.creator_id AS comment_creator_id,c.character_id AS comment_character_id,c.catalog_id AS comment_catalog_id,
   cat.description AS catalog_description,c.body AS source_body,
-  ft.id AS topic_id,fp.post_number,
+  ft.id AS topic_id,fp.post_number,COALESCE(c.edited_at,fp.edited_at) AS source_edited_at,
   (SELECT favorite_note FROM user_work_entries f WHERE f.user_id=e.user_id AND f.work_id=e.work_id AND f.favorited_at IS NOT NULL) AS favorite_note`;
 type TimelineRow = {
+  source_edited_at: string | null;
   id: number; user_id: number; kind: TimelineKind; action: string; created_at: string; updated_at: string; body: string | null;
   previous_name: string | null; new_name: string | null; join_name: string | null;
   work_id: number | null; catalog_id: number | null; comment_id: number | null; forum_post_id: number | null;
@@ -138,6 +142,10 @@ function mapItem(row: TimelineRow, viewer: Awaited<ReturnType<typeof getCurrentU
     canLike: row.kind === "status" && hasPermission(viewer, "timeline.status.like"),
     canReply: row.kind === "status" && hasPermission(viewer, "timeline.reply.create"),
     target: href && title ? { title, href } : null,
+    ...(row.source_edited_at && row.comment_id && hasPermission(viewer, "comment.manage_any")
+      ? { historyHref: communityHistoryHref("comment", row.comment_id) }
+      : row.source_edited_at && row.topic_id && hasPermission(viewer, "forum.content.moderate_any")
+        ? { historyHref: forumHistoryHref({ kind: "topic", id: row.topic_id }) } : {}),
     work: row.preview_work_id && row.preview_work_title ? {
       id: row.preview_work_id, title: row.preview_work_title, originalTitle: row.preview_work_original_title ?? row.preview_work_title,
       coverBlobSha256: row.preview_work_cover, genre: row.preview_work_genre, engineFamily: row.preview_work_engine ?? "other",
@@ -235,18 +243,25 @@ function moderatePermissionSql(userId: string, kind: string) {
 }
 export async function deleteTimelineEvent(runtime: AppRuntime, eventId: number, userId: number) {
   const db = getD1(runtime);
+  const allowed = `((e.user_id=actor.id AND CASE WHEN e.kind='status' THEN ${userPermissionSql("actor.id", "timeline.status.delete_own")}
+    ELSE ${userPermissionSql("actor.id", "timeline.event.delete_own")} END)
+    OR ${moderatePermissionSql("actor.id", "e.kind")})`;
   const [, result] = await db.batch([
     db.prepare(`INSERT INTO auth_audit_logs(user_id,email,event_type,detail_json)
-      SELECT actor.id,actor.email,'timeline_moderation',json_object('eventId',e.id,'targetUserId',e.user_id,'action','remove')
+      SELECT actor.id,actor.email,CASE WHEN actor.id=e.user_id THEN 'timeline_status_delete' ELSE 'timeline_moderation' END,
+        CASE WHEN e.kind='status' THEN json_object('eventId',e.id,'targetUserId',e.user_id,'action','remove',
+          'operation','delete','after',NULL,'actor',json_object('userId',actor.id,'displayName',actor.display_name),
+          'targets',json_array(json_object('type','timeline_status','id',e.id)),
+          'before',json_object('id',e.id,'userId',e.user_id,'authorName',(SELECT display_name FROM users WHERE id=e.user_id),
+            'body',e.body,'createdAt',e.created_at,'images',${communityImageSnapshot("timeline_event_id=e.id")}))
+        ELSE json_object('eventId',e.id,'targetUserId',e.user_id,'action','remove') END
       FROM users actor JOIN timeline_events e ON e.id=? WHERE actor.id=? AND actor.status='active'
-        AND e.user_id<>actor.id AND e.hidden_at IS NULL AND e.kind NOT IN ('join','rename') AND ${moderatePermissionSql("actor.id", "e.kind")}`)
+        AND (e.kind='status' OR e.user_id<>actor.id) AND e.hidden_at IS NULL AND e.kind NOT IN ('join','rename') AND ${allowed}`)
       .bind(eventId, userId),
-    db.prepare(`UPDATE timeline_events SET hidden_at=COALESCE(hidden_at,CURRENT_TIMESTAMP),
+    db.prepare(`UPDATE timeline_events AS e SET hidden_at=COALESCE(hidden_at,CURRENT_TIMESTAMP),
       body=CASE WHEN kind='status' THEN NULL ELSE body END,updated_at=CURRENT_TIMESTAMP
       WHERE id=? AND kind NOT IN ('join','rename') AND EXISTS(SELECT 1 FROM users actor WHERE actor.id=? AND actor.status='active'
-        AND ((timeline_events.user_id=actor.id AND CASE WHEN kind='status' THEN ${userPermissionSql("actor.id", "timeline.status.delete_own")}
-          ELSE ${userPermissionSql("actor.id", "timeline.event.delete_own")} END)
-          OR ${moderatePermissionSql("actor.id", "timeline_events.kind")}))`).bind(eventId, userId),
+        AND ${allowed})`).bind(eventId, userId),
     db.prepare("DELETE FROM timeline_event_face_emojis WHERE content_id=? AND EXISTS(SELECT 1 FROM timeline_events WHERE id=? AND hidden_at IS NOT NULL)").bind(eventId, eventId),
   ]);
   if (!result.meta.changes) throw new HttpError(404, translate(runtime.uiLocale, "timeline.error.eventDelete"), undefined, "timeline.error.eventDelete");

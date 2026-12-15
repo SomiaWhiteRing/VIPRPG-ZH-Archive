@@ -93,4 +93,5 @@ export type UserCommentSummary = {
   status: "published" | "hidden" | "deleted";
   likeCount: number;
   updatedAt: string;
+  editedAt: string | null;
 };

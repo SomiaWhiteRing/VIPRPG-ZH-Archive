@@ -308,8 +308,8 @@ export const PERMISSIONS = {
   "comment.manage_any": {
     category: "comment",
     label: "审核所有评论",
-    scope: "全部未删除评论",
-    description: "隐藏评论或恢复被隐藏的评论；已删除评论不能恢复。",
+    scope: "评论、回复及其历史记录",
+    description: "查看可访问条目下的编辑与删除记录，隐藏评论或恢复被隐藏的评论。已删除评论不能恢复。",
   },
   "timeline.use": {
     category: "timeline", label: "开启与记录时间线", scope: "本人的时间线设置与操作记录",
@@ -329,7 +329,7 @@ export const PERMISSIONS = {
   },
   "timeline.status.moderate_any": {
     category: "timeline", label: "审核吐槽", scope: "全部用户的吐槽",
-    description: "移除违规吐槽并清除正文，记录审核日志；不授予编辑或恢复内容的能力。",
+    description: "移除违规吐槽并查看删除前的内容。不能编辑或恢复吐槽。",
   },
   "timeline.event.moderate_any": {
     category: "timeline", label: "审核活动动态", scope: "全部用户除吐槽外的活动动态",
@@ -353,7 +353,7 @@ export const PERMISSIONS = {
   },
   "timeline.reply.moderate_any": {
     category: "timeline", label: "审核吐槽回复", scope: "全部用户的吐槽回复",
-    description: "移除违规吐槽回复并清除正文，记录私有审核日志。",
+    description: "移除违规吐槽回复并查看删除前的内容。不能编辑或恢复回复。",
   },
   "timeline.follow.delete_own": {
     category: "timeline", label: "取消本人好友", scope: "本人发起的单向好友关系",

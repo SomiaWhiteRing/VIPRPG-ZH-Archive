@@ -15,6 +15,7 @@ import { UserAvatar } from "@/app/components/ui/user-avatar";
 import { getPageSearchScope, searchScopeLabel } from "@/lib/search";
 import { ACCOUNT_SHORTCUTS, type AccountPreferences } from "@/lib/account-preferences";
 import { canAccessOwnWorks } from "@/lib/authz/permissions";
+import { communityHistoryPermissions } from "@/lib/community-history";
 
 import type { PermissionKey } from "@/lib/authz/permissions";
 import {
@@ -106,6 +107,11 @@ const ADMIN_NAVIGATION: Array<
   {
     label: "admin.nav.community",
     links: [
+      {
+        href: "/admin/community-history",
+        label: "admin.communityHistory.title",
+        anyPermission: [...communityHistoryPermissions],
+      },
       {
         href: "/admin/discussions",
         label: "core.nav.discussions",

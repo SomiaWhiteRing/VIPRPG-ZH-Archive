@@ -192,7 +192,9 @@ export async function readCommentImage(runtime: AppRuntime, id: string) {
     if (!row.public) {
       const user = await getCurrentUser(runtime);
       const draft = row.comment_id === null && row.timeline_event_id === null && row.timeline_reply_id === null;
-      const canManage = row.timeline_event_id === null && row.timeline_reply_id === null && hasPermission(user, "comment.manage_any");
+      const canManage = row.timeline_event_id !== null ? hasPermission(user, "timeline.status.moderate_any")
+        : row.timeline_reply_id !== null ? hasPermission(user, "timeline.reply.moderate_any")
+        : hasPermission(user, "comment.manage_any");
       const access = commentTargetReadCondition(user);
       const canRead = user && row.comment_id !== null && await runtime.db.prepare(
         `SELECT c.id FROM published_comments c WHERE c.id=? AND ${access.sql}`,

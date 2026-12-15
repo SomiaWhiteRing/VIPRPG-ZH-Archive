@@ -1,4 +1,5 @@
 import { CommentTargetImage } from "@/app/components/profile/comment-target-image";
+import { CommentHistoryLink } from "@/app/components/comments/history-link";
 import { UserContentText } from "@/app/components/ui/user-content-text";
 import { commentTargetHref } from "@/lib/comment-target";
 import type { UserCommentSummary } from "@/lib/dto/db/work-community";
@@ -26,6 +27,7 @@ export function RecentCommentList({
             >
               {comment.targetTitle}
             </Link>
+            {comment.editedAt || comment.status === "hidden" ? <CommentHistoryLink id={comment.id} /> : null}
             <p className="mt-1 line-clamp-2 text-[15px] text-muted">
               <UserContentText text={comment.body} />{comment.imageCount > 0 ? ` ${t("publicProfile.imageCount", { count: comment.imageCount })}` : ""}
             </p>

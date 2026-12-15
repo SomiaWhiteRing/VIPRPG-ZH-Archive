@@ -38,6 +38,7 @@ export type TimelineItem = {
   actor: { id: number; displayName: string; avatarBlobSha256: string | null };
   text: string;
   target: { title: string; href: string } | null;
+  historyHref?: string;
   work: TimelineWork | null;
   sourceReplyCount: number | null;
   canDelete: boolean;

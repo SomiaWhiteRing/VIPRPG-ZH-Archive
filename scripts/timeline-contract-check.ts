@@ -435,7 +435,7 @@ await check("comment edit histories retain all targets, attachments and deleted 
   assert.equal(((await histories(roots[1])).items[0].detail as { before: { body: string } }).before.body, "Concurrent edit",
     "the old value is captured inside the transaction rather than from a stale preflight read");
   await deleteComment(f.runtime, roots[0], 1);
-  assert.equal((await histories(roots[0])).total, 2, "deletion preserves earlier edits");
+  assert.equal((await histories(roots[0])).total, 3, "deletion adds a snapshot alongside both earlier edits");
 });
 
 await check("discussion edit histories cover topics, floors and replies without curator exposure", async (f) => {

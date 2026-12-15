@@ -71,6 +71,7 @@ export default [{ id: "root", path: "/", children: [
     route("creators", "admin/creators/page"),
     route("creators/:creatorId", "admin/creators/[creatorId]/page"),
     route("discussion-tags", "admin/discussion-tags/page"),
+    route("community-history", "admin/community-history/page"),
     route("discussions/images", "admin/discussions/images/page"),
     route("discussions", "admin/discussions/page"),
     route("discussions/messages/:reportId", "admin/discussions/messages/[reportId]/page"),

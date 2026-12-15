@@ -110,12 +110,17 @@ export async function auditedEntityBatch(
   return result.slice(1, 1 + statements.length);
 }
 
+export function communityImageSnapshot(parent: "comment_id=c.id" | "timeline_event_id=e.id" | "timeline_reply_id=r.id") {
+  return `json((SELECT json_group_array(json_object('id',id,'fingerprint',fingerprint,'format',format,
+    'width',width,'height',height,'size',size,'position',position)) FROM
+    (SELECT * FROM comment_images WHERE ${parent} AND status='ready' ORDER BY position)))`;
+}
+
 export function commentAuditSnapshot(id: number): AuditSnapshot {
   return { sql: `SELECT json_object('id',id,'workId',work_id,'creatorId',creator_id,'characterId',character_id,'catalogId',catalog_id,
     'userId',user_id,'rootCommentId',root_comment_id,'replyToCommentId',reply_to_comment_id,'body',body,
-    'images',json((SELECT json_group_array(json_object('id',id,'fingerprint',fingerprint,'format',format,
-      'width',width,'height',height,'size',size,'position',position)) FROM
-      (SELECT * FROM comment_images WHERE comment_id=c.id AND status='ready' ORDER BY position))))
+    'authorName',(SELECT display_name FROM users WHERE id=c.user_id),'createdAt',created_at,'status',status,
+    'images',${communityImageSnapshot("comment_id=c.id")})
     FROM comments c WHERE id=?`, binds: [id] };
 }
 

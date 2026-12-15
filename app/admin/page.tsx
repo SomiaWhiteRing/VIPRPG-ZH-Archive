@@ -5,6 +5,7 @@ import { Pane } from "@/app/components/ui/pane";
 import { StatusBadge } from "@/app/components/ui/status-badge";
 import { TableWrap } from "@/app/components/ui/table-wrap";
 import { hasPermission } from "@/lib/authz/permissions";
+import { communityHistoryPermissions } from "@/lib/community-history";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { formatBytes, formatNullableDuration } from "@/lib/format";
 import { importTaskStageLabel } from "@/lib/labels";
@@ -154,6 +155,9 @@ export default function AdminPage() {
 
       <Pane heading={t("admin.dashboard.governance")} compact>
         <div className="flex flex-wrap items-center gap-2">
+          {communityHistoryPermissions.some(key => hasPermission(adminUser, key)) ? (
+            <Link className={buttonVariants({ variant: "outline" })} to="/admin/community-history">{t("admin.communityHistory.title")}</Link>
+          ) : null}
           {hasPermission(adminUser, "sea.message.moderate_any") || hasPermission(adminUser, "sea.user.mute_any") ? (
             <Link className={buttonVariants({ variant: "outline" })} to="/admin/sea">{t("admin.dashboard.sea")}</Link>
           ) : null}

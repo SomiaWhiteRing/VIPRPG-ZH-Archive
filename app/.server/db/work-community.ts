@@ -549,7 +549,7 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
         (SELECT ci.work_id FROM catalog_items ci JOIN public_works cw ON cw.id=ci.work_id WHERE ci.catalog_id=c.catalog_id ORDER BY ci.sort_order,ci.work_id DESC LIMIT 1))
         AND wma.role='cover' ORDER BY wma.sort_order LIMIT 1)) AS cover_blob_sha256,
       cr.avatar_blob_sha256,${CHARACTER_PORTRAIT_COLUMNS},
-      COALESCE(c.body,'') AS body,(SELECT COUNT(*) FROM comment_images ci WHERE ci.comment_id=c.id AND ci.status='ready') AS image_count,c.status,c.updated_at,(SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id=c.id) AS like_count ${from} ORDER BY c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?`,
+      COALESCE(c.body,'') AS body,(SELECT COUNT(*) FROM comment_images ci WHERE ci.comment_id=c.id AND ci.status='ready') AS image_count,c.status,c.updated_at,c.edited_at,(SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id=c.id) AS like_count ${from} ORDER BY c.updated_at DESC,c.id DESC LIMIT ? OFFSET ?`,
     )
     .bind(...binds, pageSize, (page - 1) * pageSize);
   const [rowsResult, countResult] = mode === "preview" ? [await rowsQuery.all()] : await database.batch([
@@ -569,6 +569,7 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
     body: string;
     status: "published" | "hidden" | "deleted";
     updated_at: string;
+    edited_at: string | null;
     like_count: number;
   } & CharacterPortraitRow>;
   const items = rows.map((row) => ({
@@ -583,6 +584,7 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
     status: row.status,
     likeCount: row.like_count,
     updatedAt: row.updated_at,
+    editedAt: row.edited_at,
   }));
   if (!countResult) return items;
   return {
@@ -723,6 +725,13 @@ export async function createComment(
   }
 }
 
+async function commentActor(runtime: AppRuntime, userId: number) {
+  const currentUser = await getCurrentUser(runtime);
+  const actor = currentUser?.id === userId ? currentUser : await findUserById(runtime, userId);
+  if (!actor || actor.status !== "active") throw new UiHttpError(403, "comment.error.accountUnavailable");
+  return actor;
+}
+
 export async function updateComment(
   runtime: AppRuntime,
   id: number,
@@ -732,10 +741,8 @@ export async function updateComment(
 ): Promise<CommentDto> {
   const body = normalizeCommentBody(bodyInput);
   const db = getD1(runtime);
-  const currentUser = await getCurrentUser(runtime);
-  const actor = currentUser?.id === userId ? currentUser : await findUserById(runtime, userId);
-  if (!actor || actor.status !== "active") throw new UiHttpError(403, "comment.error.accountUnavailable");
-  const access = commentTargetReadCondition(currentUser, "comments");
+  const actor = await commentActor(runtime, userId);
+  const access = commentTargetReadCondition(actor, "comments");
   const previous = await db
     .prepare(
       `SELECT body FROM comments WHERE id=? AND user_id=? AND status IN('published','hidden') AND ${access.sql}`,
@@ -783,7 +790,8 @@ export async function deleteComment(
   userId: number,
 ): Promise<void> {
   const db = getD1(runtime);
-  const results = await db.batch([
+  const actor = await commentActor(runtime, userId);
+  const results = await auditedEntityBatch(db, [
     db
       .prepare(
         `UPDATE comments SET body=NULL,status='deleted',pinned_at=NULL,deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
@@ -799,7 +807,8 @@ export async function deleteComment(
       userId,
       false,
     ),
-  ]);
+  ], { actor, eventType: "comment_delete", targets: [{ type: "comment", id }], snapshot: commentAuditSnapshot(id),
+    permission: null, authorizationBasis: "content_author", source: "owned", operation: "delete" });
   const result = results[0];
   if (result.results.length !== 1)
     throw new UiHttpError(404, "comment.error.deleteUnavailable");
@@ -819,24 +828,15 @@ export async function moderateComment(
   if (!current || current.status === "deleted")
     throw new UiHttpError(404, "comment.error.restoreUnavailable");
   const database = getD1(runtime);
-  await database.batch([
+  await auditedEntityBatch(database, [
     database
       .prepare(
         `UPDATE comments SET status=?,pinned_at=CASE WHEN ?='hidden' THEN NULL ELSE pinned_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('published','hidden') AND ${access.sql}`,
       )
       .bind(status, status, id, ...access.binds),
-    database
-      .prepare(
-        `INSERT INTO auth_audit_logs(user_id,email,event_type,detail_json)
-         VALUES(?,?,?,?)`,
-      )
-      .bind(
-        actor.id,
-        actor.email,
-        "comment_moderation",
-        JSON.stringify({ commentId: id, from: current.status, to: status }),
-      ),
-  ]);
+  ], { actor, eventType: "comment_moderation", targets: [{ type: "comment", id }], snapshot: commentAuditSnapshot(id),
+    permission: "comment.manage_any", source: "admin", operation: status === "hidden" ? "hide" : "restore",
+    context: { commentId: id, from: current.status, to: status } });
   return readCommentForUser(runtime, id, actor.id);
 }
 

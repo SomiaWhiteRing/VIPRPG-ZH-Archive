@@ -1,8 +1,10 @@
 import { forumHistoryHref } from "./forum";
+import { communityHistoryHref } from "./community-history";
 
 export const AUDIT_TARGET_LABELS = {
   work: "作品", creator: "作者", character: "角色", category: "角色分类", tag: "标签", genre_group: "作品类型组",
   comment: "评论／回复", forum_topic: "讨论主题", forum_post: "讨论楼层", forum_comment: "讨论楼内回复",
+  timeline_status: "时间线吐槽", timeline_reply: "吐槽回复",
 } as const;
 
 export type EntityAuditTarget = { type: keyof typeof AUDIT_TARGET_LABELS; id: string | number; name: string | null };
@@ -56,7 +58,8 @@ export function entityAuditTargetHref(target: EntityAuditTarget): string {
   if (target.type === "character") return `/admin/characters/${id}`;
   if (target.type === "tag") return `/admin/tags/edit?name=${id}`;
   if (target.type === "genre_group") return `/admin/audit?targetType=genre_group&targetId=${id}`;
-  if (target.type === "comment") return `/admin/audit?targetType=comment&targetId=${id}`;
+  if (target.type === "comment" || target.type === "timeline_status" || target.type === "timeline_reply")
+    return communityHistoryHref(target.type, Number(target.id));
   if (target.type === "forum_topic") return forumHistoryHref({ kind: "topic", id: Number(target.id) });
   if (target.type === "forum_post" || target.type === "forum_comment") return forumHistoryHref({ kind: target.type === "forum_post" ? "post" : "comment", id: Number(target.id) });
   return `/admin/characters/index?category=${id}`;

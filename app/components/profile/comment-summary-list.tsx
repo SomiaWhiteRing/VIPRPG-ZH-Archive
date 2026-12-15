@@ -1,4 +1,5 @@
 import { CommentTargetImage } from "@/app/components/profile/comment-target-image";
+import { CommentHistoryLink } from "@/app/components/comments/history-link";
 import { StatusBadge } from "@/app/components/ui/status-badge";
 import { commentTargetHref } from "@/lib/comment-target";
 import type { UserCommentSummary } from "@/lib/dto/db/work-community";
@@ -39,6 +40,7 @@ export function CommentSummaryList({
             </p>
             <div className="flex items-center gap-2 text-xs text-muted">
               <Timestamp value={comment.updatedAt} />
+              {comment.editedAt || comment.status === "hidden" ? <CommentHistoryLink id={comment.id} /> : null}
               <span className="inline-flex items-center gap-1">
                 <ThumbsUp aria-hidden className="size-3.5" />
                 <span className="sr-only">{t("publicProfile.likes")}</span>

@@ -287,6 +287,8 @@ function TimelineWorkspaceContent({ page, viewerId, settings, basePath, kind, vi
                   const targetLink = item.target && <Link to={item.target.href} prefetch="none" className="font-medium text-secondary hover:underline">{item.target.title}</Link>;
                   const footer = <>
                     <Timestamp value={item.createdAt} format="duration" className="text-muted" />
+                    {item.historyHref && <Link to={item.historyHref} target="_blank" rel="noopener noreferrer" prefetch="none"
+                      className="text-xs text-primary hover:underline">{t("admin.audit.history")}</Link>}
                     {item.canDelete && (!profile || item.actor.id === viewerId) && <Button variant="ghost" size="sm" className="min-h-8 gap-1 px-1 text-xs font-normal text-muted" type="button" disabled={busy} onClick={() => void remove(item)} aria-label={item.kind === "status" ? t("timeline.action.postDelete") : t("timeline.action.eventRemove")}><Trash2 aria-hidden />{item.kind === "status" ? t("timeline.action.delete") : t("core.action.remove")}</Button>}
                   </>;
                   return <li key={item.id} id={`timeline-event-${item.id}`} className={cn("scroll-mt-24 px-3 sm:px-4", compact ? "py-3" : "py-4")}>

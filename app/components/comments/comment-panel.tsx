@@ -16,6 +16,7 @@ import { NestedReply, nestedRepliesClassName } from "./nested-reply";
 import { CommentReplyEditor } from "./reply-editor";
 import { CommentComposer } from "./composer";
 import { CommentImages } from "./images";
+import { CommentHistoryLink } from "./history-link";
 import { FaceEmojiView } from "@/app/components/emojis/face-emoji";
 
 import type { CommentTarget } from "@/app/.server/db/work-community";
@@ -605,7 +606,7 @@ function CommentNestedReply({
 }) {
   const t = useMessages();
   if (comment.status === "deleted") return (
-    <NestedReply id={`comment-${comment.id}`} metadata={<Timestamp value={comment.createdAt} />} actions={null}>
+    <NestedReply id={`comment-${comment.id}`} metadata={<Timestamp value={comment.createdAt} />} actions={<CommentHistoryLink id={comment.id} deleted />}>
       <span className="text-muted">{t("comment.deletedReply")}</span>
     </NestedReply>
   );
@@ -614,7 +615,7 @@ function CommentNestedReply({
       id={`comment-${comment.id}`}
       metadata={<>
         <Timestamp value={comment.createdAt} />
-        {comment.editedAt ? <span>{t("comment.edited")}</span> : null}
+        {comment.editedAt ? <><span>{t("comment.edited")}</span><CommentHistoryLink id={comment.id} /></> : null}
       </>}
       actions={<>
         {editControl}
@@ -663,6 +664,7 @@ function CommentLine({ comment }: { comment: CommentDto }) {
         <span className="ml-auto">{comment.floorNumber == null ? null : t("comment.floor", { floor: comment.floorNumber })}</span>
       </div>
       <p className="m-0 mt-1 text-sm text-muted">{t("comment.deletedComment")}</p>
+      <CommentHistoryLink id={comment.id} deleted />
     </div>
   );
   return (
@@ -682,7 +684,7 @@ function CommentLine({ comment }: { comment: CommentDto }) {
           <Timestamp value={comment.createdAt} />
         </span>
         {comment.editedAt ? (
-          <span className="font-mono text-xs text-muted">{t("comment.edited")}</span>
+          <><span className="font-mono text-xs text-muted">{t("comment.edited")}</span><CommentHistoryLink id={comment.id} /></>
         ) : null}
         <span className="ml-auto font-mono text-xs text-muted">
           {comment.floorNumber == null ? null : t("comment.floor", { floor: comment.floorNumber })}
