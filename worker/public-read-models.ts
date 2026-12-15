@@ -3,6 +3,8 @@ import { DurableObject } from "cloudflare:workers";
 import { applicationDocument } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
 import { loadCharacterIndex } from "../app/.server/db/character-index";
+import { buildCatalog, liveCatalogCounts } from "../app/.server/db/public-game-filter-index";
+import type { PublicCatalog } from "../lib/public-catalog";
 import { viewCounts } from "../app/.server/views/service";
 import type { StatKind } from "../lib/view-stats";
 
@@ -13,6 +15,24 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
   private rendering?: { stamp: string; task: Promise<Rendered> };
 
   private characters?: { stamp: string; task: ReturnType<typeof loadCharacterIndex> };
+
+  private catalog?: { revision: string; task: Promise<PublicCatalog> };
+
+  async workCatalog(revision: string): Promise<PublicCatalog> {
+    if (this.catalog?.revision === revision) return this.catalog.task;
+    const runtime = createRuntime(new Request(this.env.APP_ORIGIN), this.env, this.ctx);
+    const task = buildCatalog(runtime, "public_works").then(result => result.catalog);
+    this.catalog = { revision, task };
+    try {
+      const catalog = await task;
+      // An edit may have committed after the requesting Worker read its stamp.
+      if (this.catalog?.task === task) this.catalog.revision = catalog.revision;
+      return catalog;
+    } catch (error) {
+      if (this.catalog?.task === task) this.catalog = undefined;
+      throw error;
+    }
+  }
 
   async characterIndex(stamp: string) {
     if (this.characters?.stamp === stamp) return this.characters.task;
@@ -85,7 +105,7 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     const stamp = version + "/" + state.forum;
     const key = `public-html/v1/${runtime.uiLocale}${url.pathname.replace(/\/$/, "")}${url.search ? "/variants/" + encodeURIComponent(url.search.slice(1)) : ""}/index.html`;
     const saved = await this.ctx.storage.get<DocumentState>("document");
-    if (saved?.stamp === stamp && await this.countsMatch(runtime, saved)) {
+    if (saved?.stamp === stamp && await this.countsMatch(runtime, saved, section === "games" && !id)) {
       const readStarted = Date.now();
       const object = await runtime.bucket.get(key, { onlyIf: { etagMatches: saved.etag } }).catch(() => null);
       if (object && "body" in object) {
@@ -112,7 +132,12 @@ export class PublicReadModels extends DurableObject<CloudflareEnv> {
     }
   }
 
-  private async countsMatch(runtime: AppRuntime, saved: DocumentState) {
+  private async countsMatch(runtime: AppRuntime, saved: DocumentState, catalog: boolean) {
+    if (catalog && saved.counters.length) {
+      const plays = saved.counters.filter(row => row.kind === "play");
+      const live = await liveCatalogCounts(runtime, Object.fromEntries(plays.map(row => [row.id, row.fallback])));
+      return saved.counters.every(row => (row.kind === "play" ? live.plays : live.views)[row.id] === row.count);
+    }
     for (const kind of ["play", "work", "topic"] as const) {
       const refs = saved.counters.filter(row => row.kind === kind);
       if (!refs.length) continue;

@@ -1,7 +1,7 @@
 import { getCurrentUser } from "../auth/current-user";
 import { json } from "@/lib/http";
-import { cardColumnsSql, mapLibraryRow, workCountsSql, type LibraryRow } from "./game-library";
-import type { AppRuntime } from "../runtime";
+import { cardColumnsSql, mapLibraryRow, workCountsSql, type LibraryRow } from "./game-cards";
+import { memoizeRequest, type AppRuntime } from "../runtime";
 import { sharedArchivePlayerSql } from "../resources/archive-player";
 import { catalogMatches, catalogPage, catalogUsesCounts, type CatalogCounts, type CatalogEntry, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
 
@@ -29,7 +29,7 @@ const memberDeltaSource = "(SELECT * FROM member_works WHERE audience='members')
 
 type CatalogSource = "public_works" | "member_works" | typeof memberDeltaSource;
 
-async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
+export async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
   const db = runtime.db.withSession("first-primary");
   const [version, works, genres, characters, uploaders, authors, tags, memberOrder] = await db.batch<Record<string, unknown>>([
     db.prepare(revisionSql),
@@ -74,7 +74,10 @@ async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
 async function publicCatalog(runtime: AppRuntime, revision: string) {
   const cached = catalogs.get(runtime.db);
   if (cached?.revision === revision) return cached;
-  const { catalog } = await buildCatalog(runtime, "public_works");
+  const shared = runtime.env.PUBLIC_READ_MODELS;
+  const catalog = shared
+    ? await shared.getByName("work-catalog").workCatalog(revision)
+    : (await buildCatalog(runtime, "public_works")).catalog;
   catalogs.set(runtime.db, catalog);
   return catalog;
 }
@@ -106,6 +109,12 @@ export async function memberCatalogResponse(runtime: AppRuntime) {
   return json({ catalog, titleIds, counts }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
+// The snapshot gate and a possible rebuild must see exactly the same counters.
+export function liveCatalogCounts(runtime: AppRuntime, initialPlays: Record<number, number>) {
+  return memoizeRequest(runtime, "catalog-counts:" + JSON.stringify(initialPlays),
+    () => runtime.env.VIEW_STATS.getByName("site").catalogCounts(initialPlays));
+}
+
 async function readCounts(runtime: AppRuntime, source: CatalogSource, ids?: number[]): Promise<CatalogCounts> {
   if (ids && !ids.length) return {};
   const db = runtime.db.withSession("first-primary");
@@ -113,12 +122,9 @@ async function readCounts(runtime: AppRuntime, source: CatalogSource, ids?: numb
     ${ids ? "WHERE w.id IN (SELECT value FROM json_each(?))" : ""}`)
     .bind(...(ids ? [JSON.stringify(ids)] : [])).all<Pick<LibraryRow, "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
   const counts: CatalogCounts = {};
-  const stats = runtime.env.VIEW_STATS.getByName("site");
   for (let start = 0; start < rows.results.length; start += 128) {
     const batch = rows.results.slice(start, start + 128);
-    const keys = batch.map(row => row.id);
-    const [views, plays] = await Promise.all([stats.counts("work", keys),
-      stats.counts("play", keys, Object.fromEntries(batch.map(row => [row.id, row.legacy_player_count])))]);
+    const { views, plays } = await liveCatalogCounts(runtime, Object.fromEntries(batch.map(row => [row.id, row.legacy_player_count])));
     if (runtime.publicCounts) {
       for (const row of batch) {
         const id = row.id;

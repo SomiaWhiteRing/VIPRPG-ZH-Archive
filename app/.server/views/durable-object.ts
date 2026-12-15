@@ -99,6 +99,11 @@ export class ViewStats extends DurableObject<CloudflareEnv> {
     return result;
   }
 
+  catalogCounts(initialPlays: Record<number, number>) {
+    const ids = Object.keys(initialPlays).map(Number);
+    return { views: this.counts("work", ids), plays: this.counts("play", ids, initialPlays) };
+  }
+
   rankWorks(ids: number[], limit: number, offset: number, kind: "work" | "play" = "work", initialCounts: Record<number, number> = {}): Array<{ id: number; count: number }> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0)
       throw new Error("Invalid view ranking page");

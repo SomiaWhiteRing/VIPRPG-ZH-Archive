@@ -12,10 +12,11 @@ export async function loader(args: LoaderFunctionArgs) {
 
   const params = await searchParams;
   const query = stringParam(params.q).trim();
-  const [data, currentUser] = await Promise.all([
-    readCharacterIndex(runtime),
+  const [stamp, currentUser] = await Promise.all([
+    characterIndexStamp(runtime),
     getCurrentUser(runtime),
   ]);
+  const data = stamp && runtime.clientCharacterIndex === stamp ? null : await readCharacterIndex(runtime);
   const canEdit = CHARACTER_EDIT_PERMISSIONS.some((permission) =>
     hasPermission(currentUser, permission),
   );
@@ -23,5 +24,5 @@ export async function loader(args: LoaderFunctionArgs) {
     hasPermission(currentUser, permission),
   );
 
-  return { locale: runtime.uiLocale, query, data, canEdit, canEditIndex, stamp: await characterIndexStamp(runtime) };
+  return { locale: runtime.uiLocale, query, data, canEdit, canEditIndex, stamp };
 }

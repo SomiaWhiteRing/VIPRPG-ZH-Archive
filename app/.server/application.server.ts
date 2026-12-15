@@ -39,6 +39,7 @@ export async function renderApplication(runtime: AppRuntime) {
   }
   const selected = navigation && url.searchParams.get("_routes")?.split(",");
   if (navigation) {
+    runtime.clientCharacterIndex = request.headers.get("X-Character-Index") ?? undefined;
     url.pathname = url.pathname === "/_root.data" ? "/" : url.pathname.slice(0, -5);
     url.searchParams.delete("_routes");
     request = new Request(url, request);
@@ -71,9 +72,6 @@ export async function renderApplication(runtime: AppRuntime) {
   if (error && !isRouteErrorResponse(error) && !(error instanceof HttpError)) console.error("Page loader failed", error);
   const failure = failed ? { id: failed, status, data: isRouteErrorResponse(error) ? error.data : null } : null;
   if (navigation) {
-    const index = loaderData["characters/page"];
-    if (index?.stamp && request.headers.get("X-Character-Index") === index.stamp)
-      loaderData["characters/page"] = { ...index, data: null };
     headers.set("Content-Type", "application/json");
     return new Response(stringify({ loaderData, actionData, failure }), { status, headers });
   }

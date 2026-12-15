@@ -1,21 +1,17 @@
 import { creditCatalogResponse } from "./app/.server/db/credit-catalog";
 import { positiveIdOrNull } from "./lib/params";
-import { catalogDocument, catalogRouteEnabled } from "./worker/catalog-document";
+import { catalogRouteEnabled } from "./worker/catalog-document";
+import { siteDocument } from "./worker/site-document";
 import { catalogResponse, catalogRevision, memberCatalogResponse, publicCatalogCounts } from "./app/.server/db/public-game-filter-index";
-import { publicDocumentRoute } from "./worker/public-document-route";
-import { sanitizeRedirectPath } from "./app/.server/auth/redirect";
-import { parseUiLocale } from "./lib/i18n/locale";
-import { applicationDocument } from "./app/.server/document-handler";
 export { PublicReadModels } from "./worker/public-read-models";
 import { Hono } from "hono";
 import { HttpError, json } from "./lib/http";
 import { ingestWindyReport } from "./app/.server/windy-reports";
 import { DurableObject } from "cloudflare:workers";
 import { api } from "./app/.server/api";
-import { getSiteAnalyticsConfig } from "./app/.server/analytics";
 import { refreshSessionCookie } from "./app/.server/auth/session";
 import { getCurrentUser } from "./app/.server/auth/current-user";
-import { parseCookie, SESSION_COOKIE_NAME } from "./app/.server/auth/session-token";
+import { SESSION_COOKIE_NAME } from "./app/.server/auth/session-token";
 import { createRuntime } from "./app/.server/runtime";
 import type { AppRuntime } from "./app/.server/runtime";
 import { maybeHandleArchiveDownload } from "./worker/archive-download.mjs";
@@ -40,92 +36,6 @@ export { NetplayRoom } from "./worker/netplay-room";
 // Preserve the provisioned staging namespace from the netplay experiment.
 export class GyokuroLobby extends DurableObject<CloudflareEnv> {}
 
-async function render(request: Request, runtime: AppRuntime) {
-  const url = new URL(request.url);
-  if (/^\/(?:(?:games|tags)|(?:characters|creators)\/[1-9]\d*\/works|users\/[1-9]\d*\/(?:timeline|comments))\/?$/.test(url.pathname)) {
-    const document = await catalogDocument(runtime, url);
-    if (document) return document;
-  }
-  if (request.method === "GET" && url.origin === runtime.origin &&
-      !parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME) && !request.headers.has("Authorization") &&
-      request.headers.get("Sec-Fetch-Dest") !== "iframe") {
-    const account = ["/login", "/register", "/forgot-password"].includes(url.pathname);
-    const staticPage = (account || ["/about", "/installed", "/material-search", "/search"].includes(url.pathname)) &&
-      [...url.searchParams.keys()].every(key => key === "lang" || (account && key === "next"));
-    if (staticPage) {
-      const { default: documents } = await import("virtual:astro-static");
-      const mode = parseUiLocale(url.searchParams.get("lang")) ? "lang" : "auto";
-      let html = documents[`${runtime.uiLocale}/${mode}${url.pathname}`];
-      if (account) {
-        const next = sanitizeRedirectPath(url.searchParams.get("next"), url.pathname === "/forgot-password" ? "/login" : "/");
-        // The form's value is an HTML attribute. Links and island props use
-        // the encoded form. Replace in one pass so input never becomes a slot.
-        const attribute = next.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-        const encoded = encodeURIComponent(next).replaceAll("'", "%27");
-        html = html.replace(/(%2F|\/)__viprpg_return__/g, (_, prefix) => prefix === "/" ? attribute : encoded);
-      }
-      const response = new Response(html, {
-        headers: { "Content-Type": "text/html; charset=utf-8", "Server-Timing": "astro;desc=static" },
-      });
-      return withAnalytics(runtime, response);
-    }
-    if (publicDocumentRoute(url) && (url.pathname !== "/games" || catalogRouteEnabled(runtime.env, "games"))) {
-      if (!runtime.env.PUBLIC_READ_MODELS && ["/catalogs", "/creators", "/resources"].includes(url.pathname)) {
-        const { renderIndex } = await import("./worker/astro-documents");
-        return withAnalytics(runtime, await renderIndex(runtime, url.pathname));
-      }
-      runtime.publicDocumentVersion = import.meta.env.VITE_DOCUMENT_BUILD;
-      const response = runtime.env.PUBLIC_READ_MODELS
-        ? await runtime.env.PUBLIC_READ_MODELS.getByName(`html/${runtime.uiLocale}${url.pathname}${url.search}`)
-          .fetch(new Request(url, { headers: { "Accept-Language": runtime.uiLocale } }))
-        : await applicationDocument(runtime);
-      return withAnalytics(runtime, response);
-    }
-  }
-  const version = import.meta.env.VITE_DOCUMENT_BUILD;
-  if (request.method !== "GET" || url.origin !== runtime.origin || url.search
-    || !["/", "/explore", "/games"].includes(url.pathname) || (url.pathname === "/games" && catalogRouteEnabled(runtime.env, "games"))
-    || request.headers.has("Authorization")
-    || parseCookie(request.headers.get("Cookie"), SESSION_COOKIE_NAME)
-    || request.headers.get("Sec-Fetch-Dest") === "iframe") {
-    return applicationDocument(runtime);
-  }
-
-  // HTML embeds build-specific asset URLs and network dimensions for analytics.
-  const analytics = encodeURIComponent(JSON.stringify(getSiteAnalyticsConfig(runtime)));
-  const cacheKey = `${url.origin}/__cache/anonymous-pages/${version}/${runtime.uiLocale}/${analytics}${url.pathname}`;
-  const cache = await caches.open("viprpg-public-pages");
-  const cached = await cache.match(cacheKey).catch(() => undefined);
-  if (cached) {
-    const response = new Response(cached.body, cached);
-    response.headers.set("Cache-Control", "private, no-store");
-    response.headers.append("Server-Timing", "public-page-cache;desc=HIT");
-    return response;
-  }
-
-  const response = await applicationDocument(runtime);
-  if (response.status === 200 && response.headers.get("Content-Type")?.startsWith("text/html")
-    && !response.headers.has("Set-Cookie") && !response.headers.has("Vary")) {
-    // The shared copy is short-lived. The client response remains private, no-store.
-    const shared = new Response(response.clone().body, response);
-    shared.headers.set("Cache-Control", "public, max-age=30");
-    runtime.execution.waitUntil(cache.put(cacheKey, shared).catch(() => {
-      console.error("Public page cache write failed");
-    }));
-  }
-  return response;
-}
-function withAnalytics(runtime: AppRuntime, response: Response) {
-  const analytics = getSiteAnalyticsConfig(runtime);
-  if (!analytics || response.status !== 200 || !response.headers.get("Content-Type")?.startsWith("text/html")) return response;
-  return new HTMLRewriter()
-    .on('meta[name="viprpg-edge-context"]', {
-      element(element) { element.setAttribute("content", new URLSearchParams(analytics.context).toString()); },
-    })
-    .on('meta[name="viprpg-analytics"]', {
-      element(element) { element.setAttribute("content", JSON.stringify(analytics)); },
-    }).transform(response);
-}
 // Repeated requests from blocked scans can finish before the next actor RPC.
 const recentProfileBlocks = new Map<string, number>();
 const MAX_RECENT_PROFILE_BLOCKS = 256;
@@ -273,7 +183,7 @@ app.all("*", async (c) => {
   )
     return c.env.ASSETS.fetch(c.req.raw);
   const runtime = c.get("runtime");
-  const response = await render(c.req.raw, runtime);
+  const response = await siteDocument(runtime);
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "private, no-store");
   return new Response(response.body, {

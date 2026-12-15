@@ -8,7 +8,9 @@ import { FolderPen } from "lucide-react";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import type { loader } from "./page.server";
 
-export function CharactersView({ query, data, canEdit, canEditIndex }: Awaited<ReturnType<typeof loader>>) {
+export function CharactersView({ query, data: index, canEdit, canEditIndex }: Awaited<ReturnType<typeof loader>>) {
+  // Navigation restores a matching cached index before the view renders.
+  const data = index!;
   const t = useMessages();
   return (
     <PageContainer>

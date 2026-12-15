@@ -12,6 +12,7 @@ export type AppRuntime = {
   uiLocale: UiLocale;
   memo: Map<string, unknown>;
   catalogSubjectName?: string;
+  clientCharacterIndex?: string;
   catalogShell?: boolean;
   publicDocumentVersion?: string;
   homeWorksVersion?: string;

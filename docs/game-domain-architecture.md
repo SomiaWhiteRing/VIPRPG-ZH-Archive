@@ -213,7 +213,7 @@ commit 的 schema 与校验由 `lib/archive/manifest.ts` 和 `app/.server/db/arc
 - 作品与归档 own-scope 按 `work_uploaders` 判断；已删除作品不向维护者开放。目录 own-scope 按 owner 判断。
 - 删除、restore、current 和 any-scope 操作仍由领域服务检查目标状态。
 
-查询实现集中在 `app/.server/db/game-library.ts`、`creator-library.ts`、`taxonomy-library.ts`、`relations.ts` 和 `catalogs.ts`。
+作品卡片字段和映射集中在 `app/.server/db/game-cards.ts`，公开筛选目录由 `public-game-filter-index.ts` 组装。详情和其他查询见 `game-library.ts`、`creator-library.ts`、`taxonomy-library.ts`、`relations.ts` 和 `catalogs.ts`。
 
 ## 7. 搜索
 

@@ -6,7 +6,6 @@ import { parseCommentTargetKind } from "../lib/comment-target";
 import { getSiteAnalyticsConfig } from "../app/.server/analytics";
 import { applicationDocument } from "../app/.server/document-handler";
 import { createRuntime, type AppRuntime } from "../app/.server/runtime";
-import { parseCookie, SESSION_COOKIE_NAME } from "../app/.server/auth/session-token";
 import { isFilteredCreditWorkList, isFilteredGameList } from "../lib/crawl-policy";
 import { normalizeEntityName } from "../lib/entity-name";
 import { parseUiLocale } from "../lib/i18n/locale";
@@ -23,11 +22,11 @@ export function catalogRouteEnabled(env: CloudflareEnv, route: string) {
   return route === "games" ? env.CATALOG_GAMES_CLIENT !== "false" : route === "tags" && env.CATALOG_TAGS_CLIENT !== "false";
 }
 
-export async function catalogDocument(runtime: AppRuntime, url: URL) {
+export async function catalogDocument(runtime: AppRuntime, url: URL, anonymous: boolean) {
   const credit = /^\/(characters|creators)\/([1-9]\d*)\/works\/?$/.exec(url.pathname);
   const profile = /^\/users\/([1-9]\d*)\/(timeline|comments)\/?$/.exec(url.pathname);
-  const route = profile ? "user-" + profile[2] : credit?.[1] ?? url.pathname.replace(/^\/|\/$/g, "");
-  if (!catalogRouteEnabled(runtime.env, route) || url.origin !== runtime.origin || runtime.request.method !== "GET") return;
+  const route = profile ? "user-" + profile[2] : credit?.[1] ?? /^\/(games|tags)\/?$/.exec(url.pathname)?.[1];
+  if (!route || !catalogRouteEnabled(runtime.env, route)) return;
   const params = url.searchParams;
   const tag = normalizeEntityName(params.get("tag") ?? "");
   if (profile) {
@@ -65,9 +64,7 @@ export async function catalogDocument(runtime: AppRuntime, url: URL) {
   }
 
   // Personalized chrome and iframe layout still come from this request.
-  if (import.meta.env.DEV || runtime.request.headers.has("Authorization") ||
-      parseCookie(runtime.request.headers.get("Cookie"), SESSION_COOKIE_NAME) ||
-      runtime.request.headers.get("Sec-Fetch-Dest") === "iframe") {
+  if (import.meta.env.DEV || !anonymous) {
     runtime.catalogShell = true;
     return;
   }
