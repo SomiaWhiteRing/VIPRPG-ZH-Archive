@@ -170,6 +170,8 @@ source ready + metadata confirmed
 
 ### 对象上传
 
+创建导入任务只提交一次，避免在创建响应丢失时分配第二个任务。素材、附件、资料图片和 Core Pack 按内容标识 PUT，同一对象重试复用已读取的字节。仅网络中断、408、429 和服务端 5xx 可额外重试三次。任务确认取消或失败后，中止在途 PUT 并停止调度重试。取消未获确认时仍以服务器任务状态为准。
+
 - blob PUT 校验 hash、长度、owned job 和 preflight 预期。
 - core pack PUT 校验外层 hash、ZIP 结构、entry 清单、解压大小和文件数。
 - 上传成功后更新 D1 对象状态与 import job 统计；并发相同 hash 必须得到一致结果。

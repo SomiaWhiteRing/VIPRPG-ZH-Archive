@@ -1,7 +1,7 @@
 import { isMessageKey, translate, type MessageKey } from "@/lib/i18n/core";
 import { DEFAULT_UI_LOCALE } from "@/lib/i18n/locale";
 import { UiFeedbackError } from "@/lib/i18n/feedback";
-import { ApiResponseError, apiResponseError, requestJson, requestResponse, readJsonResponse, type ApiResponsePayload } from "@/lib/ui/api-response";
+import { ApiResponseError, apiResponseError, postJson, requestJson, requestResponse, readJsonResponse, type ApiResponsePayload } from "@/lib/ui/api-response";
 import { sha256Hex } from "@/lib/sha256";
 
 /// <reference lib="webworker" />
@@ -70,6 +70,7 @@ type UploadRuntime = {
   metadataBlobs: MetadataBlobUpload[];
   joining: boolean;
   creatingJob: Promise<BrowserUploadTaskSnapshot> | null;
+  transfers: AbortController;
   cancelAttempt: Promise<boolean> | null;
   settled: boolean;
 };
@@ -164,6 +165,7 @@ async function startSource(
     metadataBlobs: [],
     joining: false,
     creatingJob: null,
+    transfers: new AbortController(),
     cancelAttempt: null,
     settled: false,
   };
@@ -319,6 +321,7 @@ async function startSource(
 
     task = await uploadMissingObjects({
       task,
+      signal: runtime.transfers.signal,
       blobObjects: scan.blobObjects,
       corePack: corePack.corePack,
       missingBlobs: preflight.missingBlobs,
@@ -529,6 +532,7 @@ async function restoreDraft(draft: UploadRecoveryDraft): Promise<void> {
     metadataBlobs: draft.metadataBlobs,
     joining: false,
     creatingJob: null,
+    transfers: new AbortController(),
     cancelAttempt: null,
     settled: false,
   };
@@ -588,7 +592,8 @@ async function tryJoin(runtime: UploadRuntime): Promise<void> {
           runtime.task = emitTask({ ...runtime.task, progress: { percent: 100, currentPath: path } }, true);
           const bytes = await file.bytes();
           const sha256 = await sha256Hex(asArrayBufferView(bytes));
-          await uploadBlob({ sha256, size: bytes.byteLength, contentType: "application/octet-stream", source: { ...file, bytes: async () => bytes } }, importJobId);
+          await putUploadObject(`/api/blobs/${sha256}`, importJobId, asArrayBufferView(bytes),
+            { "content-type": "application/octet-stream" }, runtime.transfers.signal);
           extras.push({ path, pathSortKey: path.toLowerCase(), role: "other", sha256, crc32: crc32(bytes),
             size: bytes.byteLength, mtimeMs: file.mtimeMs, storage: { kind: "blob", blobSha256: sha256 } });
         }
@@ -610,6 +615,7 @@ async function tryJoin(runtime: UploadRuntime): Promise<void> {
     await uploadMetadataBlobs(
       runtime.metadataBlobs,
       importJobId,
+      runtime.transfers.signal,
       sourceBlobSha256s,
       new Set((metadata.characters ?? []).flatMap((credit) => [
         ...credit.faceSheetBlobSha256s,
@@ -736,6 +742,7 @@ async function failRuntime(
   error: unknown,
 ): Promise<void> {
   if (runtime.settled) return;
+  runtime.transfers.abort();
   const failure = error instanceof Error ? error : new UiFeedbackError("upload.worker.failed");
   const message = failure.message;
   const errorMessage = failure instanceof UiFeedbackError
@@ -1144,20 +1151,18 @@ async function createImportJob(
 ): Promise<BrowserUploadTaskSnapshot> {
   let task = setPhase(initialTask, "creating_import_job", 0, null);
   task = emitTask(task, true);
-  const response = await jsonFetch<{
+  // Retrying a lost creation response could allocate a second import job.
+  const response = await postJson<{
     ok: true;
     importJob: { id: number };
   }>("/api/imports", {
-    method: "POST",
-    body: JSON.stringify({
-      sourceName: task.sourceName,
-      sourceSizeBytes: task.stats.sourceSizeBytes,
-      fileCount: task.stats.includedFileCount,
-      excludedFileCount: task.stats.excludedFileCount,
-      excludedSizeBytes: task.stats.excludedSizeBytes,
-      filePolicyVersion: FILE_POLICY_VERSION,
-      targetWorkId: task.targetWorkId,
-    }),
+    sourceName: task.sourceName,
+    sourceSizeBytes: task.stats.sourceSizeBytes,
+    fileCount: task.stats.includedFileCount,
+    excludedFileCount: task.stats.excludedFileCount,
+    excludedSizeBytes: task.stats.excludedSizeBytes,
+    filePolicyVersion: FILE_POLICY_VERSION,
+    targetWorkId: task.targetWorkId,
   });
 
   return {
@@ -1222,6 +1227,7 @@ async function preflightObjects(
 
 async function uploadMissingObjects(input: {
   task: BrowserUploadTaskSnapshot;
+  signal: AbortSignal;
   blobObjects: Map<string, BlobObject>;
   corePack: CorePackObject;
   missingBlobs: Set<string>;
@@ -1248,7 +1254,12 @@ async function uploadMissingObjects(input: {
 
   if (input.missingCorePacks.has(input.corePack.sha256)) {
     assertRuntimeActive(task.localTaskId);
-    await uploadCorePack(input.corePack, importJobId);
+    const pack = input.corePack;
+    await putUploadObject(`/api/core-packs/${pack.sha256}`, importJobId, asArrayBufferView(pack.bytes), {
+      "content-type": "application/zip",
+      "x-core-pack-file-count": String(pack.fileCount),
+      "x-core-pack-uncompressed-size": String(pack.uncompressedSize),
+    }, input.signal);
     uploadedBytes += input.corePack.bytes.byteLength;
     uploadedObjects += 1;
     task = updateUploadProgress(
@@ -1272,7 +1283,9 @@ async function uploadMissingObjects(input: {
     resolveUploadConcurrency(),
     async (blob) => {
       assertRuntimeActive(task.localTaskId);
-      await uploadBlob(blob, importJobId);
+      input.signal.throwIfAborted();
+      await putUploadObject(`/api/blobs/${blob.sha256}`, importJobId, asArrayBufferView(await blob.source.bytes()),
+        { "content-type": blob.contentType }, input.signal);
       uploadedBytes += blob.size;
       uploadedObjects += 1;
       task = updateUploadProgress(
@@ -1454,6 +1467,7 @@ async function settleRuntime(
 ): Promise<void> {
   if (runtime.settled) return;
   runtime.settled = true;
+  runtime.transfers.abort();
   runtime.task = emitTask({ ...task, commitStarted: false }, true);
   const draftRemoved = await removeRuntimeDraft(runtime);
   postMessage({
@@ -1479,79 +1493,34 @@ function isTerminal(status: BrowserUploadTaskSnapshot["status"]): boolean {
   return status === "completed" || status === "failed" || status === "canceled";
 }
 
-async function uploadCorePack(
-  corePack: CorePackObject,
+async function putUploadObject(
+  path: string,
   importJobId: number,
-): Promise<void> {
-  await retry(async () => {
-    await requestJson(
-      uploadObjectUrl(`/api/core-packs/${corePack.sha256}`, importJobId),
-      {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: {
-          "content-type": "application/zip",
-          "x-core-pack-file-count": String(corePack.fileCount),
-          "x-core-pack-uncompressed-size": String(corePack.uncompressedSize),
-        },
-        body: asArrayBufferView(corePack.bytes),
-      },
-    );
-
-  });
-}
-
-async function uploadBlob(
-  blob: BlobObject,
-  importJobId: number,
-): Promise<void> {
-  await retry(async () => {
-    const bytes = await blob.source.bytes();
-    await requestJson(
-      uploadObjectUrl(`/api/blobs/${blob.sha256}`, importJobId),
-      {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: {
-          "content-type": blob.contentType,
-        },
-        body: asArrayBufferView(bytes),
-      },
-    );
-
-  });
+  body: ArrayBuffer | Uint8Array<ArrayBuffer>,
+  headers: Record<string, string>,
+  signal: AbortSignal,
+) {
+  const url = `${path}?import_job_id=${importJobId}`;
+  // Only content-addressed PUTs can be replayed with the same bytes.
+  await retry(() => requestJson(url, { method: "PUT", credentials: "same-origin", headers, body, signal }), signal);
 }
 
 async function uploadMetadataBlobs(
   blobs: MetadataBlobUpload[],
-  importJobId: number | null,
+  importJobId: number,
+  signal: AbortSignal,
   sourceBlobSha256s: ReadonlySet<string>,
   faceSheetHashes: ReadonlySet<string>,
 ): Promise<void> {
-  if (!importJobId) throw new UiFeedbackError("upload.worker.missingImport");
   for (const blob of blobs) {
+    signal.throwIfAborted();
     const isFaceSheet = faceSheetHashes.has(blob.sha256);
     if (sourceBlobSha256s.has(blob.sha256) && !isFaceSheet) continue;
-    await retry(async () => {
-      await requestJson(
-        uploadObjectUrl(`/api/blobs/${blob.sha256}`, importJobId),
-        {
-          method: "PUT",
-          credentials: "same-origin",
-          headers: {
-            "content-type": blob.contentType,
-            ...(isFaceSheet ? { "x-character-face-sheet": "1" } : {}),
-          },
-          body: await blob.file.arrayBuffer(),
-        },
-      );
-
-    });
+    await putUploadObject(`/api/blobs/${blob.sha256}`, importJobId, await blob.file.arrayBuffer(), {
+      "content-type": blob.contentType,
+      ...(isFaceSheet ? { "x-character-face-sheet": "1" } : {}),
+    }, signal);
   }
-}
-
-function uploadObjectUrl(path: string, importJobId: number): string {
-  return `${path}?import_job_id=${encodeURIComponent(String(importJobId))}`;
 }
 
 function createInitialTask(input: {
@@ -1737,22 +1706,19 @@ async function jsonFetch<T>(url: string, init: RequestInit): Promise<T> {
   return payload;
 }
 
-async function retry<T>(fn: () => Promise<T>, retries = 3): Promise<T> {
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
+async function retry<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
     try {
       return await fn();
     } catch (error) {
-      lastError = error;
-
-      if (attempt < retries) {
-        await sleep(400 * 2 ** attempt);
+      if (attempt >= 3 || !(error instanceof ApiResponseError) ||
+          !(error.code === "network_error" || error.status === 408 || error.status === 429 || error.status >= 500)) {
+        throw error;
       }
+      await sleep(400 * 2 ** attempt);
     }
   }
-
-  throw lastError instanceof Error ? lastError : new Error("Retry failed");
 }
 
 async function runWithConcurrency<T>(
