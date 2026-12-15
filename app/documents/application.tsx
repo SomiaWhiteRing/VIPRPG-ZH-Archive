@@ -9,7 +9,8 @@ import {
 import pages, { type PageRoute } from "../routes";
 import type { loader } from "../root.server";
 import { pageMetaDescriptors } from "@/lib/ui/page-metadata";
-import type { UiLocale } from "@/lib/i18n/locale";
+import { parseUiLocale, type UiLocale } from "@/lib/i18n/locale";
+import { prepareUiLocale } from "@/lib/i18n/dictionaries";
 
 export type PageState = {
   path: string;
@@ -40,6 +41,8 @@ async function loadView(id: string) {
 // A navigation shares a single request for the matched server loaders. Catalog
 // views can answer locally and ask for their own loader only on a cache miss.
 const navigate: DataStrategyFunction = async ({ request, matches, params, context, url, pattern }) => {
+  const explicit = parseUiLocale(url.searchParams.get("lang"));
+  if (explicit) await prepareUiLocale(explicit);
   const pending = matches.filter(match => match.shouldCallHandler());
   const method = request.method;
   const ids = pending.map(match => match.route.id);
@@ -54,6 +57,7 @@ const navigate: DataStrategyFunction = async ({ request, matches, params, contex
     if (index?.stamp && index.data) next.headers.set("X-Character-Index", index.stamp);
     const data = await requestPageData<PageState & { redirect?: string }>(next);
     if (data.redirect) throw redirect(data.redirect);
+    if (data.loaderData?.root) await prepareUiLocale(data.loaderData.root.uiLocale);
     const characters = data.loaderData?.["characters/page"] as PublicIndex | undefined;
     if (characters) {
       if (index && !characters.data && index.stamp === characters.stamp) characters.data = index.data;

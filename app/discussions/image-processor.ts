@@ -1,4 +1,4 @@
-import { translate } from "@/lib/i18n/core";
+import { translate, type MessageKey } from "@/lib/i18n/core";
 import type { UiLocale } from "@/lib/i18n/locale";
 
 export function createImageProcessor() {
@@ -22,10 +22,10 @@ export function createImageProcessor() {
             rejectCurrent = () => reject(new Error(translate(locale, "image.process.canceled")));
             worker.onmessage = ({
               data,
-            }: MessageEvent<{ file?: File; error?: string }>) => {
+            }: MessageEvent<{ file?: File; error?: string; key?: MessageKey }>) => {
               rejectCurrent = undefined;
               if (data.file) resolve(data.file);
-              else reject(new Error(data.error ?? translate(locale, "image.processFailed")));
+              else reject(new Error(data.key ? translate(locale, data.key) : data.error || translate(locale, "image.processFailed")));
             };
             worker.onerror = () => {
               worker?.terminate();
@@ -37,7 +37,7 @@ export function createImageProcessor() {
                 ),
               );
             };
-            worker.postMessage({ file, locale });
+            worker.postMessage({ file });
           }),
       );
       queue = task.catch(() => undefined);

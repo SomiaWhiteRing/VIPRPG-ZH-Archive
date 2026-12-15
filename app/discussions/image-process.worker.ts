@@ -1,13 +1,13 @@
-import { translate } from "@/lib/i18n/core";
-import type { UiLocale } from "@/lib/i18n/locale";
+import type { MessageKey } from "@/lib/i18n/core";
+import { UiFeedbackError } from "@/lib/i18n/feedback";
 import { FORUM_IMAGE_BYTES } from "@/lib/forum";
-import { inspectForumImage } from "@/lib/forum-image-format";
+import { ForumImageValidationError, inspectForumImage } from "@/lib/forum-image-format";
 
-async function processImage(file: File, locale: UiLocale): Promise<File> {
+async function processImage(file: File): Promise<File> {
   const original = await file.arrayBuffer();
-  const meta = inspectForumImage(original, FORUM_IMAGE_BYTES, locale);
+  const meta = inspectForumImage(original, FORUM_IMAGE_BYTES);
   if (file.type && file.type !== `image/${meta.format}`)
-    throw new Error(translate(locale, "forum.image.typeMismatch"));
+    throw new UiFeedbackError("forum.image.typeMismatch");
   if (meta.format === "gif" || meta.animated)
     return new File([original], file.name, { type: `image/${meta.format}` });
 
@@ -17,14 +17,14 @@ async function processImage(file: File, locale: UiLocale): Promise<File> {
   let pixels: ImageData;
   try {
     if (bitmap.width !== meta.width || bitmap.height !== meta.height)
-      throw new Error(translate(locale, "image.process.orientation"));
+      throw new UiFeedbackError("image.process.orientation");
     // UPNG 2.1.0 allocates RGBA bytes + 100 for output; tiny palette PNGs
     // can exceed that buffer. Keep the decoded original before encoding.
     if (meta.format === "png" && meta.width * meta.height <= 1024)
       return new File([original], file.name, { type: "image/png" });
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error(translate(locale, "image.process.canvas"));
+    if (!context) throw new UiFeedbackError("image.process.canvas");
     context.drawImage(bitmap, 0, 0);
     pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
     canvas.width = canvas.height = 0;
@@ -43,14 +43,14 @@ async function processImage(file: File, locale: UiLocale): Promise<File> {
     const { default: encode } = await import("@jsquash/webp/encode");
     encoded = await encode(pixels, { quality: 85, method: 4, lossless: 0, alpha_quality: 100 });
   }
-  const output = inspectForumImage(encoded, Infinity, locale);
+  const output = inspectForumImage(encoded, Infinity);
   if (output.format !== meta.format || output.animated || output.width !== meta.width || output.height !== meta.height || output.orientation !== 1)
-    throw new Error(translate(locale, "image.process.encodeFormat"));
+    throw new UiFeedbackError("image.process.encodeFormat");
   const candidate = new File([encoded], file.name, { type: `image/${meta.format}` });
   const check = await createImageBitmap(candidate);
   try {
     if (check.width !== meta.width || check.height !== meta.height)
-      throw new Error(translate(locale, "image.process.encodeDisplay"));
+      throw new UiFeedbackError("image.process.encodeDisplay");
   } finally {
     check.close();
   }
@@ -60,13 +60,14 @@ async function processImage(file: File, locale: UiLocale): Promise<File> {
 }
 
 const scope = self as unknown as {
-  onmessage: (event: MessageEvent<{ file: File; locale: UiLocale }>) => void;
-  postMessage: (message: { file: File } | { error: string }) => void;
+  onmessage: (event: MessageEvent<{ file: File }>) => void;
+  postMessage: (message: { file: File } | { error: string; key?: MessageKey }) => void;
 };
-scope.onmessage = async ({ data: { file, locale } }) => {
+scope.onmessage = async ({ data: { file } }) => {
   try {
-    scope.postMessage({ file: await processImage(file, locale) });
+    scope.postMessage({ file: await processImage(file) });
   } catch (error) {
-    scope.postMessage({ error: error instanceof Error ? error.message : translate(locale, "image.processFailed") });
+    const key = error instanceof UiFeedbackError || error instanceof ForumImageValidationError ? error.messageKey : undefined;
+    scope.postMessage({ error: error instanceof Error ? error.message : "", key });
   }
 };

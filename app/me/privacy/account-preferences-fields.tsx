@@ -1,9 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useState } from "react";
-import { ToggleGroup } from "radix-ui";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { Label } from "@/app/components/ui/label";
+import { Input } from "@/app/components/ui/input";
 import { Button } from "@/app/components/ui/button";
 import { SortableListItem, SortableOverlay } from "@/app/components/ui/sortable-list-item";
 import { GripVertical, Plus, X } from "lucide-react";
@@ -11,30 +11,32 @@ import { ACCOUNT_SHORTCUTS, COLOR_THEME_OPTIONS, parseColorTheme, type AccountPr
 import { CheckboxField } from "@/app/components/ui/checkbox-field";
 import { useColorThemePreview } from "@/app/components/color-theme-preview";
 import { useMessages } from "@/lib/i18n/react";
-import { parseUiLocale, UI_LOCALES } from "@/lib/i18n/locale";
+import { UI_LOCALES } from "@/lib/i18n/locale";
 
 export function AccountPreferencesFields({ preferences, onNotifyUploadedWorkCommentsChange }: {
   preferences: AccountPreferences;
   onNotifyUploadedWorkCommentsChange: (checked: boolean) => void;
 }) {
-  const [colorTheme, setColorTheme] = useState(preferences.colorTheme);
-  const [uiLanguage, setUiLanguage] = useState(preferences.uiLanguage);
+  const fields = useRef<HTMLDivElement>(null);
   const t = useMessages();
   const setThemePreview = useColorThemePreview();
   useLayoutEffect(() => {
-    setThemePreview(colorTheme);
+    const theme = fields.current?.querySelector<HTMLInputElement>('input[name="colorTheme"]:checked');
+    setThemePreview(parseColorTheme(theme?.value));
     return () => setThemePreview(null);
-  }, [colorTheme, setThemePreview]);
+  }, [setThemePreview]);
   useEffect(() => {
     function restoreSavedPreferences(event: PageTransitionEvent) {
       if (event.persisted) {
-        setColorTheme(preferences.colorTheme);
-        setUiLanguage(preferences.uiLanguage);
+        fields.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]').forEach(input => {
+          input.checked = input.defaultChecked;
+        });
+        setThemePreview(preferences.colorTheme);
       }
     }
     window.addEventListener("pageshow", restoreSavedPreferences);
     return () => window.removeEventListener("pageshow", restoreSavedPreferences);
-  }, [preferences.colorTheme, preferences.uiLanguage]);
+  }, [preferences.colorTheme, setThemePreview]);
   const [shortcuts, setShortcuts] = useState(preferences.shortcuts);
   const dndId = useId();
   const themeId = useId();
@@ -48,21 +50,17 @@ export function AccountPreferencesFields({ preferences, onNotifyUploadedWorkComm
   const shortcutClassName = "flex min-h-11 items-center rounded-full border border-primary bg-primary/10";
 
   return (
-    <div className="mt-6">
+    <div className="mt-6" ref={fields}>
       <input name="shortcuts" type="hidden" value={JSON.stringify(shortcuts)} />
       <h2 className="mb-3 text-lg font-semibold">{t("account.preferences.title")}</h2>
       <PreferenceToggle id={languageId} name="uiLanguage" label={t("account.language.label")}
-        value={uiLanguage}
+        value={preferences.uiLanguage}
         options={[{ value: "auto", label: t("account.language.auto") }, ...Object.entries(UI_LOCALES).map(([value, label]) => ({ value, label }))]}
-        onChange={(value) => {
-          const locale = parseUiLocale(value);
-          if (value === "auto" || locale) setUiLanguage(locale ?? "auto");
-        }}
       />
       <PreferenceToggle id={themeId} name="colorTheme" label={t("account.preferences.theme")}
-        value={colorTheme}
+        value={preferences.colorTheme}
         options={COLOR_THEME_OPTIONS.map(({ value }) => ({ value, label: t(`account.theme.${value}`) }))}
-        onChange={(value) => setColorTheme(parseColorTheme(value))}
+        onChange={(value) => setThemePreview(parseColorTheme(value))}
       />
       <div className="mb-3">
         <Label className="flex min-h-10 cursor-pointer items-center gap-2">
@@ -173,24 +171,25 @@ function PreferenceToggle({ id, name, label, value, options, onChange }: {
   label: string;
   value: string;
   options: ReadonlyArray<{ value: string; label: string }>;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
 }) {
   return (
     <div className={name === "uiLanguage" ? "mb-5 flex flex-wrap items-center gap-3" : "mb-5 flex items-center gap-3"}>
-      <input name={name} type="hidden" value={value} />
       <span id={id} className="shrink-0 text-sm font-semibold">{label}</span>
-      <ToggleGroup.Root type="single" orientation="horizontal" aria-labelledby={id} value={value}
-        onValueChange={(next) => { if (next) onChange(next); }}
+      {/* The browser must capture clicks and submit the selection before hydration too. */}
+      <div role="radiogroup" aria-labelledby={id}
         className="inline-flex shrink-0 gap-1 rounded-full border border-border bg-muted/10 p-1"
       >
         {options.map((option) => (
-          <ToggleGroup.Item key={option.value} value={option.value} asChild>
-            <Button type="button" variant="ghost" size="sm" className="min-h-8 rounded-full px-3 text-xs font-medium data-[state=on]:bg-selected data-[state=on]:text-selected-foreground data-[state=on]:shadow-sm data-[state=on]:hover:bg-selected-hover">
+          <Label key={option.value} className="relative">
+            <Input type="radio" name={name} value={option.value} defaultChecked={option.value === value}
+              onChange={() => onChange?.(option.value)} className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+            <span className="inline-flex min-h-8 items-center whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors peer-hover:bg-muted/15 peer-checked:bg-selected peer-checked:text-selected-foreground peer-checked:shadow-sm peer-checked:peer-hover:bg-selected-hover peer-focus-visible:ring-2 peer-focus-visible:ring-accent">
               {option.label}
-            </Button>
-          </ToggleGroup.Item>
+            </span>
+          </Label>
         ))}
-      </ToggleGroup.Root>
+      </div>
     </div>
   );
 }

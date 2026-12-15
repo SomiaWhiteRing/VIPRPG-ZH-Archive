@@ -1,23 +1,21 @@
 import { IntlMessageFormat, type FormatXMLElementFn } from "intl-messageformat";
-import { DEFAULT_UI_LOCALE, type UiLocale } from "./locale";
-import { zh } from "./messages/zh-Hans";
-import { ja } from "./messages/ja";
-import { en } from "./messages/en";
+import type { UiLocale } from "./locale";
+import { dictionaries, fallbackLocale, type Dictionary } from "./dictionaries";
 
-export type MessageKey = keyof typeof zh;
+export type MessageKey = keyof Dictionary;
 export function isMessageKey(value: unknown): value is MessageKey {
-  return typeof value === "string" && Object.hasOwn(zh, value);
+  return typeof value === "string" && Object.hasOwn(dictionaries[fallbackLocale]!, value);
 }
-const messages: Record<UiLocale, Record<MessageKey, string>> = { "zh-Hans": zh, ja, en };
 
 const formatters = new Map<string, IntlMessageFormat>();
 
 export function formatMessage<T>(locale: UiLocale, id: MessageKey, values?: Record<string, string | number | FormatXMLElementFn<T>>) {
-  const key = `${locale}:${id}`;
+  const language = dictionaries[locale] ? locale : fallbackLocale;
+  const key = `${language}:${id}`;
   let formatter = formatters.get(key);
   if (!formatter) {
-    const message = messages[locale][id];
-    formatter = new IntlMessageFormat(message ?? zh[id], message === undefined ? DEFAULT_UI_LOCALE : locale);
+    const message = dictionaries[language]![id];
+    formatter = new IntlMessageFormat(message ?? dictionaries[fallbackLocale]![id], message === undefined ? fallbackLocale : language);
     formatters.set(key, formatter);
   }
   return formatter.format<T>(values);
