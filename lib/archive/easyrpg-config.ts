@@ -69,14 +69,36 @@ export function addDetectedManiacPf(executable: Uint8Array, ini: Uint8Array | nu
   }
   if (![...variableVersions].some(version => expressionVersions.has(version))) return null;
 
+  return insertIniSetting(ini, "RPG_RT", "pf=1");
+}
+
+export function addRpg2kV150Engine(config: EasyRpgConfig, ini: Uint8Array | null): Uint8Array | null {
+  // Event evidence supersedes size and encoding heuristics, never an
+  // explicit Engine, an identified runtime, or an RM2003 database.
+  if (config.engineSource !== "fallback" && config.engineSource !== "files") return null;
+  if (config.patches.maniac || config.engine?.startsWith("rpg2k3")) return null;
+
+  // liblcf concatenates duplicate values. Accept only a single usable Engine
+  // after insertion, leaving explicit keys and malformed files untouched.
+  const result = insertIniSetting(ini, "Game", "Engine=rpg2kv150");
+  return result.length <= 1024 ** 2 && parseIni(result, true).get("game/engine") === "rpg2kv150" ? result : null;
+}
+
+function insertIniSetting(ini: Uint8Array | null, name: string, setting: string): Uint8Array {
   const original = ini ?? new Uint8Array();
   // windows-1252 has one UTF-16 unit per byte, so match offsets are byte offsets.
   const text = new TextDecoder("windows-1252").decode(original).replace(/^ï»¿/, "   ");
-  const section = /^[\t ]*\[RPG_RT\][^\r\n]*(?:\r?\n|$)/im.exec(text);
-  const offset = section ? section.index + section[0].length : original.length;
+  const section = new RegExp(String.raw`^[\t ]*\[${name}\][^\r\n]*(?:\r?\n|$)`, "im").exec(text);
+  let offset = section ? section.index + section[0].length : original.length;
+  // An indented first key would become a continuation of Engine if we
+  // inserted right after the heading. Append to the Game section instead.
+  if (section && name === "Game") {
+    const next = text.slice(offset).search(/^[\t ]*\[/m);
+    offset = next < 0 ? original.length : offset + next;
+  }
   const newline = text.includes("\r\n") || !text.includes("\n") ? "\r\n" : "\n";
   const prefix = offset && original[offset - 1] !== 10 ? newline : "";
-  const addition = new TextEncoder().encode(`${prefix}${section ? "" : `[RPG_RT]${newline}`}pf=1${newline}`);
+  const addition = new TextEncoder().encode(`${prefix}${section ? "" : `[${name}]${newline}`}${setting}${newline}`);
   const result = new Uint8Array(original.length + addition.length);
   result.set(original.subarray(0, offset));
   result.set(addition, offset);

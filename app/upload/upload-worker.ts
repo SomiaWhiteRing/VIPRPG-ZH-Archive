@@ -15,7 +15,7 @@ import { ResourceReferenceScan } from "@/lib/archive/resource-cleanup";
 import { MissingResourceScan } from "@/lib/archive/missing-resources";
 import { createRtpResolver } from "@/lib/archive/rtp-restore";
 import { isSharedPlayerPath } from "@/lib/archive/shared-player";
-import { addDetectedManiacPf, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { ArchiveCommitMetadata, ArchiveManifest, ArchiveManifestFile, ArchiveSourceManifest, ExcludedFileTypeSummary } from "@/lib/archive/manifest";
 import type { BrowserUploadTaskSnapshot, MetadataBlobUpload, PreparedArchiveSource, UploadRecoveryDraft, UploadFormDraft, UploadSourceKind, UploadTaskCommitResult, UploadTaskPhase, UploadTaskStats, UploadWorkerInput, UploadWorkerOutput } from "@/app/upload/upload-types";
 import { deleteUploadDraft, draftKey, putUploadDraft } from "@/app/upload/upload-drafts";
@@ -894,12 +894,14 @@ async function scanAndHash(
       includedFiles, ini && (ini.cachedBytes ?? await ini.source.bytes()), createRtpResolver(sourceFiles, easyRpg.engine),
     );
     missingScan = missing;
+    let easyIniBytes: Uint8Array | null = null;
     for (let index = 0; index < includedFiles.length && (references.needsScan || missing.scanner.needsScan); index++) {
       const file = includedFiles[index];
       if (/\.(?:ldb|lmt|lmu)$/i.test(file.path) || /^rpg_rt\.ini$/i.test(file.path) ||
           (/^easyrpg\.ini$/i.test(file.path) && file.size <= 1024 ** 2)) {
         assertRuntimeActive(task.localTaskId);
         const bytes = file.cachedBytes ?? await file.source.bytes();
+        if (file.pathSortKey === "easyrpg.ini") easyIniBytes = bytes;
         references.consume(file.path, bytes);
         missing.scanner.consume(file.path, bytes);
         task = emitTask(setPhase(task, "analyzing_resources", (index + 1) / includedFiles.length, file.path));
@@ -908,6 +910,33 @@ async function scanAndHash(
       }
     }
     const resourceCleanup = references.finish();
+    // The always-on RTP scan has already visited the database and map events.
+    if (missing.scanner.hasRpg2kV150Input) {
+      const index = includedFiles.findIndex(file => file.pathSortKey === "easyrpg.ini");
+      const existing = includedFiles[index];
+      const bytes = existing && !easyIniBytes ? null : addRpg2kV150Engine(easyRpg, easyIniBytes);
+      if (bytes) {
+        const path = existing?.path ?? "EasyRPG.ini";
+        const source = { path, size: bytes.length, mtimeMs: existing?.mtimeMs ?? null,
+          contentType: contentTypeForArchivePath(path), bytes: async () => bytes };
+        const result = await scanOneFile(task.localTaskId, source);
+        if (result.kind === "included") {
+          if (existing) {
+            includedFiles[index] = result.included;
+            sourceFiles[sourceFiles.indexOf(existing.source)] = source;
+          } else {
+            includedFiles.push(result.included);
+            sourceFiles.push(source);
+          }
+          const delta = bytes.length - (existing?.size ?? 0);
+          includedSize += delta;
+          task = { ...task, stats: { ...task.stats, sourceFileCount: sourceFiles.length,
+            sourceSizeBytes: task.stats.sourceSizeBytes + delta } };
+          easyRpg.engine = "rpg2kv150";
+          easyRpg.engineSource = "config";
+        }
+      }
+    }
     const removed = new Set(resourceCleanup.excluded.map((file) => file.path));
     for (const file of includedFiles) {
       if (!removed.has(file.path)) continue;

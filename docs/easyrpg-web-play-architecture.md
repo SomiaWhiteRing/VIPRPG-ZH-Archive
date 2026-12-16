@@ -16,6 +16,7 @@
 - 浏览器拿到 ZIP 后在本地解包，解包完成后丢弃 ZIP，不长期保存完整 ZIP。
 - 解包后的 Web Play 运行目录写入 OPFS；安装器通过 `shouldSkipWebPlayLocalWrite` 跳过 `.txt`、`.exe` 和普通 `.dll`，保留规定的根目录引擎/补丁 DLL。`web-play-v2` 下载 ZIP 只排除共享 Windows Player.exe，本地过滤独立执行。普通下载 ZIP 保留全部归档文件；启用共享播放器的归档额外补入当前推荐的 Kai Windows Player.exe。
 - 新上传在完整原包上解析 `EasyRPG.ini`、`RPG_RT.exe` 的 PE 版本/LOGO/段信息、LDB 标记和文件特征，将结果保存于 `manifest.archiveVersion.easyRpg`（`easyrpg-config.v1`）。服务器在 source-ready 阶段用已验证的原文件复核配置；配置参与 source manifest 与最终 manifest 哈希，不另存 Work/D1 配置副本。
+- 上传扫描在根目录数据库和地图的事件中识别 RPG Maker 2000 1.50 的独立方向键与 Shift 输入（`11610` 的十参数格式）。当版本仅由文件特征或编码推断时，上传器在归档副本的 `EasyRPG.ini` 中补入 `[Game]` 下的 `Engine=rpg2kv150`，缺少文件时创建。已有引擎值、可识别的 EXE 版本、2003 和 Maniac 作品保持原样。下载包与网页启动使用同一份配置，历史归档不变。
 - 上传归档前，为缺少 `[RPG_RT] pf` 的旧版固定 pf Maniac 自动补入 `pf=1`。识别要求 32 位 Maniac EXE 的可执行段同时存在变量查询和表达式查询两条版本返回指令，且返回同一日期版本并带 pf 高位；只有 DLL 名称、文案或单个常数不构成依据。已有 `pf`（包括 `pf=0`）原样保留，识别不确定时不改写。只插入 ASCII 配置，保留 INI 原有字节和换行；缺少 INI/节时创建。文件夹、ZIP、7z 使用同一入口，修改后的字节参与摘要、核心包及统计，源目录不写回。不批量修改历史归档。
 - Web Play 元数据读取并校验 manifest 后下发 `easyRpg`；浏览器与 Android 套壳的安装记录保存该配置，在线/离线启动均生成明确的引擎、编码和站点收录范围内的补丁参数。任何补丁参数会关闭 EasyRPG 补丁自动检测，因此包含明确关闭的补丁；Destiny 不在收录范围内，不记录也不生成参数。沿用当前 Web runtime，无须重建。旧 manifest 缺少配置时沿用原启动行为。
 - Android 在线页随网站更新；离线页与原生安装记录处理封装在 VIPRPG APK 中，需要发布新版 APK 才能在新安装中保存并应用 `easyRpg`。旧安装记录缺少配置时沿用原启动行为，不在启动时联网补判。

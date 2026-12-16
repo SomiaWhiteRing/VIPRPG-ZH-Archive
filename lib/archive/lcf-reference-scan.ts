@@ -57,6 +57,8 @@ export class LcfReferenceScan {
   private steps = 0;
   private totalBytes = 0;
   private currentPath = "";
+  private fileHasV150Input = false;
+  private foundV150Input = false;
 
   constructor(private readonly files: readonly ResourceFile[], isCandidate: (file: ResourceFile) => boolean,
     private readonly observe?: ReferenceObserver, detectedManiac?: boolean) {
@@ -83,15 +85,19 @@ export class LcfReferenceScan {
       const path = normalize(file.path);
       if (path === "dynloader.dll") this.commentScriptPatches.add("dynrpg");
       if (path === "destiny.dll") this.commentScriptPatches.add("destiny");
-      if (path === "easyrpg.ini") this.commentScriptPatches.add("easyrpg");
+      if (this.knownManiac && path === "easyrpg.ini") this.commentScriptPatches.add("easyrpg");
       // Stock RPG2000/2003 runtime libraries are not arbitrary resource loaders.
       // Only accept their root paths; other plugins may load any path.
       if ((path.endsWith(".dll") && path !== "harmony.dll" && path !== "ultimate_rt_eb.dll" && !(this.knownManiac && path === "accord.dll")) ||
-          (/(?:^|\/)(?:dynrpg|easyrpg)\.ini$/.test(path) && !(this.knownManiac && path === "easyrpg.ini")) ||
+          (/(?:^|\/)(?:dynrpg|easyrpg)\.ini$/.test(path) && path !== "easyrpg.ini") ||
           /\.(?:script|lua|js)$/.test(path)) {
         this.protect("*", `存在未分析的扩展：${file.path}`);
       }
     }
+  }
+
+  get hasRpg2kV150Input(): boolean {
+    return this.foundV150Input && this.seenCore.has("rpg_rt.ldb");
   }
 
   get needsScan(): boolean {
@@ -104,11 +110,19 @@ export class LcfReferenceScan {
   consume(path: string, bytes: Uint8Array): void {
     if (!this.needsScan) return;
     const key = normalize(path);
-    if (this.knownManiac && key === "easyrpg.ini") {
+    if (key === "easyrpg.ini") {
       this.checkedEasyIni = true;
-
+      const text = new TextDecoder("windows-1252").decode(bytes).replace(/^ï»¿/, "");
+      // A generated engine-only INI enables no extensions. The server sees
+      // this file even when it was added after the upload's resource scan.
+      if (!this.knownManiac) {
+        if (!/^\[Game\]\r?\nEngine=rpg2kv150\r?\n$/.test(text)) {
+          this.protect("*", `存在未分析的扩展：${path}`);
+        }
+        return;
+      }
       let section = "";
-      for (const raw of new TextDecoder("windows-1252").decode(bytes).replace(/^ï»¿/, "").split(/\r?\n/)) {
+      for (const raw of text.split(/\r?\n/)) {
         const line = raw.replace(/\s+;.*$/, "").trim().toLowerCase();
         if (!line || /^[;#]/.test(line)) continue;
         if (section === "[netplay]" && /^enabled\s*=\s*(?:1|true|yes|on)$/.test(line)) { this.maniac?.strings.invalidate(); this.maniac?.numbers.invalidate(); }
@@ -123,6 +137,7 @@ export class LcfReferenceScan {
     }
     if (!/\.(?:ldb|lmt|lmu)$/.test(key) && key !== "rpg_rt.ini") return;
     this.currentPath = path;
+    this.fileHasV150Input = false;
     try {
       this.totalBytes += bytes.length;
       if (bytes.length > 64 * 1024 * 1024 || this.totalBytes > 256 * 1024 * 1024) {
@@ -159,6 +174,7 @@ export class LcfReferenceScan {
         throw new Error("不支持的核心文件格式");
       }
       if (reader.remaining) throw new Error("核心文件存在未解析数据");
+      if (this.fileHasV150Input && /^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/.test(key)) this.foundV150Input = true;
     } catch (error) {
       this.protect("*", `${path}：${error instanceof Error ? error.message : "分析失败"}`);
     }
@@ -171,7 +187,7 @@ export class LcfReferenceScan {
     maniac?.finish();
     if (maniac && this.unboundedManiac) this.protect("*", this.unboundedManiac);
     if (maniac) for (const reason of this.maniacReasons) if (this.reasons.size < 20) this.reasons.add(reason);
-    if (this.knownManiac && this.hasEasyIni && !this.checkedEasyIni) this.protect("*", "EasyRPG.ini 未完整分析");
+    if (this.hasEasyIni && !this.checkedEasyIni) this.protect("*", "EasyRPG.ini 未完整分析");
     if (this.needsScan) {
       for (const required of ["rpg_rt.ldb", "rpg_rt.lmt"]) {
         if (!this.seenCore.has(required)) this.protect("*", `缺少核心文件：${required}`);
@@ -353,6 +369,12 @@ export class LcfReferenceScan {
       const count = reader.integer();
       if (count > reader.remaining || count > 100_000) throw new Error("事件参数数量无效");
       const parameters = Array.from({ length: count }, () => reader.integer());
+      // RM2000 1.50 KeyInputProc stores Shift and individual directions in
+      // slots 5..9. Legacy players only read the combined flag in slot 2.
+      if (code === 11610 && count === 10 && parameters[2] === 0 &&
+          parameters.every((value, index) => index === 0 || value <= 1) && parameters.includes(1, 5)) {
+        this.fileHasV150Input = true;
+      }
       this.observe?.(bytes, this.currentPath, "command", code, parameters);
       const numericUse = numbers?.add(code, indent, parameters, offset++, bytes);
       const extension = code >= 3000 && code < 4000;
