@@ -83,6 +83,7 @@ function route(request) {
     routeSelection: url.searchParams.get("routeSelection") === "1",
     routeRecheck: url.searchParams.get("routeRecheck") === "2",
     routeInputMirror: url.searchParams.get("routeInputMirror") === "1",
+    routeInputAssist: url.searchParams.get("routeInputAssist") === "1",
     inputStats: url.searchParams.get("inputStats") === "1",
     inputProtocol: url.searchParams.get("inputProtocol") === "1" ? 1 : 0,
     diagnostics: url.searchParams.get("diagnostics") === "1",
@@ -167,7 +168,8 @@ function selectRoute(room, route, reason, choice) {
   clearTimeout(room.negotiation?.timer);
   room.route = route;
   room.turnPort = choice?.turnPort;
-  room.activeSelection = choice && { round: choice.round, path: choice.path, backup: choice.backup, ready: choice.ready };
+  room.activeSelection = choice && { round: choice.round, path: choice.path, backup: choice.backup,
+    inputAssist: choice.inputAssist, ready: choice.ready };
   const seats = [...room.seats];
   const details = room.negotiation && {
     negotiationStartedAt: room.negotiation.startedAt,
@@ -178,7 +180,7 @@ function selectRoute(room, route, reason, choice) {
   const connected = route === "webrtc";
   const loggedRoute = turnPort ? "hong_kong_turn_udp" : route;
   console.log(JSON.stringify({ event: "netplay_route", archiveVersionId: room.pool.id, roomId: room.id,
-    route: loggedRoute, reason, inputProtocol: connected || choice?.backup ? room.inputProtocol : 0,
+    route: loggedRoute, reason, inputProtocol: connected || choice?.backup || choice?.inputAssist ? room.inputProtocol : 0,
     iceDiagnostics: seats.map(seat => seat.diagnostics && seat.routeIceDiagnostics),
     ...(turnPort && { connected, turnPort }), ...details, ...choice }));
   if (room.pool.turnPort && !connected) {
@@ -387,12 +389,17 @@ function receiveText(room, seat, data) {
   if (seat.diagnostics && data.startsWith("room:diagnostic:")) {
     const diagnostic = parseNetplayDiagnostic(data);
     const turnPort = room.turnPort ?? room.pool.turnPort;
+    const flow = seat.relayInput?.match === diagnostic?.match ? seat.relayInput : undefined;
+    const selection = flow?.selection ?? room.activeSelection;
     if (diagnostic) console.log(JSON.stringify({
       ...diagnostic, event: "netplay_stall", archiveVersionId: room.pool.id, roomId: room.id,
       seat: seat.seatNumber, platform: seat.platform,
-      route: turnPort ? "hong_kong_turn_udp" : room.route,
-      path: room.activeSelection?.path, backup: room.activeSelection?.backup,
-      inputProtocol: room.route === "webrtc" || room.activeSelection?.backup ? room.inputProtocol ?? 0 : 0,
+      route: flow ? "hong_kong_websocket" : turnPort ? "hong_kong_turn_udp" : room.route,
+      path: selection?.path, backup: selection?.backup,
+      inputAssist: selection?.inputAssist, extraTurn: selection?.extraTurn,
+      ...(flow && { relayIngressMaxGapMs: flow.peak, relayIngressGaps100: flow.gaps,
+        relayForwardPeakBytes: flow.buffered }),
+      inputProtocol: room.route === "webrtc" || selection?.backup || selection?.inputAssist ? room.inputProtocol ?? 0 : 0,
     }));
     return;
   }
@@ -434,8 +441,33 @@ function receiveText(room, seat, data) {
       return;
     }
     if (!room.selection) return;
+    const active = room.activeSelection;
+    const extraTurn = active?.extraTurn && message?.path === "turn443";
+    if (active?.inputAssist && message?.round === active.round && message.path === "turn443") {
+      if (message.type === "input-gaps" && !seat.requestedInputPath) {
+        // Open the second association only after a receiver reports stalls.
+        // Only its opponent needs to distribute outgoing histories across it.
+        const start = !extraTurn;
+        active.extraTurn = true;
+        seat.requestedInputPath = true;
+        for (const [index, peer] of [...room.seats].entries()) {
+          if (start || peer !== seat) sendRoute(peer, {
+            type: "input-assist", round: active.round, path: "turn443", split: peer !== seat,
+            iceServers: start ? turnIceServers(room.id, index, 443, Date.now()) : undefined,
+          });
+        }
+        console.log(JSON.stringify({ event: "netplay_input_assist", archiveVersionId: room.pool.id,
+          roomId: room.id, round: active.round, receiver: seat.seatNumber, start }));
+        return;
+      }
+      if (extraTurn && message.type === "signal" && message.value && typeof message.value === "object" &&
+          Buffer.byteLength(data) <= 24_576) {
+        sendRoute([...room.seats].find(peer => peer !== seat), message);
+        return;
+      }
+    }
     if (message?.type === "ice-stats" && seat.diagnostics && message.round === room.selection.round &&
-        (message.path === "direct" || message.path === "turn")) {
+        (message.path === "direct" || message.path === "turn" || extraTurn)) {
       const snapshot = parseIceStats(message.snapshot);
       if (!snapshot || snapshot.negotiationStartedAt !== message.round) return;
       const phases = seat.routeIceStats ??= new Set();
@@ -447,9 +479,8 @@ function receiveText(room, seat, data) {
         round: message.round, path: message.path, route: room.route, serverAtMs: Date.now() }));
       return;
     }
-    const active = room.activeSelection;
     if (message?.type === "failed" && message.round === room.selection.round &&
-        (message.path === "direct" || message.path === "turn") &&
+        (message.path === "direct" || message.path === "turn" || extraTurn) &&
         typeof message.reason === "string" && /^[a-z_]{1,40}$/.test(message.reason)) {
       console.log(JSON.stringify({ event: "netplay_ice_failure", archiveVersionId: room.pool.id,
         roomId: room.id, seat: seat.seatNumber, platform: seat.platform,
@@ -459,10 +490,12 @@ function receiveText(room, seat, data) {
     }
     if (room.route === "pending" && Buffer.byteLength(data) <= 24_576) room.selection.receive(seat, message);
     else if (active && message?.round === active.round &&
-      (message.path === active.path || active.backup && message.path === active.backup)) {
+      (message.path === active.path || active.backup && message.path === active.backup ||
+       active.inputAssist === "direct" && message.path === "direct" || extraTurn)) {
       if (message.type === "failed") {
         if (message.path === active.path) rtcFailed(room, seat);
-        else {
+        else if (message.path === "direct") active.inputAssist = "standby";
+        else if (message.path === active.backup) {
           seat.backupClosed = true;
           console.log(JSON.stringify({ event: "netplay_backup_closed", archiveVersionId: room.pool.id, roomId: room.id,
             seat: seat.seatNumber, path: active.backup, turnPort: 3478 }));
@@ -569,7 +602,7 @@ function attachRoomSocket(socket, room, seat) {
       send(other?.socket, data);
       return;
     }
-    const mirroredInput = room.activeSelection?.backup && data.length >= 16 && data.length <= 272 &&
+    const mirroredInput = (room.activeSelection?.backup || room.activeSelection?.inputAssist) && data.length >= 16 && data.length <= 272 &&
       data.readUInt32LE(0) === 0x31504e49 && data.readInt32LE(4) > 0;
     if (room.route !== "hong_kong_websocket" || room.seats.size !== 2 || !([4, 8, 12].includes(data.length) || mirroredInput)) return;
     if (data.length === 12 && data.readInt32LE(4) === -1) {
@@ -578,16 +611,33 @@ function attachRoomSocket(socket, room, seat) {
       return;
     }
     if (other?.socket?.readyState === WebSocket.OPEN) {
+      // Count only advancing INP1 histories. ACKs and retries would otherwise
+      // make a stalled direction look healthy. Never log the input masks.
+      if (mirroredInput && data.length > 16 && seat.diagnostics) {
+        const match = data.readInt32LE(4), through = data.readInt32LE(12) + data.length - 17;
+        const now = performance.now();
+        if (seat.relayInput?.match !== match)
+          seat.relayInput = { match, selection: room.activeSelection, through: 0, last: now, gaps: 0, peak: 0, buffered: 0 };
+        const flow = seat.relayInput;
+        if (through > flow.through) {
+          const gap = Math.round(now - flow.last);
+          if (gap >= 100) ++flow.gaps;
+          flow.peak = Math.max(flow.peak, gap);
+          flow.buffered = Math.max(flow.buffered, other.socket.bufferedAmount);
+          flow.last = now;
+          flow.through = through;
+        }
+      }
       send(other.socket, data);
       room.forwarded++;
     }
   });
 }
 
-function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
+function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
   const room = pool.rooms.get(roomId) ?? { id: roomId, pool, seats: new Set(), forwarded: 0,
     password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text), (match, phase) => recheckDirect(room, match, phase)) };
-  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
+  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
   pool.rooms.set(roomId, room);
@@ -601,7 +651,9 @@ function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, in
       player.seatNumber = index + 1;
       player.rttMs = player.peakRttMs = null;
       player.input = undefined;
+      player.relayInput = undefined;
       player.backupClosed = false;
+      player.requestedInputPath = false;
       player.routeIceStats = undefined;
       player.signals = 0;
       player.milestones = [];
@@ -625,8 +677,13 @@ function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, in
           console.log(JSON.stringify({ event: "netplay_route_probe", archiveVersionId: pool.id, roomId, round, ...details }));
         },
         commit(path, measurements, backup) {
+          let inputAssist;
+          if (inputMirror && path === "websocket" && seats.every(player => player.routeInputAssist)) {
+            const direct = measurements.find(candidate => candidate.path === "direct");
+            inputAssist = direct && !direct.failed && direct.ready.every(Boolean) ? "direct" : "standby";
+          }
           selectRoute(room, path === "websocket" ? "hong_kong_websocket" : "webrtc",
-            "measured", { round, path, backup, measurements, turnPort: path === "turn" ? turnPort : undefined,
+            "measured", { round, path, backup, inputAssist, measurements, turnPort: path === "turn" ? turnPort : undefined,
               backupTurnPort: backup ? turnPort : undefined });
         },
         fail(measurements) {

@@ -72,7 +72,26 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 
 预生产网页版默认进入自动选线房间池。配套安卓安装版也通过网站取得同一个房间入口。Player 通过 `routeSelection=1` 声明支持，双方支持时并行测试 WebSocket、直连和可用的 UDP TURN，房间服务收到双方确认后宣布房间就绪。双方同时声明 `routeInputMirror=1` 和 `inputProtocol=1` 时测试 UDP 3478，其余客户端组合沿用原有选线和 UDP 443。网页版使用 `?netplayDirect=1` 对照直连及其 WebSocket 兜底，使用 `?netplayRelay=1` 对照纯 WebSocket 转发。两台设备使用同一入口。部署香港房间服务时，`netplay-hk-relay.mjs`、`netplay-route-selection.mjs`、`netplay-diagnostics.mjs`、`netplay-ice-stats.mjs`、`netplay-room-password.mjs`、`netplay-recording.mjs` 与 `netplay-finish.mjs` 放在同一目录。
 
-自动选线保留直连。当双方支持双路、选线结果需要中转、WebSocket 和 UDP TURN 均可用时，房间服务在选线确认中保留两条线路。房间消息和开局确认走 WebSocket，局内输入和确认同时走两条线路，由 Player 按帧去重并交给原对战逻辑。WebSocket 与 UDP TURN 都即时发送输入和确认，不再对备用 UDP 施加 250 ms 节流；浏览器通道积压时仍合并最新输入历史与确认。UDP 通道关闭后，WebSocket 继续传送同一格式的输入。WebSocket 异常断开时，对战可经仍在线的 UDP 通道继续，Player 同时尝试在 15 秒内恢复房间连接。香港中继在直连和双路对局中每 5 秒探测控制连接，收到上一条心跳应答后再发送下一条。Player 连续 10 秒未收到心跳时，携原席位凭据重连，保留已有的 RTC 通道。双路协商给探测预留最多 9 秒，再给双方确认预留 3 秒。通过 `netplay_route.backup`、`backupTurnPort` 和 `netplay_ice_pair` 核对实际启用的路径，用 `netplay_backup_closed` 和 `netplay_control_resumed` 识别局内回退及恢复。
+自动选线保留直连。当双方支持双路、选线结果需要中转、WebSocket 和 UDP TURN 均可用时，房间服务在选线确认中保留两条线路。房间消息和开局确认走 WebSocket，局内输入立即传送，由 Player 按帧去重并交给原对战逻辑。浏览器通道积压时合并最新输入历史与确认。UDP 通道关闭后，WebSocket 继续传送同一格式的输入。WebSocket 异常断开时，对战可经仍在线的 UDP 通道继续，Player 同时尝试在 15 秒内恢复房间连接。香港中继在直连和双路对局中每 5 秒探测控制连接，收到上一条心跳应答后再发送下一条。Player 连续 10 秒未收到心跳时，携原席位凭据重连，保留已有的 RTC 通道。双路协商给探测预留最多 9 秒，再给双方确认预留 3 秒。通过 `netplay_route.backup`、`backupTurnPort` 和 `netplay_ice_pair` 核对实际启用的路径，用 `netplay_backup_closed` 和 `netplay_control_resumed` 识别局内回退及恢复。
+
+支持单向补发的 Player 在自动选线时声明 `routeInputAssist=1`。仅当两席都支持该能力、双路与 INP1，且最终选中 WebSocket 时，香港房间才在 `commit` 中附带 `inputAssist`。值为 `direct` 时保留双方已连通的直连作为额外输入路径，`standby` 时没有这个副本。房间控制、开局与结算仍沿用原路径。后台复测使用自己的连接，不替换当前输入通道。只升级一端或只升级房间服务时，不启用额外路径。
+
+单局中，某端首次出现至少 100 ms 的输入交付间隔后，若从该次起 5 秒内累计达到 3 次，该端可请求 `input-gaps`。房间通过原有 UDP 443 TURN 入口协商独立连接，记录 `netplay_input_assist`。连接建立前不等待。仅向遇到间隔的接收端发送时，才交替使用两条可用的 TURN 通道，每包保留未确认的输入历史。同一配对只协商一次，另一方向若也报告间隔，可复用同一条新连接，连战时继续沿用。WebSocket 始终保留完整副本。额外通道不承担控制重连。发布香港脚本时同步 `netplay-diagnostics.mjs`，沿用现有端口和凭据。
+
+排查时按同一对局的发送方向对齐，不能把不同设备的绝对时钟直接相减。诊断快照里的最大值可能来自不同时刻。界面继续显示原有探针 RTT。
+
+| 观测位置 | 字段 | 读法 |
+| --- | --- | --- |
+| 发送端 | `inputMaxSendGapMs` | 本地生成相邻新输入的最长间隔 |
+| 香港房间 | `relayIngressGaps100`、`relayIngressMaxGapMs` | 该席经 WebSocket 发来且推进帧号的输入，间隔达到 100 ms 的次数和最长间隔 |
+| 香港房间 | `relayForwardPeakBytes` | 将这些新输入转给对手前，目标 WebSocket 发送队列的字节数峰值 |
+| 接收端 | `inputMaxRtcHandoffMs` | 宿主收到带输入的 RTC 消息后，交给游戏 Worker 的最长耗时 |
+| 接收端 | `inputGaps100`、`inputMaxGapMs` | 将连续帧交给播放器时，相邻批次间隔至少 100 ms 的次数和最长间隔 |
+| 接收端 | `inputViaSocket`、`inputViaDirect`、`inputViaTurn`、`inputViaTurn443` | 各路径最先送达且已交付的帧数，不包含结算修复帧。每包可能包含多帧 |
+| 发送端 | `inputAckOnly`、`inputAckRttMs` | 单发确认的次数，以及最新确认帧从生成到收到确认的耗时。后者包括对端等待捎带确认的时间 |
+| 发送端 | `inputPeerBuffered` | 上一份推进帧号的对端包中，确认本端的帧号超出对端自身最新输入的帧数，最小为 0 |
+
+`netplay_input_assist` 只表明房间收到协商请求。确认 UDP 443 确实在传输输入时，还需查看 `path=turn443` 的 `netplay_ice_pair` 及 `inputViaTurn443` 的增长。原有 `rtcInputPacketsSent` 等计数仍描述原 RTC 通道，不能据此推算所有路径的总发包量。 碰到局间从中继切为直连的情况，按局号对齐 `end` 和 `netplay_route`。切换前保存的计数和该局原选线继续用于结算日志，下一场再使用新连接的统计。
 
 双方使用 `inputProtocol=1` 时，自动选线优先考虑双方各自 8 个探测回复中最多缺失 2 个的直连或 TURN 路线，再按原有延迟指标比较这些路线。没有这样的 UDP 候选时沿用原评分和 WebSocket 兜底。选择 TURN 且支持双路时继续保留 WebSocket＋TURN；旧输入协议不使用丢包容忍优先级。`netplay_route_probe` 按空间、房间和 `round` 记录探测开始、各席位 8 个 RTT 样本及缺失数、最终评分与选择依据；最终双路结果以 `netplay_route.backup` 为准。
 

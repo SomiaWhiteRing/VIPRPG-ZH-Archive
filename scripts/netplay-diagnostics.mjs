@@ -8,6 +8,9 @@ const numbers = new Set([
   "peerRttMs", "socketState", "socketBufferedBytes", "queuedFrames", "deliveredInputs", "rtcStatsAgeMs",
   "inputSentPackets", "inputReceivedPackets", "inputRepeatedFrames", "inputPending", "inputIncoming",
   "inputAcknowledged", "inputReceivedThrough", "inputDelivered", "inputLocalNext", "inputPacketAgeMs", "inputAckAgeMs",
+  "inputAckOnly", "inputAckRttMs", "inputGaps100", "inputMaxGapMs",
+  "inputMaxSendGapMs", "inputMaxRtcHandoffMs", "inputPeerBuffered",
+  "inputViaSocket", "inputViaDirect", "inputViaTurn", "inputViaTurn443",
   "rtcBufferedBytes", "rtcInputBufferedBytes", "rtcInputPendingBytes", "rtcInputPacketsSent",
   "rtcInputPacketsReceived", "rtcInputReplacements",
 ]);

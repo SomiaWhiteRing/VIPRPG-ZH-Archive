@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.17-kai-netplay-motion.1",
-  "revision": "efd1eed716a38192f6dabe8eae1d391de55f708b",
-  "build": "kai-web-emsdk-5.0.5-efd1eed716a3",
+  "version": "2026.12.18-kai-netplay-assist.1",
+  "revision": "01f521f3b80ba5d5a6992ee8f9cd1f25a43d4c33",
+  "build": "kai-web-emsdk-5.0.5-01f521f3b80b",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "56989c1bff5a78aca6867cd822433123b4edcbea0200c8bbf69951629507e9ee",
+  "archiveSha256": "693a654c4a7d53cc9849a98c9db234463509ce84ab53caf8f77b1215d8080d5c",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
