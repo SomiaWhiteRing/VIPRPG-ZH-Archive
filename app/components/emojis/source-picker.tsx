@@ -132,6 +132,11 @@ export function EmojiSourcePicker({
     setError("");
   }
 
+  // Pagination buttons can disappear or become disabled inside a focus-trapped dialog.
+  function focusTree() {
+    tree.current?.focus({ preventScroll: true });
+  }
+
   async function loadBranch(id: string, append = false) {
     if (pending.current.has(id)) return;
     pending.current.add(id);
@@ -267,7 +272,10 @@ export function EmojiSourcePicker({
                 size="sm"
                 disabled={branch.loading}
                 className="ml-6"
-                onClick={() => void loadBranch(category.id, !branch.error)}
+                onClick={() => {
+                  focusTree();
+                  void loadBranch(category.id, branch.items.length > 0);
+                }}
               >
                 {branch.error ? t("emoji.source.retry") : t("emoji.source.moreCharacters")}
               </Button>
@@ -353,6 +361,7 @@ export function EmojiSourcePicker({
           <div
             ref={tree}
             role="tree"
+            tabIndex={-1}
             aria-label={t("admin.characterIndex.title")}
             className="emoji-scroll-viewport min-h-0 max-h-[min(24rem,50dvh)] shrink overflow-y-auto overscroll-contain"
             onScroll={(event) => {
@@ -453,7 +462,10 @@ export function EmojiSourcePicker({
               type="button"
               variant="ghost"
               disabled={searching}
-              onClick={() => setOffset(results.items.length)}
+              onClick={() => {
+                focusTree();
+                setOffset(results.items.length);
+              }}
             >
               {t("emoji.source.moreResults")}
             </Button>
@@ -464,7 +476,10 @@ export function EmojiSourcePicker({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setRetry((current) => current + 1)}
+                onClick={() => {
+                  focusTree();
+                  setRetry((current) => current + 1);
+                }}
               >
                 {t("core.action.retry")}
               </Button>
