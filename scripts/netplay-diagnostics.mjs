@@ -7,7 +7,7 @@ const numbers = new Set([
   "waitId", "waitStartedAtMs", "durationMs", "waitFrame", "droppedEvents",
   "peerRttMs", "socketState", "socketBufferedBytes", "queuedFrames", "deliveredInputs", "rtcStatsAgeMs",
   "inputSentPackets", "inputReceivedPackets", "inputRepeatedFrames", "inputPending", "inputIncoming",
-  "inputAcknowledged", "inputReceivedThrough", "inputDelivered", "inputLocalNext", "inputPacketAgeMs", "inputAckAgeMs",
+  "inputAcknowledged", "inputReceivedThrough", "inputDelivered", "inputLocalNext", "inputSilenceMs", "inputPacketAgeMs", "inputAckAgeMs",
   "inputAckOnly", "inputAckRttMs", "inputGaps100", "inputMaxGapMs",
   "inputMaxSendGapMs", "inputMaxRtcHandoffMs", "inputPeerBuffered",
   "inputViaSocket", "inputViaDirect", "inputViaTurn", "inputViaTurn443",

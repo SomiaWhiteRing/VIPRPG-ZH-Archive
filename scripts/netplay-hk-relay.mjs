@@ -84,6 +84,7 @@ function route(request) {
     routeSelection: url.searchParams.get("routeSelection") === "1",
     routeRecheck: url.searchParams.get("routeRecheck") === "2",
     routeInputMirror: url.searchParams.get("routeInputMirror") === "1",
+    routeRecovery: url.searchParams.get("routeRecovery") === "1",
     routeInputAssist: url.searchParams.get("routeInputAssist") === "1",
     inputStats: url.searchParams.get("inputStats") === "1",
     inputProtocol: url.searchParams.get("inputProtocol") === "1" ? 1 : 0,
@@ -191,6 +192,8 @@ function selectRoute(room, route, reason, choice) {
   room.activeSelection = choice && { round: choice.round, path: choice.path, backup: choice.backup,
     inputAssist: choice.inputAssist, ready: choice.ready };
   const seats = [...room.seats];
+  if (choice?.path === "direct" && room.inputProtocol === 1 && seats.every(s => s.routeRecovery))
+    room.activeSelection.directRescue = true;
   const details = room.negotiation && {
     negotiationStartedAt: room.negotiation.startedAt,
     negotiationMs: Date.now() - room.negotiation.startedAt,
@@ -358,9 +361,9 @@ function renewHeartbeat(room, seat) {
   }, heartbeatTimeoutMs);
 }
 
-function assistInputs(room, receiver) {
+function assistInputs(room, receiver, retry = false) {
   const active = room.activeSelection;
-  const start = !active.extraTurn;
+  const start = retry || !active.extraTurn;
   active.extraTurn = true;
   const now = Date.now();
   for (const [index, peer] of [...room.seats].entries()) {
@@ -370,7 +373,7 @@ function assistInputs(room, receiver) {
     // port, even when 443 is filtered or the original NAT mapping is gone.
     sendRoute(peer, {
       type: "input-assist", round: active.round, path: "turn443", split: peer !== receiver,
-      iceServers: start ? [
+      attempt: active.attempt, iceServers: start ? [
         ...turnIceServers(room.id, index, 443, now),
         ...turnIceServers(room.id, index, 3478, now),
       ] : undefined,
@@ -378,7 +381,7 @@ function assistInputs(room, receiver) {
   }
   console.log(JSON.stringify({ event: "netplay_input_assist", archiveVersionId: room.pool.id,
     roomId: room.id, round: active.round, receiver: receiver?.seatNumber, start,
-    reason: receiver ? "input_gaps" : "backup_closed", ports: [443, 3478] }));
+    reason: retry ? "assist_retry" : receiver ? "input_gaps" : "backup_closed", ports: [443, 3478] }));
 }
 
 function receiveText(room, seat, data) {
@@ -437,7 +440,7 @@ function receiveText(room, seat, data) {
     if (diagnostic) console.log(JSON.stringify({
       ...diagnostic, event: "netplay_stall", archiveVersionId: room.pool.id, roomId: room.id,
       seat: seat.seatNumber, platform: seat.platform,
-      route: flow ? "hong_kong_websocket" : turnPort ? "hong_kong_turn_udp" : room.route,
+      route: flow && !selection?.directRescue ? "hong_kong_websocket" : turnPort ? "hong_kong_turn_udp" : room.route,
       path: selection?.path, backup: selection?.backup,
       inputAssist: selection?.inputAssist, extraTurn: selection?.extraTurn,
       ...(flow && { relayIngressMaxGapMs: flow.peak, relayIngressGaps100: flow.gaps,
@@ -490,6 +493,17 @@ function receiveText(room, seat, data) {
       if (message.type === "input-gaps" && !seat.requestedInputPath) {
         assistInputs(room, seat);
         return;
+      }
+      if (extraTurn && message.attempt !== active.attempt) return;
+      if (extraTurn && message.type === "failed" && !active.retryPending &&
+          (active.attempt ?? 0) < 2 && [...room.seats].every(peer => peer.routeRecovery)) {
+        active.retryPending = true;
+        setTimeout(() => {
+          if (room.activeSelection !== active || room.seats.size !== 2) return;
+          active.retryPending = false;
+          active.attempt = (active.attempt ?? 0) + 1;
+          assistInputs(room, undefined, true);
+        }, active.attempt ? 3000 : 750).unref();
       }
       if (extraTurn && message.type === "signal" && message.value && typeof message.value === "object" &&
           Buffer.byteLength(data) <= 24_576) {
@@ -635,9 +649,12 @@ function attachRoomSocket(socket, room, seat) {
       send(other?.socket, data);
       return;
     }
-    const mirroredInput = (room.activeSelection?.backup || room.activeSelection?.inputAssist) && data.length >= 16 && data.length <= 272 &&
+    const rescue = room.activeSelection?.directRescue;
+    const mirroredInput = (rescue || room.activeSelection?.backup || room.activeSelection?.inputAssist) && data.length >= 16 && data.length <= 272 &&
       data.readUInt32LE(0) === 0x31504e49 && data.readInt32LE(4) > 0;
-    if (room.route !== "hong_kong_websocket" || room.seats.size !== 2 || !([4, 8, 12].includes(data.length) || mirroredInput)) return;
+    if (room.seats.size !== 2 || (room.route === "hong_kong_websocket"
+      ? !([4, 8, 12].includes(data.length) || mirroredInput)
+      : !(rescue && mirroredInput))) return;
     if (data.length === 12 && data.readInt32LE(4) === -1) {
       (room.ready ??= new Map()).set(seat, data);
       forwardMatchReady(room);
@@ -667,10 +684,10 @@ function attachRoomSocket(socket, room, seat) {
   });
 }
 
-function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
+function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
   const room = pool.rooms.get(roomId) ?? { id: roomId, pool, seats: new Set(), forwarded: 0,
     password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text), (match, phase) => recheckDirect(room, match, phase)) };
-  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
+  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
   pool.rooms.set(roomId, room);

@@ -82,9 +82,11 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 
 支持单向补发的 Player 在自动选线时声明 `routeInputAssist=1`。仅当两席都支持该能力、双路与 INP1，且最终选中 WebSocket 时，香港房间才在 `commit` 中附带 `inputAssist`。值为 `direct` 时保留双方已连通的直连作为额外输入路径，`standby` 时没有这个副本。房间控制、开局与结算仍沿用原路径。后台复测使用自己的连接，不替换当前输入通道。只升级一端或只升级房间服务时，不启用额外路径。
 
-某端首次出现至少 100 ms 的输入交付间隔后，若 5 秒内累计达到 3 次，该端可请求 `input-gaps`。房间为两席协商一条独立的 TURN 连接，每席均可用 UDP 443 或 UDP 3478 重新申请转发地址，两端不必选中同一端口。仅向报告间隔的接收端发送时，才交替使用两条可用的 TURN 通道，每包保留未确认的输入历史。
+两席都声明 `routeRecovery=1` 且使用 INP1 时，香港房间在选中直连后下发 `directRescue`。有未确认输入且确认进度停止 150 ms（首个确认前 500 ms）时，发送端同时通过 WebSocket 补发输入历史。最后一次触发后保留副本 1.5 秒。接收端按帧号去重。房间主选线仍为直连，香港入口只统计补发期间的 WebSocket 副本，不可用副本之间的间隔推断直连质量。
 
-如果原 TURN 连接先关闭，房间立即启动同一套协商，双方均可接替传送，不等到进入对局或出现 3 次间隔。同一配对只发起一次额外连接，连战时继续沿用。协商期间不等待，WebSocket 始终保留完整副本。额外通道不承担控制重连。沿用现有端口、凭据和客户端协议。
+主选 WebSocket 时，若 5 秒内累计出现 3 次至少 100 ms 的交付间隔，或开始发送输入后连续 250 ms 未交付新帧，接收端可请求 `input-gaps`。房间为两席协商一条独立的 TURN 连接，每席均可用 UDP 443 或 UDP 3478 重新申请转发地址，两端不必选中同一端口。仅向报告间隔的接收端发送时，才交替使用两条可用的 TURN 通道，每包保留未确认的输入历史。
+
+如果原 TURN 连接先关闭，房间立即启动同一套协商，双方均可接替传送，不等到进入对局或出现 3 次间隔。同一配对连战时沿用额外连接。双方支持 `routeRecovery` 时，额外连接失败可在 750 ms 和 3 秒后各重试一次。每轮只发起一次重试，旧轮次的信令不再转发。协商期间不等待，WebSocket 始终保留完整副本。额外通道不承担控制重连。沿用现有端口、凭据和客户端协议。
 
 排查时按同一对局的发送方向对齐，不能把不同设备的绝对时钟直接相减。诊断快照里的最大值可能来自不同时刻。界面继续显示原有探针 RTT。
 
@@ -94,6 +96,7 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 | 香港房间 | `relayIngressGaps100`、`relayIngressMaxGapMs` | 该席经 WebSocket 发来且推进帧号的输入，间隔达到 100 ms 的次数和最长间隔 |
 | 香港房间 | `relayForwardPeakBytes` | 将这些新输入转给对手前，目标 WebSocket 发送队列的字节数峰值 |
 | 接收端 | `inputMaxRtcHandoffMs` | 宿主收到带输入的 RTC 消息后，交给游戏 Worker 的最长耗时 |
+| 接收端 | `inputSilenceMs` | 采样时距离上一次交付连续输入的时间，尚未恢复的断流也可见 |
 | 接收端 | `inputGaps100`、`inputMaxGapMs` | 将连续帧交给播放器时，相邻批次间隔至少 100 ms 的次数和最长间隔 |
 | 接收端 | `inputViaSocket`、`inputViaDirect`、`inputViaTurn`、`inputViaTurn443` | 各路径最先送达且已交付的帧数，不包含结算修复帧。每包可能包含多帧 |
 | 发送端 | `inputAckOnly`、`inputAckRttMs` | 单发确认的次数，以及最新确认帧从生成到收到确认的耗时。后者包括对端等待捎带确认的时间 |
