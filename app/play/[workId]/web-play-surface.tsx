@@ -1,9 +1,9 @@
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Button } from "@/app/components/ui/button";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Settings2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Camera, Settings2, ArrowBigUp } from "lucide-react";
 import type { KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { changeCustomKey, defaultControlLayouts, getControlLabel, getLayoutControlIds, isCustomControlId } from "./web-play-controls-preferences";
+import { changeCustomKey, defaultControlLayouts, getControlLabel, getLayoutControlIds, isActionId, isCustomControlId } from "./web-play-controls-preferences";
 import type { ControlId, ControlLayout, ControlPlacement, DisplayOrientation } from "./web-play-controls-preferences";
 import { WebPlayLayoutEditor } from "./web-play-layout-editor";
 import type { PlayerButton, PlayerSession } from "./web-play-player";
@@ -15,12 +15,13 @@ type Props = {
   orientation: DisplayOrientation;
   rotation: number;
   layout: ControlLayout;
+  resetLayout?: ControlLayout;
   onSaveLayout: (orientation: DisplayOrientation, layout: ControlLayout) => void;
   touchEnabled: boolean;
   onTouchEnabledChange: (enabled: boolean) => void;
   onCaptureScreenshot: () => void;
   captureDisabled: boolean;
-  playerRef: RefObject<PlayerSession | null>;
+  playerRef: RefObject<Pick<PlayerSession, "ready" | "setButtonPressed"> | null>;
   playerHostRef: RefObject<HTMLDivElement | null>;
   toolbar: ReactNode;
   placeholder: ReactNode;
@@ -41,7 +42,7 @@ type Point = { x: number; y: number };
 type DragTarget = ControlId | "screen";
 
 export function WebPlaySurface({
-  mobile, immersive, running = false, orientation, rotation, layout, onSaveLayout,
+  mobile, immersive, running = false, orientation, rotation, layout, resetLayout, onSaveLayout,
   playerRef, playerHostRef, toolbar, placeholder, feedback, onCaptureScreenshot, captureDisabled,
   touchEnabled, onTouchEnabledChange,
 }: Props) {
@@ -108,6 +109,7 @@ export function WebPlaySurface({
   const [held, setHeld] = useState<Set<PlayerButton>>(new Set());
   const heldRef = useRef(new Set<PlayerButton>());
   const pointersRef = useRef(new Map<number, { buttons: PlayerButton[]; element: HTMLElement }>());
+  const placedRef = useRef<Partial<Record<ControlId, Point>>>({});
   const travelRef = useRef<Partial<Record<DragTarget, Point>>>({});
   const dragRef = useRef<{
     pointerId: number; target: DragTarget; element: HTMLElement;
@@ -126,11 +128,11 @@ export function WebPlaySurface({
       if (!next.has(key)) playerRef.current?.setButtonPressed(key, false);
     }
     for (const key of next) {
-      if (!heldRef.current.has(key)) playerRef.current?.setButtonPressed(key, true, isCustomControlId(key) ? layout.customKeys[key] : undefined);
+      if (!heldRef.current.has(key)) playerRef.current?.setButtonPressed(key, true, isCustomControlId(key) ? layout.customKeys[key] : isActionId(key) ? layout.actionKeys?.[key] : undefined);
     }
     heldRef.current = next;
     setHeld(next);
-  }, [playerRef, layout.customKeys]);
+  }, [playerRef, layout.customKeys, layout.actionKeys]);
 
   const releaseInput = useCallback(() => {
     const pointers = [...pointersRef.current.entries()];
@@ -189,7 +191,7 @@ export function WebPlaySurface({
       : rotation === -90 ? ["left", "top", "right", "bottom"]
         : ["top", "right", "bottom", "left"];
     ["top", "right", "bottom", "left"].forEach((edge, index) => {
-      surface.style.setProperty(`--play-safe-${edge}`, `env(safe-area-inset-${edges[index]}, 0px)`);
+      surface.style.setProperty(`--play-safe-${edge}`, `max(env(safe-area-inset-${edges[index]}, 0px), var(--container-safe-${edges[index]}, 0px))`);
     });
     if (!showControls) return;
     const fit = () => {
@@ -206,7 +208,7 @@ export function WebPlaySurface({
         const id = element.dataset.playControl as ControlId;
         const control = positions.buttons[id];
         const base = baseSize * control.size;
-        const pill = id === "shift" || id === "menu" || id === "debug" || id === "highlight" || id === "log";
+        const pill = (id === "shift" && !positions.actionKeys) || id === "menu" || id === "debug" || id === "highlight" || id === "log";
         const desiredWidth = base * (id === "dpad" ? 2.7 : pill ? 1.55 : 1);
         const desiredHeight = base * (id === "dpad" ? 2.7 : pill ? 0.72 : 1);
         const fitScale = desiredWidth && desiredHeight ? Math.min(1, width / desiredWidth, height / desiredHeight) : 1;
@@ -214,8 +216,21 @@ export function WebPlaySurface({
         const controlHeight = desiredHeight * fitScale;
         const travel = { x: Math.max(0, width - controlWidth), y: Math.max(0, height - controlHeight) };
         travelRef.current[id] = travel;
-        element.style.setProperty("--control-x", `${control.x * travel.x}px`);
-        element.style.setProperty("--control-y", `${control.y * travel.y}px`);
+        let { x, y } = control;
+        const initial = resetLayout?.buttons[id];
+        // Anchor A and Shift on the right edge, with B one triangle altitude to their left.
+        if (positions.actionKeys && isActionId(id) && initial && x === initial.x && y === initial.y) {
+          const side = baseSize * 1.4;
+          const right = width - baseSize * .65;
+          const bottom = height - baseSize * .8;
+          const cx = id === "cancel" ? right - side * Math.sqrt(3) / 2 : right;
+          const cy = bottom - (id === "decision" ? side : id === "cancel" ? side / 2 : 0);
+          x = clampPosition((cx - controlWidth / 2) / (travel.x || 1));
+          y = clampPosition((cy - controlHeight / 2) / (travel.y || 1));
+        }
+        placedRef.current[id] = { x, y };
+        element.style.setProperty("--control-x", `${x * travel.x}px`);
+        element.style.setProperty("--control-y", `${y * travel.y}px`);
         element.style.setProperty("--control-width", `${controlWidth}px`);
         element.style.setProperty("--control-height", `${controlHeight}px`);
         element.style.setProperty("--control-opacity", String(control.opacity));
@@ -228,7 +243,7 @@ export function WebPlaySurface({
     observer.observe(area);
     if (toolbarRef.current) observer.observe(toolbarRef.current);
     return () => observer.disconnect();
-  }, [showControls, portrait, rotation, positions]);
+  }, [showControls, portrait, rotation, positions, resetLayout]);
 
   function localPoint(event: PointerEvent<HTMLElement>): Point {
     return rotation === 90 ? { x: event.clientY, y: -event.clientX }
@@ -313,7 +328,7 @@ export function WebPlaySurface({
           dragRef.current = {
             pointerId: event.pointerId, target, element: event.currentTarget,
             start: localPoint(event),
-            position: target === "screen" ? { x: 0, y: positions.screen } : positions.buttons[target],
+            position: target === "screen" ? { x: 0, y: positions.screen } : placedRef.current[target] ?? positions.buttons[target],
             travel: travelRef.current[target] ?? { x: 0, y: 0 },
           };
         }}
@@ -338,7 +353,10 @@ export function WebPlaySurface({
           const dx = event.key === "ArrowLeft" ? -0.02 : event.key === "ArrowRight" ? 0.02 : 0;
           const dy = event.key === "ArrowUp" ? -0.02 : event.key === "ArrowDown" ? 0.02 : 0;
           if (target === "screen") setDraft((current) => current && { ...current, screen: clampPosition(current.screen + dy) });
-          else updateControl(target, { x: clampPosition(positions.buttons[target].x + dx), y: clampPosition(positions.buttons[target].y + dy) });
+          else {
+            const point = placedRef.current[target] ?? positions.buttons[target];
+            updateControl(target, { x: clampPosition(point.x + dx), y: clampPosition(point.y + dy) });
+          }
         }}
         type="button"
         variant="outline"
@@ -372,7 +390,7 @@ export function WebPlaySurface({
         {immersive ? placeholder : null}
 
         {showControls ? getLayoutControlIds(positions).filter((id) => positions.buttons[id].visible).map((id) => {
-          const DirectionIcon = directions.find(({ key }) => key === id)?.Icon;
+          const DirectionIcon = isActionId(id) && positions.actionKeys?.[id] === "ShiftLeft" ? ArrowBigUp : directions.find(({ key }) => key === id)?.Icon;
           const label = getControlLabel(positions, id, locale);
           return (
             <div
@@ -428,7 +446,7 @@ export function WebPlaySurface({
                 <Button
                   {...inputProps(id)}
                   aria-label={id === "decision" ? t("play.touch.decision") : id === "cancel" ? t("play.touch.cancel") : label}
-                  className={`${controlButtonClass} ${DirectionIcon ? "rounded-sm" : ""} text-(length:--control-font-size) opacity-(--control-opacity)`}
+                  className={`${controlButtonClass} ${DirectionIcon && !isActionId(id) ? "rounded-sm" : ""} text-(length:--control-font-size) opacity-(--control-opacity)`}
                   type="button"
                   variant="outline"
                 >{DirectionIcon ? <DirectionIcon aria-hidden /> : label}</Button>
@@ -441,10 +459,10 @@ export function WebPlaySurface({
         {immersive && (toolbar || showControls) ? (
           <div
             className={`${editing ? "pointer-events-none invisible " : ""}${showControls
-              ? portrait
+              ? portrait && !layout.actionKeys
                 ? "absolute right-0 top-0 z-30 flex max-w-full flex-wrap justify-end gap-2"
                 : "absolute left-0 top-0 z-30 flex flex-col items-start gap-1"
-              : "absolute right-3 top-3 z-30 flex flex-wrap justify-end gap-2"}`}
+              : layout.actionKeys ? "absolute left-3 top-3 z-30 flex gap-2" : "absolute right-3 top-3 z-30 flex flex-wrap justify-end gap-2"}`}
             ref={toolbarRef}
           >
             {!mobile && running ? (
@@ -467,7 +485,7 @@ export function WebPlaySurface({
             onCancel={() => finishEditing()}
             onChange={updateControl}
             onCustomKeyChange={(id, code) => setDraft((current) => current && changeCustomKey(current, id, code))}
-            onReset={() => { setSelected("decision"); setDraft(defaultControlLayouts[orientation]); }}
+            onReset={() => { setSelected("decision"); setDraft(resetLayout ?? defaultControlLayouts[orientation]); }}
             onSave={() => finishEditing(true)}
             onSelect={setSelected}
             onSplitDpadChange={(splitDpad) => {

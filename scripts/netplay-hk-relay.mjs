@@ -13,7 +13,7 @@ import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netp
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
 const origin = process.env.NETPLAY_SITE_ORIGIN ?? "https://staging.viprpg.org";
 const toyOrigin = "https://www.bilibilitoy.com";
-const toySpacePath = Number(process.env.NETPLAY_TOY_SPACE_PATH);
+const toyPaths = (process.env.NETPLAY_TOY_SPACE_PATH ?? "").split(",").map(Number);
 const turnHost = process.env.NETPLAY_TURN_HOST ?? "netplay-hk-staging.viprpg.org";
 const defaultAvatar = "/icon/alex.png";
 const spacePathId = Number(process.env.NETPLAY_SPACE_PATH ?? process.env.NETPLAY_ARCHIVE_VERSION);
@@ -33,6 +33,7 @@ const spaces = new Map(spacePathIds.map(id => [id, Object.fromEntries(
   [["relay"], ["direct"], ["turn", 3478], ["turn443", 443], ["auto"]].map(([mode, turnPort]) =>
     [mode, { id, mode, turnPort, rooms: new Map(), directory: new Map() }]),
 )]));
+const toySpaces = new Map([...spaces].filter(([id]) => toyPaths.includes(id)));
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64, perMessageDeflate: false });
 const rtcWss = new WebSocketServer({ noServer: true, maxPayload: 50_000, perMessageDeflate: false });
 const heartbeatIntervalMs = 5_000;
@@ -65,11 +66,11 @@ function route(request) {
     const actual = Buffer.from(signature, "base64url");
     const expected = createHmac("sha256", identityKey).update(payload).digest();
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
-    const [expires, signedSpacePath, name, avatar, userId, workId, , spaceId, ruleset] =
+    const [expires, signedSpacePath, name, avatar, userId, workId, , spaceId, ruleset, source] =
       JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (signedSpacePath !== pool.id || expires <= Date.now()) return;
     if (name) identity = { name, avatar };
-    account = { userId, workId, spaceId, ruleset };
+    account = { userId, workId, spaceId, ruleset, toy: source === "toy" };
   }
   const agent = request.headers["user-agent"] ?? "";
   const recording = url.searchParams.get("recording");
@@ -139,7 +140,23 @@ function publishDirectory(pool) {
   }
 }
 
-function watchDirectory(socket, { pool, identity }) {
+// Replace the signed presentation on this connection only. Never change an
+// existing participant ID, match grants, route negotiation or input channels.
+function updateToyIdentity(text, pool, identity, account) {
+  if (!account?.toy || !toySpaces.has(pool.id) || !text.startsWith("toy:profile:")) return false;
+  const target = route({ url: text.slice("toy:profile:".length), headers: {} });
+  if (target?.pool !== pool || !target.directory || !target.account?.toy ||
+      target.account.workId !== account.workId || target.account.spaceId !== account.spaceId ||
+      target.account.ruleset !== account.ruleset ||
+      (account.userId !== null && target.account.userId !== account.userId)) return true;
+  account.userId = target.account.userId;
+  delete identity.guest;
+  Object.assign(identity, target.identity);
+  publishDirectory(pool);
+  return true;
+}
+
+function watchDirectory(socket, { pool, identity, account }) {
   const { directory } = pool;
   directory.set(socket, identity);
   // Browsers answer control frames even when the game isn't polling the lobby.
@@ -153,7 +170,10 @@ function watchDirectory(socket, { pool, identity }) {
     }
   }, heartbeatIntervalMs);
   socket.on("message", (data, binary) => {
-    if (!binary && data.toString() === "directory:ping") send(socket, "directory:pong");
+    if (binary) return;
+    const message = data.toString();
+    if (message === "directory:ping") send(socket, "directory:pong");
+    else updateToyIdentity(message, pool, identity, account);
   });
   socket.on("close", () => {
     clearInterval(heartbeat);
@@ -606,7 +626,8 @@ function attachRoomSocket(socket, room, seat) {
   socket.on("message", (data, binary) => {
     if (!room.seats.has(seat) || seat.socket !== socket) return;
     if (!binary) {
-      receiveText(room, seat, data.toString());
+      const text = data.toString();
+      if (!updateToyIdentity(text, room.pool, seat.identity, seat.account)) receiveText(room, seat, text);
       return;
     }
     const other = [...room.seats].find(player => player !== seat);
@@ -746,15 +767,15 @@ function json(response, body, corsOrigin = origin) {
 }
 
 const server = createServer(async (request, response) => {
-  const fromToy = request.headers.origin === toyOrigin && spaces.has(toySpacePath);
+  const fromToy = request.headers.origin === toyOrigin && toySpaces.size > 0;
   if (request.method === "GET" && request.url === "/healthz") {
     json(response, { ok: true, route: "hong_kong_websocket", direct: true, turnUdp: Boolean(turnKey), roomPassword: true,
       archiveVersionId: spacePathId, spacePathIds, profileIdentity: Boolean(identityKey) });
   } else if (request.headers.origin && request.headers.origin !== origin && !fromToy) {
     response.writeHead(403).end();
   } else if (request.method === "GET" && (request.url === defaultAvatar ||
-      /^\/api\/media\/blobs\/[a-f0-9]{64}$/.test(request.url) &&
-      (fromToy ? [spaces.get(toySpacePath)] : [...spaces.values()]).some(pools => Object.values(pools).some(({ directory, rooms }) =>
+      /^\/api\/(?:media\/blobs|toy\/gyokuro-netplay\/portrait)\/[a-f0-9]{64}$/.test(request.url) &&
+      [...(fromToy ? toySpaces : spaces).values()].some(pools => Object.values(pools).some(({ directory, rooms }) =>
         [...directory.values()].some(identity => identity.avatar === request.url) ||
         [...rooms.values()].some(({ seats }) => [...seats].some(({ identity }) => identity.avatar === request.url)))))) {
     const upstream = await fetch(origin + request.url, { signal: AbortSignal.timeout(8_000) }).catch(() => null);
@@ -766,7 +787,7 @@ const server = createServer(async (request, response) => {
     }
     response.writeHead(200, {
       "Content-Type": contentType,
-      "Cache-Control": "public, max-age=300",
+      "Cache-Control": request.url.startsWith("/api/toy/") ? "no-store" : "public, max-age=300",
       "Access-Control-Allow-Origin": fromToy ? toyOrigin : origin,
       Vary: "Origin",
       "X-Content-Type-Options": "nosniff",
@@ -774,7 +795,7 @@ const server = createServer(async (request, response) => {
     await pipeline(Readable.fromWeb(upstream.body), response).catch(() => {});
   } else if (request.method === "GET") {
     const target = route(request);
-    if (fromToy && (target?.pool.id !== toySpacePath || !target.account)) {
+    if (fromToy && (!target?.account || !toySpaces.has(target.pool.id))) {
       response.writeHead(403).end();
       return;
     }
@@ -809,7 +830,7 @@ function joinError(target, code) {
 server.on("upgrade", (request, socket, head) => {
   const target = route(request);
   const originAllowed = request.headers.origin === origin ||
-    (request.headers.origin === toyOrigin && target?.pool.id === toySpacePath && target.account);
+    (request.headers.origin === toyOrigin && target?.account && toySpaces.has(target.pool.id));
   const room = target?.pool.rooms.get(target.roomId);
   const resume = target?.resume && canResumeControl(room) &&
     [...room.seats].find(seat => seat.resumeToken === target.resume &&
@@ -831,7 +852,7 @@ server.on("upgrade", (request, socket, head) => {
     socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     return;
   }
-  const handler = target.pool.mode === "relay" && !target.diagnostics ? wss : rtcWss;
+  const handler = target.pool.mode === "relay" && !target.diagnostics && !target.account?.toy ? wss : rtcWss;
   handler.handleUpgrade(request, socket, head, client => {
     client.on("error", () => client.terminate());
     if (target.directory) watchDirectory(client, target);

@@ -61,3 +61,56 @@ export function isCustomKeyboardCode(value: unknown): value is string {
   return typeof value === "string" && Object.hasOwn(keyboardKeys, value)
     && !keyboardKeys[value].unsupported && !reservedKeyboardCodes.has(value);
 }
+
+const playerButtons = {
+  up: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+  down: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+  left: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
+  right: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
+  decision: { key: "z", code: "KeyZ", keyCode: 90 },
+  cancel: { key: "x", code: "KeyX", keyCode: 88 },
+  shift: { key: "Shift", code: "ShiftLeft", keyCode: 16 },
+  menu: { key: "F1", code: "F1", keyCode: 112 },
+  debug: { key: "F9", code: "F9", keyCode: 120 },
+  highlight: { key: "e", code: "KeyE", keyCode: 69 },
+  log: { key: "`", code: "Backquote", keyCode: 192 },
+  fastForward3: { key: "f", code: "KeyF", keyCode: 70 },
+  fastForward10: { key: "g", code: "KeyG", keyCode: 71 },
+  digit1: { key: "1", code: "Digit1", keyCode: 49 },
+  digit2: { key: "2", code: "Digit2", keyCode: 50 },
+  digit3: { key: "3", code: "Digit3", keyCode: 51 },
+  digit4: { key: "4", code: "Digit4", keyCode: 52 },
+} as const;
+
+export type PlayerButton = keyof typeof playerButtons;
+
+export function createPlayerButtons(frame: HTMLIFrameElement, signal: AbortSignal) {
+  const heldButtons = new Map<PlayerButton, { key: string; code: string; keyCode: number; location?: number }>();
+  function setButtonPressed(button: PlayerButton, pressed: boolean, code?: string) {
+    if (signal.aborted || heldButtons.has(button) === pressed) return;
+    const playerWindow = frame.contentWindow as (Window & typeof globalThis) | null;
+    const canvas = frame.contentDocument?.querySelector("canvas");
+    if (!playerWindow || !canvas) return;
+    const key: { key: string; code: string; keyCode: number; location?: number } | undefined = heldButtons.get(button) ?? (code ? keyboardKeys[code] : playerButtons[button]);
+    if (!key) return;
+    if (pressed) heldButtons.set(button, key);
+    else heldButtons.delete(button);
+    const modifierHeld = (name: string) => [...heldButtons.values()].some((held) => held.key === name);
+    // The host forwards this document's key events to the engine Worker.
+    canvas.dispatchEvent(new playerWindow.KeyboardEvent(pressed ? "keydown" : "keyup", {
+      ...key,
+      which: key.keyCode,
+      location: key.location ?? (button === "shift" ? 1 : 0),
+      shiftKey: modifierHeld("Shift"),
+      ctrlKey: modifierHeld("Control"),
+      altKey: modifierHeld("Alt"),
+      bubbles: true,
+      cancelable: true,
+    }));
+  }
+
+  function releaseButtons() {
+    for (const button of heldButtons.keys()) setButtonPressed(button, false);
+  }
+  return { setButtonPressed, releaseButtons };
+}

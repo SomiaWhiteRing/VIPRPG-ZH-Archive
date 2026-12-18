@@ -1,6 +1,8 @@
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import tailwind from "@tailwindcss/postcss";
 import { unzipSync } from "fflate";
 import { easyRpgConfigArguments } from "../lib/archive/easyrpg-config.ts";
 import { productionNetplayHongKongWork, productionNetplaySiteOrigin, stagingNetplaySiteOrigin } from "../lib/archive/netplay-ingress.ts";
@@ -36,6 +38,11 @@ if (!zip.ok) throw new Error(`读取游戏归档失败：HTTP ${zip.status}`);
 const data = unzipSync(new Uint8Array(await zip.arrayBuffer()), {
   filter: ({ name }) => !name.endsWith("/") && !/\.(exe|dll)$/i.test(name) && !shouldSkipWebPlayLocalWrite(name),
 });
+const rules = Buffer.from(data["GyokuroRules.ini"]).toString("utf8");
+const recordingMaps = Object.fromEntries([...rules.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [map, Number(stage)]));
+if (!metadata.easyRpg.netplaySlots?.length || rules.match(/^Main=([^\r\n]+)/m)?.[1] !== metadata.easyRpg.defaultNetplaySlot) {
+  throw new Error("联机默认版本与游戏规则不一致");
+}
 const paths = Object.keys(data);
 const files = [], parts = [];
 let offset = 0;
@@ -61,7 +68,22 @@ const assets = join(output, release);
 const template = join(root, "toy", "gyokuro");
 const entry = await readFile(join(template, "index.html"), "utf8");
 await writeFile(join(output, "index.html"), entry.replaceAll('="./', `="./${release}/`));
-await cp(template, assets, { recursive: true, filter: path => basename(path) !== "index.html" });
+await cp(template, assets, { recursive: true, filter: path => !["index.html", "surface.tsx", "surface.css"].includes(basename(path)) });
+await build({
+  configFile: false, root: template, publicDir: false, base: "./",
+  resolve: { alias: { "@": root } },
+  css: { postcss: { plugins: [tailwind()] } },
+  define: { "process.env.NODE_ENV": '"production"' },
+  build: {
+    outDir: assets, emptyOutDir: false, target: "es2022",
+    rolldownOptions: {
+      onwarn(warning, warn) {
+        if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning);
+      },
+    },
+    lib: { entry: join(template, "surface.tsx"), formats: ["es"], fileName: () => "surface.js", cssFileName: "surface" },
+  },
+});
 const runtimePath = join(root, "public", "play", "runtime", "easyrpg", runtime.version);
 const targetRuntime = join(assets, "runtime");
 for (const name of await readdir(runtimePath)) {
@@ -72,7 +94,7 @@ await cp(join(root, "scripts", "easyrpg-game-services.js"), join(targetRuntime, 
 await cp(join(root, "public", "icon", "alex.png"), join(targetRuntime, "alex.png"));
 await writeFile(join(assets, "game.data"), Buffer.concat(parts, offset));
 await writeFile(join(assets, "config.js"), `export default ${JSON.stringify({
-  siteOrigin: origin,
+  siteOrigin: origin, workId, recordingMaps, defaultSlot: metadata.easyRpg.defaultNetplaySlot,
   archiveVersionId: metadata.archiveVersionId,
   arguments: [...easyRpgConfigArguments(metadata.easyRpg), "--skip-logo"],
   game: { files },

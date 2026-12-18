@@ -22,7 +22,7 @@ async function readAdminSummary(
   const row = await database
     .prepare(
       `SELECT
-       (SELECT COUNT(*) FROM users) AS users,
+       (SELECT COUNT(*) FROM users WHERE external_auth_id NOT GLOB 'toy-gyokuro:*') AS users,
        (SELECT COUNT(*) FROM works) AS works,
        (SELECT COUNT(*) FROM archive_versions) AS archive_versions,
        blob_totals.count AS blobs,

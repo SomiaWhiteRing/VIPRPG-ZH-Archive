@@ -27,6 +27,7 @@
     "documents/**/*.tsx",
     "lib/**/*.ts",
     "scripts/**/*.ts",
+    "toy/**/*.tsx",
     "scripts/**/*.mjs",
     "tools/**/*.ts",
     "worker/**/*.mjs",

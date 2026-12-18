@@ -4,8 +4,8 @@ import { Input } from "@/app/components/ui/input";
 import * as Dialog from "@/app/components/ui/dialog";
 import { Check, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import { customControlIds, getControlLabel, getLayoutControlIds, isCustomControlId } from "./web-play-controls-preferences";
-import type { ControlId, ControlLayout, ControlPlacement, CustomControlId, DisplayOrientation } from "./web-play-controls-preferences";
+import { customControlIds, getControlLabel, getLayoutControlIds, isActionId, isCustomControlId } from "./web-play-controls-preferences";
+import type { ControlId, ControlLayout, ControlPlacement, ActionId, CustomControlId, DisplayOrientation } from "./web-play-controls-preferences";
 import { WebPlayKeyboard } from "./web-play-keyboard";
 import { reservedKeyboardCodes } from "./web-play-keyboard-keys";
 
@@ -17,7 +17,7 @@ type Props = {
   touchEnabled: boolean;
   onTouchEnabledChange: (enabled: boolean) => void;
   onSplitDpadChange: (split: boolean) => void;
-  onCustomKeyChange: (id: CustomControlId, code: string) => void;
+  onCustomKeyChange: (id: CustomControlId | ActionId, code: string) => void;
   onSelect: (id: ControlId) => void;
   onChange: (id: ControlId, change: Partial<ControlPlacement>) => void;
   onReset: () => void;
@@ -46,7 +46,9 @@ export function WebPlayLayoutEditor({ orientation, layout, selected, dragging, t
 
   const control = layout.buttons[selected];
   const label = getControlLabel(layout, selected, locale);
-  const disabledCodes = new Set([...reservedKeyboardCodes, ...customControlIds.filter((id) => id !== selected).map((id) => layout.customKeys[id])]);
+  const binding = isCustomControlId(selected) ? layout.customKeys[selected]
+    : isActionId(selected) ? layout.actionKeys?.[selected] : undefined;
+  const disabledCodes = layout.actionKeys ? new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) : new Set([...reservedKeyboardCodes, ...customControlIds.filter((id) => id !== selected).map((id) => layout.customKeys[id])]);
   const panelPosition = orientation === "portrait"
     ? control.y < 0.5
       ? "bottom-0 left-0 right-0 mx-auto max-h-[calc(50%-0.5rem)] w-[min(20rem,100%)]"
@@ -113,7 +115,7 @@ export function WebPlayLayoutEditor({ orientation, layout, selected, dragging, t
             </span>
           </Button>
         ) : null}
-        {isCustomControlId(selected) ? (
+        {binding && (isCustomControlId(selected) || isActionId(selected)) ? (
           <Dialog.Root open={keyboardOpen} onOpenChange={setKeyboardOpen}>
             <Dialog.Trigger asChild>
               <Button className={buttonClass} size="sm" type="button" variant="outline">{t("play.touch.custom")}</Button>
@@ -124,12 +126,12 @@ export function WebPlayLayoutEditor({ orientation, layout, selected, dragging, t
                 <div className="mb-3 flex items-start justify-between gap-3">
                   <div>
                     <Dialog.Title>{t("play.touch.customTitle")}</Dialog.Title>
-                    <Dialog.Description className="mb-0 mt-1 text-xs text-muted">{t("play.touch.customHint")}</Dialog.Description>
+                    <Dialog.Description className="mb-0 mt-1 text-xs text-muted">{layout.actionKeys ? label : t("play.touch.customHint")}</Dialog.Description>
                   </div>
                   <Dialog.Close asChild><Button aria-label={t("play.touch.closeKeyboard")} size="icon" type="button" variant="outline"><X aria-hidden /></Button></Dialog.Close>
                 </div>
                 <div className="web-play-help-board overflow-x-auto">
-                  <WebPlayKeyboard disabledCodes={disabledCodes} onSelect={(code) => { onCustomKeyChange(selected, code); setKeyboardOpen(false); }} value={layout.customKeys[selected]} />
+                  <WebPlayKeyboard disabledCodes={disabledCodes} onSelect={(code) => { onCustomKeyChange(selected, code); setKeyboardOpen(false); }} value={binding} />
                 </div>
               </Dialog.Content>
             </Dialog.Portal>

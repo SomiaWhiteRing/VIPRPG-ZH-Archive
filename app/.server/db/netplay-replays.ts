@@ -8,6 +8,7 @@ export const REPLAY_PAGE_SIZE = 5;
 
 type ReplayRow = {
   id: string; started_at: number; favorite: number;
+  first_toy: number | null; second_toy: number | null;
   first_user_id: number | null; second_user_id: number | null;
   first_name: string; first_avatar: string | null; first_archive: number | null;
   second_name: string; second_avatar: string | null; second_archive: number | null;
@@ -18,13 +19,17 @@ type ReplayRow = {
 const replayColumns = `m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.start_json,m.revision,
     (f.match_id IS NOT NULL) AS favorite,
     a.user_id AS first_user_id,b.user_id AS second_user_id,
-    a.display_name AS first_name,ua.avatar_blob_sha256 AS first_avatar,a.archive_version_id AS first_archive,
-    b.display_name AS second_name,ub.avatar_blob_sha256 AS second_avatar,b.archive_version_id AS second_archive,
+    CASE WHEN ta.user_id IS NULL THEN a.display_name ELSE COALESCE(ta.nickname,ua.display_name) END AS first_name,
+    COALESCE(ta.avatar_sha256,ua.avatar_blob_sha256) AS first_avatar,ta.user_id AS first_toy,a.archive_version_id AS first_archive,
+    CASE WHEN tb.user_id IS NULL THEN b.display_name ELSE COALESCE(tb.nickname,ub.display_name) END AS second_name,
+    COALESCE(tb.avatar_sha256,ub.avatar_blob_sha256) AS second_avatar,tb.user_id AS second_toy,b.archive_version_id AS second_archive,
     CASE WHEN a.user_id=?1 THEN 1 WHEN b.user_id=?1 THEN 2 END AS viewer_seat`;
 const replaySeats = `JOIN netplay_match_seats a ON a.match_id=m.match_id AND a.seat=1
   JOIN netplay_match_seats b ON b.match_id=m.match_id AND b.seat=2`;
 const replayViewerJoins = `LEFT JOIN users ua ON ua.id=a.user_id
   LEFT JOIN users ub ON ub.id=b.user_id
+  LEFT JOIN toy_user_profiles ta ON ta.user_id=a.user_id
+  LEFT JOIN toy_user_profiles tb ON tb.user_id=b.user_id
   LEFT JOIN netplay_replay_favorites f ON f.user_id=?1 AND f.match_id=m.match_id`;
 const availableReplay = `NOT EXISTS (
   SELECT 1 FROM netplay_replay_recovery r WHERE r.match_id=m.match_id AND r.variables_json IS NULL
@@ -42,8 +47,8 @@ function replaySummary(row: ReplayRow, language: string) {
   return {
     id: row.id, startedAt: row.started_at, favorite: !!row.favorite,
     players: [
-      { name: displayName(row.first_name, row.first_user_id), avatar: getUserAvatarSrc(row.first_avatar) },
-      { name: displayName(row.second_name, row.second_user_id), avatar: getUserAvatarSrc(row.second_avatar) },
+      { name: displayName(row.first_name, row.first_user_id), avatar: row.first_toy && row.first_avatar ? `/api/toy/gyokuro-netplay/portrait/${row.first_avatar}` : getUserAvatarSrc(row.first_avatar) },
+      { name: displayName(row.second_name, row.second_user_id), avatar: row.second_toy && row.second_avatar ? `/api/toy/gyokuro-netplay/portrait/${row.second_avatar}` : getUserAvatarSrc(row.second_avatar) },
     ],
     terminal: terminal as [number, number, number],
     viewerSeat: row.viewer_seat,

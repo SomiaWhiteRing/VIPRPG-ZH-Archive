@@ -11,7 +11,12 @@ const defaultCustomKeys: Record<CustomControlId, string> = { digit1: "Digit1", d
 export const controlIds = ["dpad", ...directionControlIds, "decision", "cancel", "shift", "menu", "debug", "highlight", "log", "fastForward3", "fastForward10", "screenshot", ...customControlIds] as const;
 export type ControlId = typeof controlIds[number];
 export type ControlPlacement = { x: number; y: number; size: number; opacity: number; visible: boolean };
-export type ControlLayout = { screen: number; splitDpad: boolean; customKeys: Record<CustomControlId, string>; buttons: Record<ControlId, ControlPlacement> };
+export const actionDefaults = { decision: "KeyZ", cancel: "KeyX", shift: "ShiftLeft" };
+export type ActionId = keyof typeof actionDefaults;
+export function isActionId(id: string): id is ActionId {
+  return Object.hasOwn(actionDefaults, id);
+}
+export type ControlLayout = { actionKeys?: typeof actionDefaults; screen: number; splitDpad: boolean; customKeys: Record<CustomControlId, string>; buttons: Record<ControlId, ControlPlacement> };
 
 export const controlDefinitions = {
   dpad: { label: "十字键", defaultVisible: true },
@@ -40,6 +45,7 @@ export function isCustomControlId(id: string): id is CustomControlId {
 }
 
 export function getControlLabel(layout: ControlLayout, id: ControlId, locale: UiLocale = DEFAULT_UI_LOCALE): string {
+  if (layout.actionKeys && isActionId(id) && layout.actionKeys[id] !== actionDefaults[id]) return keyboardKeys[layout.actionKeys[id]].label;
   if (isCustomControlId(id)) return keyboardKeys[layout.customKeys[id]].label;
   if (id === "dpad" || id === "up" || id === "left" || id === "right" || id === "down" || id === "highlight" || id === "screenshot") {
     return translate(locale, `play.touch.${id}`);
@@ -47,7 +53,15 @@ export function getControlLabel(layout: ControlLayout, id: ControlId, locale: Ui
   return controlDefinitions[id].label;
 }
 
-export function changeCustomKey(layout: ControlLayout, id: CustomControlId, code: string): ControlLayout {
+export function changeCustomKey(layout: ControlLayout, id: CustomControlId | ActionId, code: string): ControlLayout {
+  if (isActionId(id)) {
+    if (!layout.actionKeys) return layout;
+    const keys = { ...layout.actionKeys };
+    const other = (Object.keys(keys) as ActionId[]).find(key => keys[key] === code);
+    if (other) keys[other] = keys[id];
+    keys[id] = code;
+    return { ...layout, actionKeys: keys };
+  }
   if (!isCustomKeyboardCode(code) || customControlIds.some((other) => other !== id && layout.customKeys[other] === code)) return layout;
   return { ...layout, customKeys: { ...layout.customKeys, [id]: code } };
 }
@@ -56,7 +70,7 @@ export function getLayoutControlIds(layout: ControlLayout): ControlId[] {
   return controlIds.filter((id) => {
     if (id === "dpad") return !layout.splitDpad;
     if (directionControlIds.some((direction) => direction === id)) return layout.splitDpad;
-    return true;
+    return !layout.actionKeys || isActionId(id);
   });
 }
 
@@ -111,7 +125,12 @@ const defaultPreferences: ControlsPreferences = {
 function readLayout(value: unknown, fallback: ControlLayout): ControlLayout {
   const record = asRecord(value);
   const buttons = asRecord(record.buttons);
+  const actions = asRecord(record.actionKeys);
+  const codes = Object.keys(actionDefaults).map(id => actions[id]);
   return {
+    ...(fallback.actionKeys && { actionKeys: new Set(codes).size === codes.length &&
+      codes.every(code => typeof code === "string" && Object.hasOwn(keyboardKeys, code) && !keyboardKeys[code].unsupported)
+      ? actions as typeof actionDefaults : fallback.actionKeys }),
     screen: readNumber(record.screen, fallback.screen, 0, 1),
     splitDpad: typeof record.splitDpad === "boolean" ? record.splitDpad : fallback.splitDpad,
     customKeys: readCustomKeys(record.customKeys, fallback.customKeys),
@@ -149,8 +168,8 @@ function readNumber(value: unknown, fallback: number, min: number, max: number) 
   return typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 }
 
-export function useWebPlayControlsPreferences() {
-  const [preferences, setPreferences] = useState(defaultPreferences);
+export function useWebPlayControlsPreferences(layouts = defaultControlLayouts) {
+  const [preferences, setPreferences] = useState({ ...defaultPreferences, layouts });
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -161,8 +180,8 @@ export function useWebPlayControlsPreferences() {
           orientation: value.orientation === "portrait" ? "portrait" : "landscape",
           touchEnabled: value.touchEnabled === true,
           layouts: {
-            portrait: readLayout(value.layouts?.portrait, defaultControlLayouts.portrait),
-            landscape: readLayout(value.layouts?.landscape, defaultControlLayouts.landscape),
+            portrait: readLayout(value.layouts?.portrait, layouts.portrait),
+            landscape: readLayout(value.layouts?.landscape, layouts.landscape),
           },
         });
       }
@@ -170,7 +189,7 @@ export function useWebPlayControlsPreferences() {
       // Unavailable storage or an invalid cache must not prevent playing.
     }
     setLoaded(true);
-  }, []);
+  }, [layouts]);
 
   useEffect(() => {
     if (!loaded) return;

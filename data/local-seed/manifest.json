@@ -3,9 +3,9 @@
   "capturedAt": "2026-10-03T17:08:34.857Z",
   "database": {
     "file": "data/local-seed/database.sqlite.gz",
-    "sha256": "dd2103bd011392ef65919e8d71fb01b925a5d5adf476e061ab4c5f24b161e93b",
+    "sha256": "32991c4ff75ad266543a1b236ce1c2e3baeea3b8b02164e5300bb74e32d1bdb6",
     "size": 15298560,
-    "gzipSha256": "99fe76ee65fe6b34e59348fe3f67832764f706e110497f6d95506d1babd3b921",
+    "gzipSha256": "8b742dd1d11a88e394bf35ad7672d77c7a0a3afb06eafc6442045ad1f43b5696",
     "tables": {
       "_cf_METADATA": 1,
       "archive_gc_cursors": 0,
@@ -43,7 +43,7 @@
       "counted_work_genres": 3,
       "creator_aliases": 6,
       "creators": 6,
-      "d1_migrations": 75,
+      "d1_migrations": 76,
       "default_face_emojis": 30,
       "direct_conversation_states": 0,
       "direct_conversations": 0,
@@ -107,6 +107,7 @@
       "tool_artifacts": 0,
       "tool_channels": 0,
       "tool_releases": 0,
+      "toy_user_profiles": 0,
       "translation_relations": 4,
       "user_block_settings": 0,
       "user_emoji_group_items": 0,

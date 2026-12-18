@@ -17,7 +17,7 @@ export async function readFollowSummary(runtime: AppRuntime, userId: number, vie
     (SELECT COUNT(*) FROM user_follows f JOIN users actor ON actor.id=f.follower_user_id AND actor.status='active' WHERE f.followed_user_id=u.id) AS follower_count,
     EXISTS(SELECT 1 FROM user_follows f WHERE f.follower_user_id=? AND f.followed_user_id=u.id) AS is_following,
     EXISTS(SELECT 1 FROM user_follows f WHERE f.follower_user_id=u.id AND f.followed_user_id=?) AS is_followed_by
-    FROM users u WHERE u.id=? AND u.status IN ('active','deleted')`).bind(viewer?.id ?? 0, viewer?.id ?? 0, userId)
+    FROM users u WHERE u.id=? AND u.external_auth_id NOT GLOB 'toy-gyokuro:*' AND u.status IN ('active','deleted')`).bind(viewer?.id ?? 0, viewer?.id ?? 0, userId)
     .first<{ status: "active" | "deleted"; following_count: number; follower_count: number; is_following: number; is_followed_by: number }>();
   if (!row) throw new HttpError(404, translate(runtime.uiLocale, "timeline.error.userNotFound"), undefined, "timeline.error.userNotFound");
   if (row.status === "deleted") return null;
@@ -41,7 +41,7 @@ export async function setUserFollow(runtime: AppRuntime, actorId: number, target
   if (following) {
     const [result] = await notificationBatch(runtime, [
       db.prepare(`INSERT INTO user_follows(follower_user_id,followed_user_id)
-      SELECT actor.id,target.id FROM users actor JOIN users target ON target.id=? AND target.status='active'
+      SELECT actor.id,target.id FROM users actor JOIN users target ON target.id=? AND target.status='active' AND target.external_auth_id NOT GLOB 'toy-gyokuro:*'
       WHERE actor.id=? AND actor.status='active' AND ${userPermissionSql("actor.id", permission)}
         AND NOT ${interactionRestrictedSql("target.id", "actor.id", "friend")}
       ON CONFLICT(follower_user_id,followed_user_id) DO NOTHING`).bind(targetId, actorId),

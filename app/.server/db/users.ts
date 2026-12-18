@@ -210,7 +210,7 @@ export const findPublicUserById = async (
               profile_show_bio,profile_show_showcase,profile_show_friends,profile_show_favorites,profile_show_history,
               profile_show_catalogs,profile_show_comments,profile_show_discussions,created_at
        FROM users
-       WHERE id=? AND status IN ('active','deleted')
+       WHERE id=? AND status IN ('active','deleted') AND external_auth_id NOT GLOB 'toy-gyokuro:*'
        LIMIT 1`,
       )
       .bind(id)
@@ -612,6 +612,7 @@ export async function searchUsersForAdmin(
   const query = input.query?.trim() ?? "";
   const clauses = [
     "u.id<>?",
+    "u.external_auth_id NOT GLOB 'toy-gyokuro:*'",
     `COALESCE((
        SELECT MAX(rm.priority)
        FROM effective_user_roles urm JOIN roles rm ON rm.id=urm.role_id AND rm.status='active'
@@ -844,7 +845,7 @@ async function ensureInitialBootstrapRole(
 ): Promise<void> {
   const database = getD1(runtime);
   const firstUser = await database
-    .prepare("SELECT id FROM users ORDER BY id LIMIT 1")
+    .prepare("SELECT id FROM users WHERE external_auth_id NOT GLOB 'toy-gyokuro:*' ORDER BY id LIMIT 1")
     .first<{ id: number }>();
   if (firstUser?.id !== userId) return;
   const existingRoot = await database

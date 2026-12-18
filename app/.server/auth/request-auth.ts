@@ -34,7 +34,7 @@ export async function findActiveSessionByHash(db: D1Database, hash: string) {
           ORDER BY r.priority DESC,r.id,rp.permission_key
         ) g) AS access_json
        FROM user_sessions s JOIN users u ON u.id=s.user_id
-       WHERE s.session_hash=? AND s.revoked_at IS NULL AND datetime(s.expires_at)>CURRENT_TIMESTAMP AND u.status='active'`,
+       WHERE s.session_hash=? AND u.external_auth_id NOT GLOB 'toy-gyokuro:*' AND s.revoked_at IS NULL AND datetime(s.expires_at)>CURRENT_TIMESTAMP AND u.status='active'`,
     )
     .bind(hash)
     .first<UserRow & { session_id: number; session_expires_at: number; access_json: string }>();

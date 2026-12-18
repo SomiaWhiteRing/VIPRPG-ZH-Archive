@@ -15,7 +15,7 @@ import {
   easyRpgRuntimeAssetBasePath, easyRpgRuntimeVersion, webPlayInstallerVersion,
 } from "@/lib/archive/web-play";
 
-export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDownloadRecord, revisionAware = true): Promise<WebPlayMetadata> {
+async function readWebPlayConfig(runtime: AppRuntime, record: ArchiveDownloadRecord) {
   const bucket = getArchiveBucket(runtime);
   const db = getD1(runtime);
   const hash = record.manifestSha256;
@@ -35,6 +35,19 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
     easyRpg = config === undefined ? undefined : parseEasyRpgConfig(config);
     await storeVerifiedWebConfig(db, hash, object.version, easyRpg);
   }
+  return { easyRpg, manifest };
+}
+
+export async function readToyNetplay(runtime: AppRuntime, record: ArchiveDownloadRecord,
+  identity: Parameters<typeof getArchiveNetplayEndpoint>[3]) {
+  const { easyRpg } = await readWebPlayConfig(runtime, record);
+  return readWebPlayNetplay(runtime, record, easyRpg, true, true, identity);
+}
+
+export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDownloadRecord, revisionAware = true): Promise<WebPlayMetadata> {
+  const bucket = getArchiveBucket(runtime);
+  const db = getD1(runtime);
+  const { easyRpg, manifest } = await readWebPlayConfig(runtime, record);
   const revision = await resolveWebPlayRevision(db, bucket, record.id,
     record.manifestSha256, record.previousManifest, record.webPlayRevision, manifest);
   const aliases = revisionAware && (record.previousManifest || record.webPlayRevision) ? (await db.prepare(
@@ -60,7 +73,7 @@ export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDo
 }
 
 export async function readWebPlayNetplay(runtime: AppRuntime, record: ArchiveDownloadRecord, easyRpg: EasyRpgConfig | undefined,
-  supportsExternal = true, includeSpaces = true): Promise<WebPlayNetplay> {
+  supportsExternal = true, includeSpaces = true, identity?: Parameters<typeof getArchiveNetplayEndpoint>[3]): Promise<WebPlayNetplay> {
   let gyokuroLegacyEndpoint: string | undefined;
   let netplaySpaces: WebPlayMetadata["netplaySpaces"];
   if (easyRpg?.netplaySlots) {
@@ -68,19 +81,19 @@ export async function readWebPlayNetplay(runtime: AppRuntime, record: ArchiveDow
     const entries = await Promise.all((await getWorkNetplayBindings(runtime, record.workId))
       .filter(space => keys.has(space.slot_key) && (includeSpaces || space.slot_key === easyRpg.defaultNetplaySlot))
       .map(async space => [space.slot_key, await getArchiveNetplayEndpoint(runtime,
-        { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal, undefined, space.slot_key)] as const));
+        { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal, identity, space.slot_key)] as const));
     netplaySpaces = Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry[1] !== undefined));
   } else if (includeSpaces && easyRpg?.netplay && record.netplaySpaceId === Number(runtime.env.GYOKURO_V12_SPACE_ID)) {
     const space = await getD1(runtime).prepare("SELECT id,external_endpoint FROM netplay_spaces WHERE id=? AND id<>?")
       .bind(Number(runtime.env.GYOKURO_V11_SPACE_ID) || 0, record.netplaySpaceId)
       .first<{ id: number; external_endpoint: string | null }>();
     if (space?.external_endpoint) gyokuroLegacyEndpoint = await getArchiveNetplayEndpoint(runtime,
-      { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal);
+      { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal, identity);
   }
   return {
     ...(gyokuroLegacyEndpoint ? { gyokuroLegacyEndpoint } : {}),
     ...(includeSpaces && netplaySpaces ? { netplaySpaces } : {}),
     netplayEndpoint: netplaySpaces ? netplaySpaces[easyRpg?.defaultNetplaySlot ?? ""]
-      : easyRpg?.netplay || !includeSpaces ? await getArchiveNetplayEndpoint(runtime, record, supportsExternal) : undefined,
+      : easyRpg?.netplay || !includeSpaces ? await getArchiveNetplayEndpoint(runtime, record, supportsExternal, identity) : undefined,
   };
 }

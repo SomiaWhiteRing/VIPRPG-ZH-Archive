@@ -98,7 +98,7 @@ export const USER_ACCESS_COLUMNS = `${USER_PROFILE_COLUMNS},
   rp.permission_key`;
 
 export const USER_ACCESS_JOINS = `
-  LEFT JOIN roles r ON r.status='active' AND (
+  LEFT JOIN roles r ON r.status='active' AND u.external_auth_id NOT GLOB 'toy-gyokuro:*' AND (
     (u.status='active' AND r.available_to_all=1)
     OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role_id=r.id)
   )

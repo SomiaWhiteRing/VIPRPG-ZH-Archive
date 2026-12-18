@@ -1,6 +1,6 @@
 export type RecordingParticipant = {
   identity: { name: string };
-  account?: { userId: number | null; workId?: number | null; ruleset?: string };
+  account?: { toy?: boolean; userId: number | null; workId?: number | null; ruleset?: string };
 };
 
 export type RecordingBatch = {

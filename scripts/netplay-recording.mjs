@@ -29,7 +29,7 @@ export function createMatchRecording() {
     if (active?.key !== match || !players.every((player, index) => active.players[index] === player)) {
       active = { id: crypto.randomUUID(), key: match, startedAt: Date.now(), players, room,
         participants: players.map(player => ({
-          name: player.identity.name,
+          name: player.account?.toy ? "B站玩家" : player.identity.name,
           userId: player.account?.userId ?? null,
           workId: player.account?.workId ?? null,
           // Keep the nullable field for older Workers reading grants during rollout.

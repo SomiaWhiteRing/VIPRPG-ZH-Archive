@@ -56,7 +56,7 @@ export async function getArchiveNetplayEndpoint(
   runtime: AppRuntime,
   record: ArchiveDownloadRecord,
   supportsExternal = true,
-  identity?: { id: number; displayName: string; avatarBlobSha256?: string | null } | null,
+  identity?: { id: number | null; displayName: string; avatarBlobSha256?: string | null; toy?: boolean } | null,
   ruleset?: string,
 ): Promise<string | undefined> {
   if (!record.netplayCapable || record.netplaySpaceId === null) return;
@@ -85,8 +85,10 @@ export async function getArchiveNetplayEndpoint(
     if (!key) return external.href;
     const expires = Date.now() + 24 * 60 * 60 * 1000;
     // Retain the empty archive slot in the signed profile for older relays.
-    const profile = [expires, Number(relay[1]), user?.displayName ?? "", getUserAvatarSrc(user?.avatarBlobSha256),
-      user?.id ?? null, record.workId, null, record.netplaySpaceId, ...(ruleset ? [ruleset] : [])];
+    const avatar = identity?.toy && identity.avatarBlobSha256
+      ? `/api/toy/gyokuro-netplay/portrait/${identity.avatarBlobSha256}` : getUserAvatarSrc(user?.avatarBlobSha256);
+    const profile = [expires, Number(relay[1]), user?.displayName ?? "", avatar,
+      user?.id ?? null, record.workId, null, record.netplaySpaceId, ...(identity?.toy ? [ruleset, "toy"] : ruleset ? [ruleset] : [])];
     const payload = Buffer.from(JSON.stringify(profile)).toString("base64url");
     const signature = createHmac("sha256", key).update(payload).digest("base64url");
     return new URL(`identity/${payload}.${signature}/`, external).href;
