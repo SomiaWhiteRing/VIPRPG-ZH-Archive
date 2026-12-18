@@ -68,6 +68,30 @@ public final class MainActivity extends Activity {
     private final String offlineUrl = BuildConfig.SITE_ORIGIN + "/_android/index.html";
     private final Uri origin = Uri.parse(BuildConfig.SITE_ORIGIN);
     private WebView browser;
+    // WebView's scroll offset does not reflect dialogs, drag handles or nested scrollers.
+    private static final String REFRESH_SCRIPT = "(() => {"
+        + "if (window.viprpgRefreshBound) return; window.viprpgRefreshBound = true;"
+        // Radix locks body interaction before the first touch in a modal.
+        + "const watchModal = () => {"
+        + "const sync = () => VIPRPGAndroid.setModalLocked(document.body.style.pointerEvents === 'none');"
+        + "new MutationObserver(sync).observe(document.body, {attributes:true,attributeFilter:['style']});"
+        + "sync();"
+        + "};"
+        + "if (document.body) watchModal(); else document.addEventListener('DOMContentLoaded', watchModal);"
+        + "window.addEventListener('pointerdown', e => {"
+        + "if (e.pointerType !== 'touch') return;"
+        + "for (let el = e.target; el && el !== document.scrollingElement; el = el.parentElement) {"
+        + "const style = getComputedStyle(el);"
+        + "if (!e.isPrimary || el.matches('[role=dialog],[role=alertdialog],[role=slider],input[type=range]')"
+        + " || style.touchAction === 'none' || style.touchAction === 'pan-x'"
+        + " || (['auto','scroll'].includes(style.overflowY) && el.scrollHeight > el.clientHeight)) {"
+        + "VIPRPGAndroid.blockGestureRefresh(); break;"
+        + "}"
+        + "}"
+        + "}, true);"
+        + "})()";
+    private volatile boolean modalLocked;
+    private volatile boolean blockGestureRefresh;
     private SwipeRefreshLayout onlineRefresh;
     private WebView offlineBrowser;
     private LinearLayout bottomNavigation;
@@ -157,7 +181,13 @@ public final class MainActivity extends Activity {
         progress = findViewById(R.id.progress);
         browser = findViewById(R.id.browser);
         onlineRefresh = findViewById(R.id.online_refresh);
-        onlineRefresh.setOnChildScrollUpCallback((parent, child) -> browser.canScrollVertically(-1));
+        browser.setOnTouchListener((view, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) blockGestureRefresh = false;
+            if (event.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN) blockGestureRefresh = true;
+            return false;
+        });
+        onlineRefresh.setOnChildScrollUpCallback((parent, child) ->
+            modalLocked || blockGestureRefresh || browser.canScrollVertically(-1));
         onlineRefresh.setOnRefreshListener(browser::reload);
         NativeControls.bindTheme(onlineRefresh, () -> {
             onlineRefresh.setColorSchemeColors(getColor(R.color.native_primary));
@@ -232,6 +262,8 @@ public final class MainActivity extends Activity {
         offlineBrowser.addJavascriptInterface(new LibraryBridge(), "VIPRPGAndroid");
         deviceNotifications = new DeviceNotifications(this, browser);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(browser, REFRESH_SCRIPT,
+                java.util.Collections.singleton(BuildConfig.SITE_ORIGIN));
             for (WebView view : new WebView[]{browser, offlineBrowser}) {
                 WebViewCompat.addDocumentStartJavaScript(view, SYSTEM_THEME_SCRIPT,
                     java.util.Collections.singleton(BuildConfig.SITE_ORIGIN));
@@ -289,6 +321,9 @@ public final class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 if (view == browser) {
                     onlineRefresh.setRefreshing(false);
+                    if (sameOrigin(Uri.parse(url)) && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                        browser.evaluateJavascript(REFRESH_SCRIPT, null);
+                    }
                     if (resumed && sameOrigin(Uri.parse(url))) deviceNotifications.syncSessionSchedule(false);
                 }
                 sendSystemTheme(view);
@@ -297,6 +332,7 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (view == browser) modalLocked = false;
                 if (view == offlineBrowser) setPlaying(false);
                 else if (onlinePlaying || onlineImmersive) {
                     onlinePlaying = false;
@@ -1134,6 +1170,16 @@ public final class MainActivity extends Activity {
     }
 
     private final class OnlineBridge extends DeviceBridge {
+        @JavascriptInterface
+        public void setModalLocked(boolean locked) {
+            modalLocked = locked;
+        }
+
+        @JavascriptInterface
+        public void blockGestureRefresh() {
+            blockGestureRefresh = true;
+        }
+
         @JavascriptInterface
         public void setPlaying(boolean value) {
             runOnUiThread(() -> setOnlinePlaying(value, value));
