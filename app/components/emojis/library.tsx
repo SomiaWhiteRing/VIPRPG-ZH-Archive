@@ -41,6 +41,7 @@ type EmojiDrag = {
   activeId: string;
   emoji: FaceEmoji;
   emojis: FaceEmoji[];
+  destinationEmojis: FaceEmoji[];
   from: "source" | "library";
   order: FaceEmoji[];
   groupId: number | null;
@@ -108,6 +109,7 @@ export function EmojiLibrary({
   const [defaults, setDefaults] = useState<FaceEmoji[]>([]);
   const [active, setActive] = useState<FaceEmoji | null>(null);
   const [activeFrom, setActiveFrom] = useState<EmojiDrag["from"]>("source");
+  const [flip, setFlip] = useState(false);
   const [multiSelect, setMultiSelect] = useState<EmojiDrag["from"] | null>(null);
   const [selected, setSelected] = useState<FaceEmoji[]>([]);
   const selectedRef = useRef(selected);
@@ -156,22 +158,29 @@ export function EmojiLibrary({
   const dragKeys = useMemo(() => new Set(drag?.emojis.map(emojiCellKey) ?? []), [drag]);
   const packed = useMemo(() => new Set(drag?.from === "library" ? drag.emojis.filter((emoji) => emojiCellKey(emoji) !== emojiCellKey(drag.emoji)).map(emojiCellKey) : []), [drag]);
   const sourceLifted = useMemo(() => drag?.from === "source" ? dragKeys : new Set<string>(), [drag, dragKeys]);
-  const slotId = drag && (drag.from === "source" ? drag.emojis.some((emoji) => !owned.has(emojiCellKey(emoji))) : !owned.has(emojiCellKey(drag.emoji))) ? drag.activeId : null;
+  const slotId = drag && (drag.from === "source" ? drag.destinationEmojis.some((emoji) => !owned.has(emojiCellKey(emoji))) : !owned.has(emojiCellKey(drag.emoji))) ? drag.activeId : null;
   const sortableIds = useMemo(() => {
     const ids = visibleMine.filter((emoji) => !packed.has(emojiCellKey(emoji))).map((emoji) => emojiDragId("library", emoji));
     if (slotId) { if (drag?.from === "source" && !admin) ids.unshift(slotId); else ids.push(slotId); }
     return ids;
   }, [visibleMine, packed, slotId, drag, admin]);
   const hasSelection = selected.length > 0;
-  const canAddSelection = selected.some(
+  function oriented(emoji: FaceEmoji): FaceEmoji {
+    if (!flip) return emoji;
+    const next = { ...emoji, flipped: !emoji.flipped, id: 0 };
+    return mineByCell.get(emojiCellKey(next)) ?? next;
+  }
+  const selection = multiSelect === "source" ? selected.map(oriented) : selected;
+  const canAddSelection = selection.some(
     (emoji) => emoji.available && needsAddition(emoji, groupId),
   );
-  const activeKey = active ? emojiCellKey(active) : null;
+  const currentEmoji = active && oriented(active);
+  const activeKey = currentEmoji ? emojiCellKey(currentEmoji) : null;
   const activeIndex = mine.findIndex(
     (emoji) => emojiCellKey(emoji) === activeKey,
   );
-  const isRemoval = hasSelection ? multiSelect === "library" : activeIndex >= 0 && (admin || activeFrom === "library");
-  const preview = selected.at(-1) ?? mine[activeIndex] ?? active;
+  const isRemoval = hasSelection ? multiSelect === "library" : activeIndex >= 0 && (admin || emojiInGroup(mine[activeIndex], groupId));
+  const preview = selection.at(-1) ?? mine[activeIndex] ?? currentEmoji;
   const hasPreview = !!preview;
   const character = source.kind === "character" ? source.character : undefined;
   const sourceLabel =
@@ -252,13 +261,14 @@ export function EmojiLibrary({
     }
   }, [t, toast]);
   function toggleMultiSelect(from: EmojiDrag["from"]) {
+    setFlip(false);
     setMultiSelect((current) => (current === from ? null : from));
     setSelected([]);
     if (from === "source") setActive(null);
   }
   async function changeCollection() {
     if (!preview || busy || !ready) return;
-    const emojis = hasSelection ? selected : [preview];
+    const emojis = hasSelection ? selection : [preview];
     if (isRemoval) await remove(emojis);
     else await add(emojis, groupId);
   }
@@ -418,6 +428,7 @@ export function EmojiLibrary({
   }
   const locate = useCallback(function locate(emoji: FaceEmoji, preferred?: number) {
     setSelected([]);
+    setFlip(false);
     setActive(emoji);
     setLocateVersion((current) => current + 1);
     const related =
@@ -446,6 +457,7 @@ export function EmojiLibrary({
     } else toast.info(t("emoji.library.unavailable"));
   }, [character, t, toast]);
   const select = useCallback((emoji: FaceEmoji, from: EmojiDrag["from"], additive = false) => {
+    if (multiSelect !== from || from === "library") setFlip(false);
     if (multiSelect === from || additive) {
       const key = emojiCellKey(emoji);
       const current = multiSelect === from ? selectedRef.current : multiSelect === null && activeFrom === from && active ? [active] : [];
@@ -484,15 +496,15 @@ export function EmojiLibrary({
     const targetGroup = over.data.current?.groupId as number | null | undefined;
     const destination = targetGroup === undefined ? groupRef.current : targetGroup;
     if (targetGroup !== undefined) chooseGroup(targetGroup, true);
-    const targets = new Map(value.emojis.map((emoji) => [emojiDragId(value.from, emoji), {
-      id: over.id === "source" ? `removed:${emojiCellKey(emoji)}` : emojiDragId("library", emoji),
+    const targets = new Map(value.emojis.map((emoji, i) => [emojiDragId(value.from, emoji), {
+      id: over.id === "source" ? `removed:${emojiCellKey(emoji)}` : emojiDragId("library", value.destinationEmojis[i]),
       fallback: over.id === "source" ? "source" : admin ? "emoji-library" : `emoji-group:${destination ?? "all"}`,
     }]));
     beginLanding(snapshot, targets, true, [...original.values()].map((item) => item.id));
     let saved = false;
     try {
       if (over.id === "source") saved = await remove(value.emojis, value.groupId);
-      else if (value.from === "source") saved = await add(value.emojis, destination);
+      else if (value.from === "source") saved = await add(value.destinationEmojis, destination);
       else if (!admin && (targetGroup !== undefined || value.groupId !== destination)) saved = await moveToGroup(value.emojis, value.groupId, destination);
       else {
         const picked = new Set(value.emojis.map(emojiCellKey));
@@ -560,15 +572,19 @@ export function EmojiLibrary({
         },
       }}
       measuring={measuring}
-      onDragStart={({ active }) => {
-        const data = active.data.current;
+      onDragStart={({ active: dragged }) => {
+        const data = dragged.data.current;
         if (mutation.current || busy || !ready || !data?.emoji) return;
         finishLanding();
         const emojis = multiSelect === data.from && selectedKeys.has(emojiCellKey(data.emoji))
           ? data.from === "source" ? selected.filter((emoji) => emoji.available) : mine.filter((emoji) => selectedKeys.has(emojiCellKey(emoji)))
           : [data.emoji];
-        const value: EmojiDrag = { activeId: String(active.id), emoji: data.emoji, emojis, from: data.from, order: mine, groupId };
-        const lookup = new Map(emojis.map((emoji) => [emojiDragId(data.from, emoji), emoji]));
+        const applyFlip = data.from === "source" && (hasSelection
+          ? multiSelect === "source" && selectedKeys.has(emojiCellKey(data.emoji))
+          : activeFrom === "source" && active && emojiCellKey(data.emoji) === emojiCellKey(active));
+        const destinationEmojis = applyFlip ? emojis.map(oriented) : emojis;
+        const value: EmojiDrag = { activeId: String(dragged.id), emoji: data.emoji, emojis, destinationEmojis, from: data.from, order: mine, groupId };
+        const lookup = new Map(emojis.map((emoji, i) => [emojiDragId(data.from, emoji), destinationEmojis[i]]));
         const captured = captureDragPreview(workbench.current, value.activeId, [...lookup.keys()], (id) => <FaceEmojiImage emoji={lookup.get(id)!} />);
         dragOrigin.current = captured.origin; setDragPreview(captured.preview);
         dragRef.current = value; setDrag(value);
@@ -612,11 +628,13 @@ export function EmojiLibrary({
                 hot={source.kind === "hot"}
                 onHot={() => {
                   setSelected([]);
+                  setFlip(false);
                   setSource({ kind: "hot" });
                   setActive(null);
                 }}
                 onSelect={(item) => {
                   setSelected([]);
+                  setFlip(false);
                   setSource({ kind: "character", character: item });
                   setActive(null);
                 }}
@@ -661,8 +679,8 @@ export function EmojiLibrary({
         </EmojiDropZone>
         <EmojiDropZone zone="library"
           aria-label={admin ? t("emoji.library.defaultList") : t("emoji.library.mine")} data-drag-fallback="emoji-library"
-          onClick={() => {
-            if (multiSelect === "source") setSelected([]);
+          onClick={(event) => {
+            if (multiSelect === "source" && !previewBar.current?.contains(event.target as Node)) setSelected([]);
           }}
           className={cn(
             "relative grid min-h-0 min-w-0",
@@ -695,7 +713,7 @@ export function EmojiLibrary({
             </Button>
             {!admin ? <Button type="button" size="icon" variant="ghost" disabled={busy || savingOrder || !ready} aria-label={t("emoji.group.manage")} title={t("emoji.group.manage")} onClick={() => setManageGroups(true)}><FolderCog aria-hidden /></Button> : null}
           </header>
-          {!admin ? <EmojiGroupTabs management droppable groups={groups} emojis={mine} value={groupId} onSelect={chooseGroup} onCreate={() => void createGroup()} canAdd={(id) => !!drag && (drag.from === "library" && drag.groupId !== null ? id !== drag.groupId : hasAddition(drag.emojis, id))} disabled={busy || savingOrder || !ready} /> : null}
+          {!admin ? <EmojiGroupTabs management droppable groups={groups} emojis={mine} value={groupId} onSelect={chooseGroup} onCreate={() => void createGroup()} canAdd={(id) => !!drag && (drag.from === "library" && drag.groupId !== null ? id !== drag.groupId : hasAddition(drag.destinationEmojis, id))} disabled={busy || savingOrder || !ready} /> : null}
           <div
             ref={mineViewport} data-drag-viewport
             onScroll={(event) => groupScroll.current.set(groupId, event.currentTarget.scrollTop)}
@@ -760,6 +778,18 @@ export function EmojiLibrary({
                   <FaceEmojiImage emoji={preview} size={96} />
                   <div className="grid min-w-0 flex-1 gap-2">
                     <div className="flex flex-wrap items-center gap-1">
+                      {(!hasSelection || multiSelect === "source") && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={preview.flipped ? "default" : "outline"}
+                          aria-pressed={!!preview.flipped}
+                          disabled={busy || !ready || !preview.available}
+                          onClick={() => setFlip((current) => !current)}
+                        >
+                          {t("emoji.library.flip")}
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"

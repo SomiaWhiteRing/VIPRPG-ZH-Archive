@@ -61,7 +61,8 @@ function fixture(preserveDefaults = false, beforeAccountHistory?: (db: DatabaseS
         INSERT INTO user_work_entries(work_id,user_id,last_played_at) VALUES(1,1,'2020-01-01 00:00:00');`);
     }
     if (name === "0036_timeline_account_history.sql") beforeAccountHistory?.(sqlite);
-    sqlite.exec(readFileSync(`migrations/${name}`, "utf8"));
+    // D1 applies each migration atomically, including deferred foreign key checks.
+    sqlite.exec(`BEGIN;\n${readFileSync(`migrations/${name}`, "utf8")}\nCOMMIT;`);
   }
   if (!preserveDefaults) sqlite.exec("UPDATE users SET timeline_enabled=0");
   sqlite.exec(`INSERT INTO creators(id,name,name_key,public_at) VALUES(1,'Creator','creator',CURRENT_TIMESTAMP);

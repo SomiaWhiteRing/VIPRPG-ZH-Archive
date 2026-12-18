@@ -184,6 +184,7 @@ export const ja = {
   "emoji.library.removeLibrary": "スタンプライブラリから削除",
   "emoji.library.addDefault": "既定の一覧に追加",
   "emoji.library.addMine": "自分のスタンプに追加",
+  "emoji.library.flip": "左右反転",
   "emoji.library.closePreview": "プレビューを閉じる",
   "emoji.library.moveEarlier": "スタンプを前に移動",
   "emoji.library.moveLater": "スタンプを後ろに移動",

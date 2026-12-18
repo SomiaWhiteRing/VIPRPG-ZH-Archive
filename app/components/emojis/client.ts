@@ -7,10 +7,11 @@ import { type FaceEmoji, type FaceEmojiCell, emojiToken } from "@/lib/face-emoji
 import type { ClipboardEvent } from "react";
 
 export function emojiCells(cells: FaceEmojiCell[]): FaceEmojiCell[] {
-  return cells.map(({ blobSha256, row, column }) => ({
+  return cells.map(({ blobSha256, row, column, flipped }) => ({
     blobSha256,
     row,
     column,
+    flipped,
   }));
 }
 

@@ -4,7 +4,7 @@ import { translate } from "./i18n/core";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "./i18n/locale";
 import type { CharacterPortrait } from "@/lib/character-names";
 
-export type FaceEmojiCell = { blobSha256: string; row: number; column: number };
+export type FaceEmojiCell = { blobSha256: string; row: number; column: number; flipped?: boolean };
 export type FaceEmoji = FaceEmojiCell & {
   id: number;
   width: number;
@@ -66,7 +66,7 @@ export function forumBodyLength(body: string): number {
   return bodyLength(forumElementText(body));
 }
 export function emojiCellKey(cell: FaceEmojiCell): string {
-  return `${cell.blobSha256}:${cell.row}:${cell.column}`;
+  return `${cell.blobSha256}:${cell.row}:${cell.column}${cell.flipped ? ":flip" : ""}`;
 }
 export function emojiInGroup(emoji: FaceEmoji, groupId: number | null): boolean {
   return groupId === null || !!emoji.groupIds?.includes(groupId);

@@ -1,6 +1,7 @@
 import {
   FACE_EMOJI_PATTERN,
   emojiIds,
+  emojiCellKey,
   type FaceEmoji,
   type FaceEmojiCell,
   type EmojiSheet,
@@ -13,9 +14,9 @@ import {
   readCharacterPickerPage,
 } from "@/app/.server/db/character-picker";
 
-const columns = `e.id,e.blob_sha256 AS blobSha256,e.cell_row AS row,e.cell_column AS column,
+const columns = `e.id,e.blob_sha256 AS blobSha256,e.cell_row AS row,e.cell_column AS column,e.flipped,
  e.width_px AS width,e.height_px AS height,EXISTS(SELECT 1 FROM available_face_emojis a WHERE a.id=e.id) AS available`;
-type Row = Omit<FaceEmoji, "available" | "sources"> & { available: number };
+type Row = Omit<FaceEmoji, "available" | "sources" | "flipped"> & { flipped: number; available: number };
 export async function readEmojis(
   db: D1Database,
   ids: number[],
@@ -53,6 +54,7 @@ export async function readEmojis(
       {
         ...row,
         available: !!row.available,
+        flipped: !!row.flipped,
         sources: sourceMap.get(row.id) ?? [],
       },
     ]),
@@ -144,13 +146,14 @@ export function parseCells(value: unknown): FaceEmojiCell[] {
         c.row < 0 ||
         c.row > 3 ||
         c.column < 0 ||
-        c.column > 3,
+        c.column > 3 ||
+        (c.flipped !== undefined && typeof c.flipped !== "boolean"),
     )
   )
     throw new UiHttpError(400, "emoji.error.cell");
   return [
     ...new Map(
-      cells.map((c) => [`${c.blobSha256}:${c.row}:${c.column}`, c]),
+      cells.map((c) => [emojiCellKey(c), c]),
     ).values(),
   ];
 }
@@ -252,16 +255,16 @@ async function registerCells(db: D1Database, cells: FaceEmojiCell[]) {
   const result = await db.batch([
     db
       .prepare(
-        `INSERT INTO face_emoji_refs(blob_sha256,cell_row,cell_column,width_px,height_px)
-      SELECT fs.blob_sha256,json_extract(j.value,'$.row'),json_extract(j.value,'$.column'),fs.width_px,fs.height_px
+        `INSERT INTO face_emoji_refs(blob_sha256,cell_row,cell_column,width_px,height_px,flipped)
+      SELECT fs.blob_sha256,json_extract(j.value,'$.row'),json_extract(j.value,'$.column'),fs.width_px,fs.height_px,COALESCE(json_extract(j.value,'$.flipped'),0)
       FROM json_each(?) j JOIN face_sheets fs ON fs.blob_sha256=json_extract(j.value,'$.blobSha256')
-      WHERE 1 ON CONFLICT(blob_sha256,cell_row,cell_column) DO NOTHING`,
+      WHERE 1 ON CONFLICT(blob_sha256,cell_row,cell_column,flipped) DO NOTHING`,
       )
       .bind(input),
     db
       .prepare(
         `SELECT e.id FROM json_each(?) j JOIN face_emoji_refs e ON e.blob_sha256=json_extract(j.value,'$.blobSha256')
-      AND e.cell_row=json_extract(j.value,'$.row') AND e.cell_column=json_extract(j.value,'$.column') ORDER BY CAST(j.key AS INTEGER)`,
+      AND e.cell_row=json_extract(j.value,'$.row') AND e.cell_column=json_extract(j.value,'$.column') AND e.flipped=COALESCE(json_extract(j.value,'$.flipped'),0) ORDER BY CAST(j.key AS INTEGER)`,
       )
       .bind(input),
   ]);
@@ -438,9 +441,9 @@ export async function hotEmojis(db: D1Database, offset: number) {
       JOIN timeline_events e ON e.id=t.event_id JOIN users event_user ON event_user.id=e.user_id
       WHERE t.hidden_at IS NULL AND reply_user.status='active'
         AND e.kind='status' AND e.hidden_at IS NULL AND event_user.status='active'
-  ) SELECT u.emoji_id AS id,COUNT(DISTINCT u.user_id) AS users FROM uses u JOIN available_face_emojis e ON e.id=u.emoji_id
-    WHERE u.created_at>=datetime('now','-30 days') GROUP BY u.emoji_id
-    ORDER BY users DESC,MAX(u.created_at) DESC,u.emoji_id LIMIT 49 OFFSET ?`,
+  ) SELECT MIN(e.id) AS id,COUNT(DISTINCT u.user_id) AS users FROM uses u JOIN available_face_emojis e ON e.id=u.emoji_id
+    WHERE u.created_at>=datetime('now','-30 days') GROUP BY e.blob_sha256,e.cell_row,e.cell_column
+    ORDER BY users DESC,MAX(u.created_at) DESC,MIN(e.id) LIMIT 49 OFFSET ?`,
     )
     .bind(offset)
     .all<{ id: number; users: number }>();

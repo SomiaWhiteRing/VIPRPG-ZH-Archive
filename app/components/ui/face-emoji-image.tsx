@@ -26,7 +26,7 @@ export function FaceEmojiImage({
   return (
     <span
       className="relative inline-block shrink-0 overflow-clip align-middle [image-rendering:pixelated]"
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, transform: emoji.flipped ? "scaleX(-1)" : undefined }}
       role="img"
       aria-label={t("core.ui.faceEmoji")}
       data-face-emoji={emoji.id || undefined}

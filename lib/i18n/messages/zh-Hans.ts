@@ -184,6 +184,7 @@ export const zh = {
   "emoji.library.removeLibrary": "从表情库移除",
   "emoji.library.addDefault": "加入默认清单",
   "emoji.library.addMine": "加入我的表情",
+  "emoji.library.flip": "翻转",
   "emoji.library.closePreview": "关闭表情预览",
   "emoji.library.moveEarlier": "表情前移",
   "emoji.library.moveLater": "表情后移",

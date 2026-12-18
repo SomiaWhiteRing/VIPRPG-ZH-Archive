@@ -184,6 +184,7 @@ export const en = {
   "emoji.library.removeLibrary": "Remove from sticker library",
   "emoji.library.addDefault": "Add to default list",
   "emoji.library.addMine": "Add to my stickers",
+  "emoji.library.flip": "Flip",
   "emoji.library.closePreview": "Close sticker preview",
   "emoji.library.moveEarlier": "Move sticker earlier",
   "emoji.library.moveLater": "Move sticker later",
