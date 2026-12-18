@@ -76,7 +76,9 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 
 支持单向补发的 Player 在自动选线时声明 `routeInputAssist=1`。仅当两席都支持该能力、双路与 INP1，且最终选中 WebSocket 时，香港房间才在 `commit` 中附带 `inputAssist`。值为 `direct` 时保留双方已连通的直连作为额外输入路径，`standby` 时没有这个副本。房间控制、开局与结算仍沿用原路径。后台复测使用自己的连接，不替换当前输入通道。只升级一端或只升级房间服务时，不启用额外路径。
 
-单局中，某端首次出现至少 100 ms 的输入交付间隔后，若从该次起 5 秒内累计达到 3 次，该端可请求 `input-gaps`。房间通过原有 UDP 443 TURN 入口协商独立连接，记录 `netplay_input_assist`。连接建立前不等待。仅向遇到间隔的接收端发送时，才交替使用两条可用的 TURN 通道，每包保留未确认的输入历史。同一配对只协商一次，另一方向若也报告间隔，可复用同一条新连接，连战时继续沿用。WebSocket 始终保留完整副本。额外通道不承担控制重连。发布香港脚本时同步 `netplay-diagnostics.mjs`，沿用现有端口和凭据。
+某端首次出现至少 100 ms 的输入交付间隔后，若 5 秒内累计达到 3 次，该端可请求 `input-gaps`。房间为两席协商一条独立的 TURN 连接，每席均可用 UDP 443 或 UDP 3478 重新申请转发地址，两端不必选中同一端口。仅向报告间隔的接收端发送时，才交替使用两条可用的 TURN 通道，每包保留未确认的输入历史。
+
+如果原 TURN 连接先关闭，房间立即启动同一套协商，双方均可接替传送，不等到进入对局或出现 3 次间隔。同一配对只发起一次额外连接，连战时继续沿用。协商期间不等待，WebSocket 始终保留完整副本。额外通道不承担控制重连。沿用现有端口、凭据和客户端协议。
 
 排查时按同一对局的发送方向对齐，不能把不同设备的绝对时钟直接相减。诊断快照里的最大值可能来自不同时刻。界面继续显示原有探针 RTT。
 
@@ -91,7 +93,9 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 | 发送端 | `inputAckOnly`、`inputAckRttMs` | 单发确认的次数，以及最新确认帧从生成到收到确认的耗时。后者包括对端等待捎带确认的时间 |
 | 发送端 | `inputPeerBuffered` | 上一份推进帧号的对端包中，确认本端的帧号超出对端自身最新输入的帧数，最小为 0 |
 
-`netplay_input_assist` 只表明房间收到协商请求。确认 UDP 443 确实在传输输入时，还需查看 `path=turn443` 的 `netplay_ice_pair` 及 `inputViaTurn443` 的增长。原有 `rtcInputPacketsSent` 等计数仍描述原 RTC 通道，不能据此推算所有路径的总发包量。 碰到局间从中继切为直连的情况，按局号对齐 `end` 和 `netplay_route`。切换前保存的计数和该局原选线继续用于结算日志，下一场再使用新连接的统计。
+通过 `netplay_input_assist.reason` 区分 `input_gaps` 和 `backup_closed`。发起协商不等于传输成功。`path=turn443` 与 `inputViaTurn443` 沿用已发布的字段名，分别表示辅助连接和它先送达的输入帧数。确认连接实际使用哪个端口时，在各席 `netplay_ice_stats` 中找到 `selected` 的连接对，按其 `local` 编号核对本地候选的 `serverPort`。若浏览器未报告端口，不推断。
+
+原有 `rtcInputPacketsSent` 等计数仍描述原 RTC 通道，不能据此推算所有路径的总发包量。碰到局间从中继切为直连的情况，按局号对齐 `end` 和 `netplay_route`。切换前保存的计数和该局原选线继续用于结算日志，下一场再使用新连接的统计。
 
 双方使用 `inputProtocol=1` 时，自动选线优先考虑双方各自 8 个探测回复中最多缺失 2 个的直连或 TURN 路线，再按原有延迟指标比较这些路线。没有这样的 UDP 候选时沿用原评分和 WebSocket 兜底。选择 TURN 且支持双路时继续保留 WebSocket＋TURN；旧输入协议不使用丢包容忍优先级。`netplay_route_probe` 按空间、房间和 `round` 记录探测开始、各席位 8 个 RTT 样本及缺失数、最终评分与选择依据；最终双路结果以 `netplay_route.backup` 为准。
 

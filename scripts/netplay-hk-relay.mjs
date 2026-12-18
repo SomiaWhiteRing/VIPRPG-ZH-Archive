@@ -338,6 +338,29 @@ function renewHeartbeat(room, seat) {
   }, heartbeatTimeoutMs);
 }
 
+function assistInputs(room, receiver) {
+  const active = room.activeSelection;
+  const start = !active.extraTurn;
+  active.extraTurn = true;
+  const now = Date.now();
+  for (const [index, peer] of [...room.seats].entries()) {
+    if (!receiver || peer === receiver) peer.requestedInputPath = true;
+    if (!start && peer === receiver) continue;
+    // Keep the existing wire ID. A new association can allocate on either
+    // port, even when 443 is filtered or the original NAT mapping is gone.
+    sendRoute(peer, {
+      type: "input-assist", round: active.round, path: "turn443", split: peer !== receiver,
+      iceServers: start ? [
+        ...turnIceServers(room.id, index, 443, now),
+        ...turnIceServers(room.id, index, 3478, now),
+      ] : undefined,
+    });
+  }
+  console.log(JSON.stringify({ event: "netplay_input_assist", archiveVersionId: room.pool.id,
+    roomId: room.id, round: active.round, receiver: receiver?.seatNumber, start,
+    reason: receiver ? "input_gaps" : "backup_closed", ports: [443, 3478] }));
+}
+
 function receiveText(room, seat, data) {
   if (data.startsWith("room:finish:")) {
     const peers = [...room.seats];
@@ -445,19 +468,7 @@ function receiveText(room, seat, data) {
     const extraTurn = active?.extraTurn && message?.path === "turn443";
     if (active?.inputAssist && message?.round === active.round && message.path === "turn443") {
       if (message.type === "input-gaps" && !seat.requestedInputPath) {
-        // Open the second association only after a receiver reports stalls.
-        // Only its opponent needs to distribute outgoing histories across it.
-        const start = !extraTurn;
-        active.extraTurn = true;
-        seat.requestedInputPath = true;
-        for (const [index, peer] of [...room.seats].entries()) {
-          if (start || peer !== seat) sendRoute(peer, {
-            type: "input-assist", round: active.round, path: "turn443", split: peer !== seat,
-            iceServers: start ? turnIceServers(room.id, index, 443, Date.now()) : undefined,
-          });
-        }
-        console.log(JSON.stringify({ event: "netplay_input_assist", archiveVersionId: room.pool.id,
-          roomId: room.id, round: active.round, receiver: seat.seatNumber, start }));
+        assistInputs(room, seat);
         return;
       }
       if (extraTurn && message.type === "signal" && message.value && typeof message.value === "object" &&
@@ -497,6 +508,7 @@ function receiveText(room, seat, data) {
         else if (message.path === "direct") active.inputAssist = "standby";
         else if (message.path === active.backup) {
           seat.backupClosed = true;
+          if (active.inputAssist && !active.extraTurn) assistInputs(room);
           console.log(JSON.stringify({ event: "netplay_backup_closed", archiveVersionId: room.pool.id, roomId: room.id,
             seat: seat.seatNumber, path: active.backup, turnPort: 3478 }));
         }
