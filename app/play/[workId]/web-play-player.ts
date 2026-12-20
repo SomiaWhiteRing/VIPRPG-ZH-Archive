@@ -92,7 +92,7 @@ export function createPlayerSession(
   let renewalTimer: ReturnType<typeof setInterval> | undefined;
   let renewal = Promise.resolve();
   const frame = document.createElement("iframe");
-  frame.title = `${metadata.title} 游戏画面`;
+  frame.title = `${metadata.title} ${translate(locale, "play.install.surface")}`;
   frame.className = "block h-full w-full border-0";
   frame.allow = "autoplay; fullscreen";
 

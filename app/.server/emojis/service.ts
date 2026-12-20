@@ -30,7 +30,7 @@ export async function readEmojis(
       .bind(JSON.stringify(ids)),
     db
       .prepare(
-        `SELECT DISTINCT e.id AS emojiId,ch.id,ch.primary_name AS name FROM face_emoji_refs e
+        `SELECT DISTINCT e.id AS emojiId,ch.id,ch.primary_name AS name,ch.original_name AS originalName FROM face_emoji_refs e
       JOIN face_sheets fs ON fs.blob_sha256=e.blob_sha256
       JOIN character_face_sheet_bindings binding ON binding.face_sheet_id=fs.id
       JOIN characters ch ON ch.id=binding.character_id
@@ -43,9 +43,10 @@ export async function readEmojis(
     emojiId: number;
     id: number;
     name: string;
+    originalName: string;
   }[]) {
     const list = sourceMap.get(row.emojiId) ?? [];
-    list.push({ id: row.id, name: row.name });
+    list.push({ id: row.id, name: row.name, originalName: row.originalName });
     sourceMap.set(row.emojiId, list);
   }
   const map = new Map(

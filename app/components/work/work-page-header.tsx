@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { isAndroidClient } from "@/lib/browser/client-environment";
 import { useEffect, useState } from "react";
@@ -9,9 +10,9 @@ import {
 import { engineLabel, languageLabel } from "@/lib/labels";
 import type { ReactNode } from "react";
 
-export function WorkHeader({ title, originalTitle, coverSrc, beforeTitle, children, titleAs: Title = "h1", variant = "page" }: {
+export function WorkHeader({ title, secondaryTitle, coverSrc, beforeTitle, children, titleAs: Title = "h1", variant = "page" }: {
   title: ReactNode;
-  originalTitle?: string | null;
+  secondaryTitle?: ReactNode;
   coverSrc?: string;
   beforeTitle?: ReactNode;
   children?: ReactNode;
@@ -23,7 +24,7 @@ export function WorkHeader({ title, originalTitle, coverSrc, beforeTitle, childr
       {beforeTitle}
       <Title className="mt-2 font-serif text-3xl font-bold leading-tight max-[560px]:text-2xl">
         {title}
-        {originalTitle ? <span className="ml-2 font-mono text-base font-normal text-muted" lang="ja">{originalTitle}</span> : null}
+        {secondaryTitle ? <span className="ml-2 font-mono text-base font-normal text-muted">{secondaryTitle}</span> : null}
       </Title>
       {children}
   </header>;
@@ -48,11 +49,14 @@ export function WorkPageHeader({
   const locale = useUiLocale();
   const [native, setNative] = useState(false);
   useEffect(() => { setNative(isAndroidClient()); }, []);
-  const title = chineseTitle ? <span lang="zh-Hans">{chineseTitle}</span> : originalTitle;
+  const { primary, secondary } = namePair(locale, chineseTitle, originalTitle);
+  // A translated game's language does not necessarily identify its original title.
+  const originalLang = !chineseTitle || language === "ja" ? language : undefined;
 
   return (
     <>
-      <WorkHeader title={title} originalTitle={chineseTitle ? originalTitle : null}
+      <WorkHeader title={<span lang={primary === chineseTitle ? "zh-Hans" : originalLang}>{primary}</span>}
+        secondaryTitle={secondary && <span lang={secondary === chineseTitle ? "zh-Hans" : originalLang}>{secondary}</span>}
         coverSrc={coverBlobSha256 ? `/api/media/blobs/${coverBlobSha256}` : undefined}
         beforeTitle={<BackLink href="/games" label={t("core.nav.games")} variant="text" />}>
           <div

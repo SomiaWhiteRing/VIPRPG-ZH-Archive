@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { workTitle } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { CatalogListRow } from "@/app/catalogs/catalog-list-row";
 import { Card } from "@/app/components/ui/card";
 import { WorkCommunityStats } from "@/app/components/work/work-community-stats";
@@ -20,6 +21,7 @@ export function WorkOverviewSidebar({ work, data, onFavoriteSaved, favoriteSumma
   favoriteSummary?: "counts" | "tags";
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const { currentUser, community, containingCatalogs, userCatalogs, showRelationEditor, editInfoHref } = data;
   const publicWork = work.status === "published" && work.audience === "public";
   const current = work.archiveVersions[0] ?? null;
@@ -95,7 +97,7 @@ export function WorkOverviewSidebar({ work, data, onFavoriteSaved, favoriteSumma
       primary={
         <WorkActionBar
           restricted={!publicWork}
-          title={work.chineseTitle || work.originalTitle}
+          title={workTitle(locale, work)}
           coverBlobSha256={work.coverBlobSha256}
           engineFamily={work.engineFamily}
           archive={current ? {

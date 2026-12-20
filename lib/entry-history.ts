@@ -1,3 +1,4 @@
+import { itemName, nameOrder, namePair, preferredName, preferOriginal } from "@/lib/i18n/content-names";
 import { auditRecord } from "./entity-audit";
 import { creatorRoleLabel, engineLabel, languageLabel, LANGUAGE_OPTIONS, relationLabel, WORK_EXTERNAL_LINK_OPTIONS, WORK_RELATION_TYPES, workStatusLabel } from "./labels";
 import { isCharacterRoleKey } from "./character-names";
@@ -16,9 +17,9 @@ export type EntryHistoryValue = {
 };
 
 export type EntryHistoryNames = {
-  works: ReadonlyMap<number, string>;
+  works: ReadonlyMap<number, { chineseTitle: string | null; originalTitle: string }>;
   users: ReadonlyMap<number, string>;
-  categories: ReadonlyMap<string, string>;
+  categories: ReadonlyMap<string, { name: string; originalName: string }>;
   archives: ReadonlyMap<number, string>;
 };
 
@@ -57,6 +58,14 @@ function displaySnapshot(snapshot: Snapshot, kind: EntryHistoryKind, id: number,
   }
   function texts(label: string, ...values: unknown[]) {
     add(label, ...values.map(value => ({ text: text(value) })));
+  }
+  const originalFirst = preferOriginal(locale);
+  function linkedWork(id: unknown) {
+    const work = typeof id === "number" ? names.works.get(id) : undefined;
+    if (!work) return "";
+    const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+    // Different translations can share an original title in the same diff.
+    return originalFirst && secondary ? `${primary} (${secondary})` : primary;
   }
   const lines = (...values: unknown[]) => values.map(text).filter(Boolean).join("\n");
   const links = (value: unknown) => records(value).map(row => lines(row.label, row.url));
@@ -112,7 +121,7 @@ function displaySnapshot(snapshot: Snapshot, kind: EntryHistoryKind, id: number,
       const related = records(snapshot[key]).flatMap(row => {
         // The inverse row already has the correct label when this work is its source.
         if (row.fromWorkId !== id || typeof row.toWorkId !== "number") return [];
-        const title = names.works.get(row.toWorkId);
+        const title = linkedWork(row.toWorkId);
         if (!title) return [];
         const type = text(row.type);
         const role = key === "relations" ? (WORK_RELATION_TYPES.includes(type) ? relationLabel(type, locale) : "")
@@ -131,8 +140,9 @@ function displaySnapshot(snapshot: Snapshot, kind: EntryHistoryKind, id: number,
     texts("网站", ...links(snapshot.links));
     add("头像", { image: image(snapshot.avatarBlobSha256) });
   } else {
-    texts("中文名", snapshot.primaryName);
-    texts("日文名", snapshot.originalName);
+    for (const [field, value] of nameOrder(locale, ["中文名", snapshot.primaryName], ["日文名", snapshot.originalName])) {
+      texts(field, value);
+    }
     texts("简介", snapshot.description);
     texts("别名", ...array(snapshot.aliases).map(value => {
       const alias = auditRecord(value);
@@ -143,10 +153,13 @@ function displaySnapshot(snapshot: Snapshot, kind: EntryHistoryKind, id: number,
       return locale === "en" ? `${name} (${label})` : `${name}（${label}）`;
     }));
     texts("来源资料", ...array(snapshot.sources));
-    texts("分类归属", ...records(snapshot.memberships).map(row => lines(
-      names.categories.get(text(row.categoryId)) || row.categoryLabel || translate(locale, "character.categoryButton"),
-      row.displayName, row.originalName,
-    )).sort());
+    texts("分类归属", ...records(snapshot.memberships).map(row => {
+      const category = names.categories.get(text(row.categoryId));
+      const path = category && itemName(locale, category);
+      const label = path || preferredName(locale, text(row.categoryLabel), text(row.categoryOriginalName));
+      return lines(label || translate(locale, "character.categoryButton"),
+        ...nameOrder(locale, row.displayName, row.originalName));
+    }).sort());
     add("默认头像", portrait(snapshot.defaultPortrait));
     add("脸图", ...records(snapshot.faceSheets).map(row => ({ image: image(row.sha256) })));
     const materials = records(snapshot.materials);
@@ -155,7 +168,7 @@ function displaySnapshot(snapshot: Snapshot, kind: EntryHistoryKind, id: number,
     }
   }
   texts(kind === "creator" ? "作品署名" : "登场作品", ...records(snapshot.workCredits).flatMap(row => {
-    const title = typeof row.workId === "number" ? names.works.get(row.workId) : undefined;
+    const title = linkedWork(row.workId);
     return title ? [lines(title, ...credit(row, kind === "character"))] : [];
   }).sort());
   return fields;
@@ -167,7 +180,7 @@ export function entryHistoryChanges(before: Snapshot, after: Snapshot, kind: Ent
   // Detect changes using the original snapshot representation in every locale.
   const displayBefore = locale === DEFAULT_UI_LOCALE ? previous : displaySnapshot(before, kind, id, names, locale);
   const displayAfter = locale === DEFAULT_UI_LOCALE ? next : displaySnapshot(after, kind, id, names, locale);
-  return [...new Set([...previous.keys(), ...next.keys()])].flatMap(field => {
+  return [...new Set([...displayBefore.keys(), ...displayAfter.keys()])].flatMap(field => {
     const left = previous.get(field) ?? [];
     const right = next.get(field) ?? [];
     if (JSON.stringify(left) === JSON.stringify(right)) return [];
@@ -325,11 +338,13 @@ function entryHistorySnapshot(value: unknown, kind: EntryHistoryKind, id: number
   // Classification edits can affect several characters in a single transaction.
   if (kind === "character" && record.id === undefined && (Array.isArray(record.categories)
     || [...records(record.memberships), ...records(record.sources)].some(row => Object.hasOwn(row, "characterId")))) {
-    const labels = new Map(records(record.categories).map(row => [row.id, row.label]));
+    const categories = new Map(records(record.categories).map(row => [row.id, row]));
     return Object.fromEntries(["memberships", "sources"].flatMap(key => Array.isArray(record[key])
       ? [[key, record[key].filter(value => auditRecord(value)?.characterId === id).map(value => {
         const { characterId: _characterId, ...row } = value as Record<string, unknown>;
-        return key === "sources" ? row.url : { ...row, categoryLabel: labels.get(row.categoryId) };
+        if (key === "sources") return row.url;
+        const category = categories.get(row.categoryId);
+        return { ...row, categoryLabel: category?.label, categoryOriginalName: category?.originalName };
       })]] : []));
   }
   return record;

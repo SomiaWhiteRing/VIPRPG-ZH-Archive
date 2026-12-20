@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
@@ -247,10 +248,13 @@ export default function MaterialSearchPage() {
           </p>
           {view.status === "found" ? <>
             <div className="material-search-cards" aria-label={t("material.results")}>
-              {visibleWorks.map((work) => <div key={work.id} className="material-search-card">
-                <WorkCard href={`/games/${work.id}`} title={work.chineseTitle || work.originalTitle} originalTitle={work.originalTitle}
-                  coverBlobSha256={work.coverBlobSha256} titleAs="h2" />
-              </div>)}
+              {visibleWorks.map((work) => {
+                const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+                return <div key={work.id} className="material-search-card">
+                  <WorkCard href={`/games/${work.id}`} title={primary} secondaryTitle={secondary}
+                    coverBlobSha256={work.coverBlobSha256} titleAs="h2" />
+                </div>;
+              })}
             </div>
             {view.nextCursor !== null ? <Button type="button" variant="ghost" className="material-search-more" disabled={view.loadingMore}
               onClick={() => void loadMore()}>{view.loadingMore ? t("admin.portraits.loading") : view.moreError ? t("material.loadRetry") : t("sea.avatar.more")}</Button> : null}

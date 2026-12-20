@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
 import { commentTargetReadCondition } from "@/app/.server/db/comment-visibility";
 import { runtimeContext } from "@/app/.server/router-context";
@@ -17,6 +18,7 @@ type HistoryRow = {
   source: Source;
   sourceId: number;
   subject: string | null;
+  originalSubject: string | null;
   rootId: number | null;
   replyTo: number | null;
   actor: string;
@@ -76,7 +78,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       CASE WHEN c.work_id IS NOT NULL THEN 'work' WHEN c.creator_id IS NOT NULL THEN 'creator'
         WHEN c.character_id IS NOT NULL THEN 'character' WHEN c.catalog_id IS NOT NULL THEN 'catalog' ELSE a.kind END AS source,
       COALESCE(c.work_id,c.creator_id,c.character_id,c.catalog_id,json_extract(a.d,'$.eventId')) AS sourceId,
-      COALESCE(w.chinese_title,w.original_title,cr.name,ch.primary_name,cat.title) AS subject,
+      COALESCE(NULLIF(w.chinese_title,''),w.original_title,cr.name,ch.primary_name,cat.title) AS subject,
+      COALESCE(w.original_title,ch.original_name) AS originalSubject,
       c.root_comment_id AS rootId, c.reply_to_comment_id AS replyTo,
       json_extract(a.d,'$.before') AS previous, json_extract(a.d,'$.after') AS next
     FROM logs a
@@ -101,10 +104,10 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   }
   if (query) {
     const numeric = query.replace(/^#(?=\d+$)/, "");
-    filter.push(`(CAST(id AS TEXT)=? OR CAST(sourceId AS TEXT)=? OR CAST(rootId AS TEXT)=? OR instr(lower(subject),lower(?))>0
+    filter.push(`(CAST(id AS TEXT)=? OR CAST(sourceId AS TEXT)=? OR CAST(rootId AS TEXT)=? OR instr(lower(subject),lower(?))>0 OR instr(lower(originalSubject),lower(?))>0
       OR instr(lower(author),lower(?))>0 OR instr(lower(actor),lower(?))>0
       OR instr(lower(json_extract(previous,'$.body')),lower(?))>0 OR instr(lower(json_extract(next,'$.body')),lower(?))>0)`);
-    binds.push(numeric, numeric, numeric, query, query, query, query, query);
+    binds.push(numeric, numeric, numeric, query, query, query, query, query, query);
   }
   const from = `FROM entries${filter.length ? " WHERE " + filter.join(" AND ") : ""}`;
   const total = await runtime.db.prepare(`${history} SELECT COUNT(*) AS total ${from}`).bind(...binds).first<number>("total") ?? 0;
@@ -119,8 +122,9 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     for (const id of images) imageIds.add(id);
     return { body: value.body, images };
   }
-  const items = rows.results.map(({ previous, next, ...row }) => ({
-    ...row, before: version(previous), after: row.operation === "edit" && next ? version(next) : null,
+  const items = rows.results.map(({ previous, next, subject, originalSubject, ...row }) => ({
+    ...row, subject: preferredName(runtime.uiLocale, subject, originalSubject) || null,
+    before: version(previous), after: row.operation === "edit" && next ? version(next) : null,
   }));
   const images = imageIds.size ? (await runtime.db.prepare(`SELECT id,('/api/comments/images/'||id) AS url,width,height,size,format
     FROM comment_images WHERE status='ready' AND id IN (SELECT value FROM json_each(?))`)

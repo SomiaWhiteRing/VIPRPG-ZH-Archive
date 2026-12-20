@@ -1,3 +1,4 @@
+import { itemName } from "@/lib/i18n/content-names";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { formatFeedbackError } from "@/lib/i18n/feedback";
@@ -85,7 +86,7 @@ export function ShowcaseTargetPicker({
         maxLength={100}
         items={loading || error ? [] : options}
         getKey={(target) => target.id}
-        getText={(target) => target.name}
+        getText={(target) => itemName(locale, target)}
         placeholder={selectedName ?? t("showcase.picker.search", { kind })}
         onChoose={(target) => {
           onChoose(target);
@@ -101,7 +102,7 @@ export function ShowcaseTargetPicker({
             >
               <ShowcaseImage target={target} />
             </span>
-            <span className="min-w-0 wrap-anywhere">{target.name}</span>
+            <span className="min-w-0 wrap-anywhere">{itemName(locale, target)}</span>
           </>
         )}
         emptyState={

@@ -1,3 +1,4 @@
+import { workTitleSql } from "./content-names";
 import { getD1 } from "@/app/.server/db/d1";
 import type { AppRuntime } from "@/app/.server/runtime";
 import type {
@@ -143,7 +144,7 @@ export async function getAdminObservability(
        FROM import_jobs`,
     ),
     database.prepare(
-      `${adminImportSelect()} ORDER BY ij.created_at DESC LIMIT 10`,
+      `${adminImportSelect(runtime.uiLocale)} ORDER BY ij.created_at DESC LIMIT 10`,
     ),
     database.prepare(
       `SELECT COUNT(*) AS build_count,
@@ -170,18 +171,18 @@ export async function getAdminObservability(
        FROM download_builds`,
     ),
     database.prepare(
-      `${adminDownloadSelect()} ORDER BY db.last_accessed_at DESC,db.id DESC LIMIT 10`,
+      `${adminDownloadSelect(runtime.uiLocale)} ORDER BY db.last_accessed_at DESC,db.id DESC LIMIT 10`,
     ),
     database.prepare(
       `SELECT av.id AS archive_version_id,
-         COALESCE(w.chinese_title,w.original_title) AS work_title,
+         ${workTitleSql(runtime.uiLocale)} AS work_title,
          av.total_files,av.total_size_bytes,av.estimated_r2_get_count
        FROM archive_versions av JOIN works w ON w.id=av.work_id
        WHERE av.status='published'
        ORDER BY av.estimated_r2_get_count DESC,av.total_size_bytes DESC LIMIT 10`,
     ),
     database.prepare(
-      `${adminDownloadSelect()} WHERE db.failure_count>0
+      `${adminDownloadSelect(runtime.uiLocale)} WHERE db.failure_count>0
        ORDER BY db.last_failure_at DESC,db.last_accessed_at DESC,db.id DESC LIMIT 10`,
     ),
   ]);
@@ -260,9 +261,9 @@ export async function getAdminObservability(
   };
 }
 
-function adminDownloadSelect(): string {
+function adminDownloadSelect(locale: AppRuntime["uiLocale"]): string {
   return `SELECT db.id,av.work_id,db.archive_version_id,av.status AS archive_status,av.is_current,db.status,
-    COALESCE(NULLIF(w.chinese_title,''),w.original_title) AS work_title,
+    ${workTitleSql(locale)} AS work_title,
     CASE WHEN db.cache_key GLOB '*/web-play-v[0-9]*' THEN 'web-play' ELSE 'download' END AS download_profile,
     db.download_count,db.full_download_count,db.range_download_count,db.cache_hit_count,db.cache_miss_count,
     db.failure_count,db.interrupted_count,db.server_failure_count,
@@ -316,7 +317,7 @@ export async function searchAdminImportJobs(
       .bind(...binds),
     database
       .prepare(
-        `${adminImportSelect()} ${where} ORDER BY datetime(ij.created_at) DESC,ij.id DESC LIMIT ? OFFSET ?`,
+        `${adminImportSelect(runtime.uiLocale)} ${where} ORDER BY datetime(ij.created_at) DESC,ij.id DESC LIMIT ? OFFSET ?`,
       )
       .bind(...binds, pageSize, (page - 1) * pageSize),
   ]);
@@ -337,7 +338,7 @@ export async function getAdminImportJob(
   id: number,
 ): Promise<AdminImportJobDetail | null> {
   const row = await getD1(runtime)
-    .prepare(`${adminImportSelect()} WHERE ij.id = ? LIMIT 1`)
+    .prepare(`${adminImportSelect(runtime.uiLocale)} WHERE ij.id = ? LIMIT 1`)
     .bind(id)
     .first<RecentImportRow>();
   if (!row) return null;
@@ -363,9 +364,9 @@ export async function getAdminImportJob(
   };
 }
 
-function adminImportSelect(): string {
+function adminImportSelect(locale: AppRuntime["uiLocale"]): string {
   return `SELECT
-    ij.id,ij.work_id,COALESCE(w.chinese_title,w.original_title) AS work_title,
+    ij.id,ij.work_id,${workTitleSql(locale)} AS work_title,
     ij.status,ij.source_name,ij.source_size_bytes,ij.file_count,
     ij.excluded_file_count,ij.excluded_size_bytes,ij.missing_blob_count,
     ij.missing_core_pack_count,ij.uploaded_blob_count,ij.uploaded_blob_size_bytes,

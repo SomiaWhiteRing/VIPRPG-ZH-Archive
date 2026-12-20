@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 
@@ -21,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import type { getGameWorkRelations } from "@/app/.server/db/game-library";
 import type { RelationEditorCapabilities } from "@/lib/authz/permissions";
 
-type Candidate = WorkListItemData & {
+type Candidate = Omit<WorkListItemData, "workId"> & {
   id: number;
   isOriginal: boolean;
   isTranslation: boolean;
@@ -144,20 +145,14 @@ export function RelationCreateForm({
 
         const body = (await requestJson(`/api/works/lookup?${params}`, { credentials: "same-origin", signal: controller.signal })) as {
           ok?: boolean;
-          works?: Array<Omit<Candidate, "workId" | "title">>;
+          works?: Candidate[];
           detail?: string;
         };
 
         if (!controller.signal.aborted) {
           setResult({
             query,
-            candidates: (body.works ?? [])
-              .filter((candidate) => candidate.id !== workId)
-              .map((candidate) => ({
-                ...candidate,
-                workId: candidate.id,
-                title: candidate.chineseTitle || candidate.originalTitle,
-              })),
+            candidates: (body.works ?? []).filter((candidate) => candidate.id !== workId),
           });
         }
       } catch (error) {
@@ -263,7 +258,7 @@ export function RelationCreateForm({
           <SearchComboBox
             id={`relation-target-${workId}`}
             label={t("relation.edit.target")}
-            query={query}
+            query={selected ? workTitle(locale, selected) : query}
             selectedKey={selected?.id ?? null}
             onClear={() => {
               setSelected(null);
@@ -283,13 +278,11 @@ export function RelationCreateForm({
             loading={searching && Boolean(query.trim())}
             items={searching || searchError ? [] : candidates}
             getKey={(candidate) => candidate.id}
-            getText={(candidate) => candidate.title}
+            getText={(candidate) => workTitle(locale, candidate)}
             placeholder={t("relation.edit.placeholder")}
             maxLength={100}
             onChoose={(candidate) => {
               setSelected(candidate);
-              setQuery(candidate.title);
-              setResult({ query: candidate.title, candidates });
               setSearching(false);
               setSearchError("");
             }}
@@ -309,7 +302,7 @@ export function RelationCreateForm({
                     imageClassName="block h-full w-auto max-w-none object-contain object-left"
                   />
                 </span>
-                <span className="min-w-0 wrap-anywhere">{candidate.title}</span>
+                <span className="min-w-0 wrap-anywhere">{workTitle(locale, candidate)}</span>
               </>
             )}
             emptyState={query.trim() ? (
@@ -500,13 +493,13 @@ export function RelationManager({
                           {
                             kind: "translation",
                             id: translation.id,
-                            title: translation.title,
+                            title: workTitle(locale, translation),
                           },
                           returnFocus,
                         )
                       }
                       role={translation.role}
-                      title={translation.title}
+                      title={workTitle(locale, translation)}
                     />
                   }
                 />
@@ -546,13 +539,13 @@ export function RelationManager({
                           {
                             kind: "work",
                             id: relation.id,
-                            title: relation.title,
+                            title: workTitle(locale, relation),
                           },
                           returnFocus,
                         )
                       }
                       relationType={relation.relationType}
-                      title={relation.title}
+                      title={workTitle(locale, relation)}
                     />
                   }
                 />

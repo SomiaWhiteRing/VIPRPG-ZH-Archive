@@ -1,3 +1,4 @@
+import { characterName } from "@/lib/i18n/content-names";
 import { RichMessage } from "@/app/components/ui/rich-message";
 import type { loadGameLibrary } from "@/app/.server/game-library-page";
 import { GameCard } from "@/app/components/home/game-card";
@@ -518,7 +519,7 @@ export function LibraryActiveFilters({ data, basePath }: { data: GameLibraryData
       {character ? (
         <FilterChip
           href={gamesHref({ ...activeParams, character: undefined })}
-          label={t("library.characterChip", { value: selectedCharacter?.primaryName ?? character })}
+          label={t("library.characterChip", { value: selectedCharacter ? characterName(locale, selectedCharacter) : character })}
         />
       ) : null}
       {language ? (

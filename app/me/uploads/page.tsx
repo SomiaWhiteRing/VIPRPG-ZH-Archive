@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { AccountEmpty } from "@/app/components/profile/account-content";
 import { AccountPageHeader } from "@/app/me/account-page-header";
@@ -39,13 +40,14 @@ export default function UploadsPage() {
       />
       {result.items.length ? (
         <ul className="divide-y divide-border border-b border-border">
-          {result.items.map((work) => (
-            <li
+          {result.items.map((work) => {
+            const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+            return <li
               className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
               key={work.id}
             >
               <Link
-                aria-label={t(work.status === "processing" ? "upload.own.editNamed" : "upload.own.viewNamed", { title: work.chineseTitle || work.originalTitle })}
+                aria-label={t(work.status === "processing" ? "upload.own.editNamed" : "upload.own.viewNamed", { title: primary })}
                 className="row-span-2 block aspect-4/3 w-26 self-start overflow-hidden rounded-md border border-border bg-muted/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:row-span-1 sm:w-32"
                 to={work.status === "processing" ? `/me/uploads/${work.id}` : `/games/${work.id}`}
               >
@@ -63,16 +65,16 @@ export default function UploadsPage() {
                     className="truncate font-semibold"
                     to={work.status === "processing" ? `/me/uploads/${work.id}` : `/games/${work.id}`}
                   >
-                    {work.chineseTitle || work.originalTitle}
+                    {primary}
                   </Link>
                   <StatusBadge kind="publication" value={work.status} />
                   {hasPermission(user, 'work.update_own') && work.pendingMaintainerRequests > 0 ? (
                     <Link to="/inbox?category=pending" className="hover:underline"><Badge variant="outline">{t("upload.own.pending", { count: work.pendingMaintainerRequests })}</Badge></Link>
                   ) : null}
                 </div>
-                {work.chineseTitle ? (
+                {secondary ? (
                   <p className="mt-1 truncate text-sm text-muted">
-                    {work.originalTitle}
+                    {secondary}
                   </p>
                 ) : null}
                 <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-muted">
@@ -115,8 +117,8 @@ export default function UploadsPage() {
                   </ConfirmingForm>
                 ) : null}
               </div>
-            </li>
-          ))}
+            </li>;
+          })}
         </ul>
       ) : (
         <AccountEmpty>{t("upload.own.empty")}</AccountEmpty>

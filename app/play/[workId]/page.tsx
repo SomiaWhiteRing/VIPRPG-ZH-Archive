@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import type { WorkFavoriteUpdate } from "@/lib/user-tags";
 import { WorkDiscussionSection, useWorkCollections } from "@/app/components/work/work-discussion-section";
 import { DetailPageShell } from "@/app/components/ui/detail-page-layout";
@@ -16,7 +17,7 @@ import { useSyncExternalStore } from "react";
 import { isAndroidClient } from "@/lib/browser/client-environment";
 import { LocalInstallButton } from "@/app/games/[id]/local-install-button";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import type { loader } from "./page.server";
 
 const subscribeEnvironment = () => () => {};
@@ -24,7 +25,7 @@ const subscribeEnvironment = () => () => {};
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
   return pageMetaDescriptors(
-    { title: [loaderData?.metadata.title || translate(locale, "work.detail"), translate(locale, "work.play")] },
+    { title: [loaderData ? workTitle(locale, loaderData.work) : translate(locale, "work.detail"), translate(locale, "work.play")] },
     error,
     locale,
   );
@@ -32,6 +33,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 
 export default function WebPlayPage() {
   const t = useMessages();
+  const locale = useUiLocale();
   const { archiveId, currentUser, work, community: initialCommunity, comments, canPinComments, collections: initialCollections, current, metadata } =
     useLoaderData<typeof loader>();
   const favorite = useWorkFavorite(initialCommunity);
@@ -47,7 +49,7 @@ export default function WebPlayPage() {
       coverBlobSha256={work.coverBlobSha256} engineFamily={work.engineFamily} language={work.language}
       tabs={[{ href: `/games/${work.id}`, label: t("work.overview") }]} />
     <div className="mx-auto max-w-md py-8">
-      <LocalInstallButton id={archiveId} bytes={metadata.installTotalSizeBytes} title={metadata.title} workId={work.id} coverBlobSha256={work.coverBlobSha256} />
+      <LocalInstallButton id={archiveId} bytes={metadata.installTotalSizeBytes} title={workTitle(locale, work)} workId={work.id} coverBlobSha256={work.coverBlobSha256} />
     </div>
   </DetailPageShell>;
   return (

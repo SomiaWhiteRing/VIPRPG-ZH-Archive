@@ -1,3 +1,4 @@
+import { namePair, workTitle } from "@/lib/i18n/content-names";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Button } from "@/app/components/ui/button";
@@ -78,11 +79,14 @@ export function HomeRecommendationsEditor({ initialWorks }: { initialWorks: Home
           placeholder={t("admin.recommendations.search")} maxLength={200} loading={searching}
           disabled={busy}
           items={candidates.filter((candidate) => !works.some((work) => work.id === candidate.id))}
-          selectedKey={null} getKey={(work) => work.id} getText={(work) => work.chineseTitle || work.originalTitle}
-          renderItem={(work) => <span className="grid gap-0.5">
-            <span>{work.chineseTitle || work.originalTitle}</span>
-            {work.chineseTitle ? <span className="text-xs text-muted">{work.originalTitle}</span> : null}
-          </span>}
+          selectedKey={null} getKey={(work) => work.id} getText={(work) => workTitle(locale, work)}
+          renderItem={(work) => {
+            const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+            return <span className="grid gap-0.5">
+              <span>{primary}</span>
+              {secondary ? <span className="text-xs text-muted">{secondary}</span> : null}
+            </span>;
+          }}
           onChoose={(candidate) => {
             setWorks((current) => !current.some((work) => work.id === candidate.id)
               ? [...current, { ...candidate, isPublic: true }] : current);
@@ -94,20 +98,21 @@ export function HomeRecommendationsEditor({ initialWorks }: { initialWorks: Home
       {works.some((work) => !work.isPublic) ? <Notice tone="warning">{t("admin.recommendations.unavailable")}</Notice> : null}
       {works.length ? (
         <ul className="admin-panel m-0 grid list-none divide-y divide-border" aria-label={t("admin.recommendations.games")}>
-          {works.map((work) => (
-            <li key={work.id} className="flex flex-wrap items-center gap-3 py-3">
+          {works.map((work) => {
+            const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+            return <li key={work.id} className="flex flex-wrap items-center gap-3 py-3">
               <div className="min-w-0 flex-1 basis-40">
                 <Link className="wrap-anywhere font-semibold hover:underline" to={`/admin/works/${work.id}`}>
-                  {work.chineseTitle || work.originalTitle}
+                  {primary}
                 </Link>
-                {work.chineseTitle ? <p className="mt-0.5 wrap-anywhere text-xs text-muted">{work.originalTitle}</p> : null}
+                {secondary ? <p className="mt-0.5 wrap-anywhere text-xs text-muted">{secondary}</p> : null}
                 {!work.isPublic ? <span className="text-xs text-muted">{t("admin.recommendations.ineligible")}</span> : null}
               </div>
               <Button type="button" variant="ghost" size="sm" className="shrink-0" disabled={busy}
-                aria-label={t("admin.recommendations.remove", { name: work.chineseTitle || work.originalTitle })}
+                aria-label={t("admin.recommendations.remove", { name: primary })}
                 onClick={() => setWorks((current) => current.filter((item) => item.id !== work.id))}>{t("core.action.remove")}</Button>
-            </li>
-          ))}
+            </li>;
+          })}
         </ul>
       ) : <EmptyState title={t("admin.recommendations.empty")} />}
       <StickySaveBar><Button type="submit" disabled={busy || !dirty}>{busy ? t("admin.discussionTags.saving") : t("admin.recommendations.save")}</Button>

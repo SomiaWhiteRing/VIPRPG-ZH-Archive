@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { topicTags } from "@/app/.server/forum/queries";
 import {
@@ -13,16 +14,16 @@ import { hiddenPostAuthorSql } from "./user-blocks";
 import type { WorkAudience } from "@/lib/work-visibility";
 
 const queries = {
-  topic: `SELECT 'topic' AS kind,t.id,t.title,t.reply_count AS count,
+  topic: `SELECT 'topic' AS kind,t.id,t.title,NULL AS originalName,t.reply_count AS count,
     MAX(t.created_at,t.last_activity_at) AS activeAt,'public' AS audience,t.saged FROM forum_public_topics t`,
-  work: `SELECT 'work' AS kind,w.id,COALESCE(w.chinese_title,w.original_title) AS title,
+  work: `SELECT 'work' AS kind,w.id,COALESCE(w.chinese_title,w.original_title) AS title,w.original_title AS originalName,
     COUNT(*) AS count,MAX(c.created_at) AS activeAt,w.audience,0 AS saged
     FROM comments c JOIN member_works w ON w.id=c.work_id GROUP BY w.id`,
-  creator: `SELECT 'creator' AS kind,cr.id,cr.name AS title,
+  creator: `SELECT 'creator' AS kind,cr.id,cr.name AS title,NULL AS originalName,
     COUNT(*) AS count,MAX(c.created_at) AS activeAt,'public' AS audience,0 AS saged
     FROM comments c JOIN creators cr ON cr.id=c.creator_id
     WHERE ${listedCreatorSql("cr")} GROUP BY cr.id`,
-  character: `SELECT 'character' AS kind,ch.id,ch.primary_name AS title,
+  character: `SELECT 'character' AS kind,ch.id,ch.primary_name AS title,ch.original_name AS originalName,
     COUNT(*) AS count,MAX(c.created_at) AS activeAt,'public' AS audience,0 AS saged
     FROM comments c JOIN characters ch ON ch.id=c.character_id GROUP BY ch.id`,
 };
@@ -33,6 +34,7 @@ type Row = CharacterPortraitRow & {
   audience: WorkAudience;
   id: number;
   title: string;
+  originalName: string | null;
   count: number;
   activeAt: string;
   coverBlobSha256: string | null;
@@ -109,7 +111,7 @@ export async function listRakuenPages(
         kind: row.kind,
         audience: row.audience,
         id: row.id,
-        title: row.title,
+        title: preferredName(runtime.uiLocale, row.title, row.originalName),
         count: row.count,
         activeAt: row.activeAt,
         coverBlobSha256: row.coverBlobSha256,

@@ -39,7 +39,8 @@ export async function buildCatalogShells(buildDirectory) {
     const DB = { withSession(mode) {
       if (mode !== "first-primary") throw new Error("Unexpected D1 session in catalog shell build");
       return { prepare(sql) {
-        if (sql !== "SELECT primary_name FROM characters WHERE id=?" &&
+        if (sql !== "SELECT ch.primary_name AS name FROM characters ch WHERE ch.id=?" &&
+            sql !== "SELECT COALESCE(NULLIF(ch.original_name,''),ch.primary_name) AS name FROM characters ch WHERE ch.id=?" &&
             sql !== "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL" &&
             sql !== "SELECT display_name FROM users WHERE id=? AND status IN ('active','deleted')" &&
             sql !== "SELECT display_name FROM users WHERE id=? AND status IN ('active','deleted') AND profile_show_comments=1")

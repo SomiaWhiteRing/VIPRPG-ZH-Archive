@@ -1,3 +1,4 @@
+import { characterNameSql, workTitleSql } from "./content-names";
 import { timelineStatement } from "@/app/.server/db/timeline";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { listedWorksSource, workReadCondition } from "@/app/.server/db/work-visibility";
@@ -502,7 +503,7 @@ export async function searchGameWorks(
         WHERE ws.work_id=w.id AND ws.role_key='author' AND trim(ws.display_name)<>''
         ORDER BY ws.sort_order,c.name
       )) AS authors,
-      (SELECT wc.display_name FROM work_characters wc WHERE wc.work_id=w.id
+      (SELECT ${characterNameSql(runtime.uiLocale, "wc.display_name")} FROM work_characters wc JOIN characters ch ON ch.id=wc.character_id WHERE wc.work_id=w.id
        ORDER BY wc.sort_order,wc.id LIMIT 1) AS character,
       (SELECT json_group_array(name) FROM (
         SELECT t.name FROM work_tags wt JOIN tags t ON t.name=wt.tag_name
@@ -1437,7 +1438,7 @@ export async function getArchiveVersionForAdminEdit(
   const row = await getD1(runtime)
     .prepare(
       `SELECT av.*,
-          COALESCE(w.chinese_title, w.original_title) AS work_title,
+          ${workTitleSql(runtime.uiLocale)} AS work_title,
           w.language AS work_language,
           u.display_name AS uploader_name
        FROM archive_versions av

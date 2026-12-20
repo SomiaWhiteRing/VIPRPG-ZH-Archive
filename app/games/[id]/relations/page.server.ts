@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { getWorkRelationEditorCapabilities } from "@/app/.server/db/relations";
 import { requireAccountUser } from "@/app/.server/auth/account-user";
 import { getGameWorkRelations } from "@/app/.server/db/game-library";
@@ -21,7 +22,7 @@ export async function loader(args: LoaderFunctionArgs) {
   const canManage = Object.values(capabilities).some(Boolean);
   if (!canManage) redirectPage(`/games/${workId}`, args.request);
 
-  const title = work.chineseTitle || work.originalTitle;
+  const title = workTitle(runtime.uiLocale, work);
   const canCreate =
     capabilities.canCreateRelation || capabilities.canCreateTranslation;
 

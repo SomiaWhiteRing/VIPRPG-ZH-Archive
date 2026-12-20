@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { useConfirm } from "@/app/components/ui/confirm-provider";
 import {
   AlertDialog,
@@ -97,6 +98,7 @@ export function PortraitLibraryEditor({
 }) {
   const t = useMessages();
   const locale = useUiLocale();
+  const displayName = preferredName(locale, characterName, characterOriginalName);
   const navigationLocale = useNavigationLocale();
   const navigateRoute = useNavigate();
 
@@ -1159,7 +1161,7 @@ export function PortraitLibraryEditor({
                           src={imageUrl(active.blobSha256)}
                           height={active.height}
                           width={active.width}
-                          label={t("admin.portraits.chooseDefault", { name: characterName })}
+                          label={t("admin.portraits.chooseDefault", { name: displayName })}
                           onSelectCell={(row, column) =>
                             setCell({ key: active.key, row, column })
                           }
@@ -1204,7 +1206,7 @@ export function PortraitLibraryEditor({
                 {kind === "faceset" ? (
                   <div className="flex items-center gap-2">
                     <CharacterPortrait
-                      displayName={characterName}
+                      displayName={displayName}
                       portrait={draft.portrait}
                       previewSrc={
                         draft.portrait

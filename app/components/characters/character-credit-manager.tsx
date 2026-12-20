@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { characterName, itemName, namePair } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Button } from "@/app/components/ui/button";
 import { CharacterPortrait } from "@/app/components/ui/character-portrait";
 import { Checkbox } from "@/app/components/ui/checkbox";
@@ -20,6 +21,7 @@ import {
 import {
   CHARACTER_ROLE_LABELS,
   characterNameKey,
+  characterCreditLabel,
   formatCharacterNamePair,
   type CharacterCreditSelection,
   type CharacterRoleKey,
@@ -63,6 +65,7 @@ export function CharacterCreditManager({
 }) {
   const [open, setOpen] = useState(false);
   const t = useMessages();
+  const locale = useUiLocale();
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -344,9 +347,10 @@ export function CharacterCreditManager({
     const keys = new Map(picked.map((key) => [selection.from === "library" ? `library:${key}` : creditDragId(values[key]), key]));
     const captured = captureDragPreview(content.current, String(active.id), [...keys.keys()], (id) => {
       const key = keys.get(id)!;
-      if (source.from === "work") return <><span className="size-7 shrink-0 overflow-hidden rounded-sm">{renderPortrait(key)}</span><span className="min-w-0 flex-1 truncate">{values[key].selection.displayName}</span></>;
+      if (source.from === "work") return <><span className="size-7 shrink-0 overflow-hidden rounded-sm">{renderPortrait(key)}</span><span className="min-w-0 flex-1 truncate">{characterCreditLabel(locale, values[key].selection)}</span></>;
       const character = suggestionMap.get(key); if (!character) return null;
-      const name = catalogById.get(key)?.name ?? character.primaryName;
+      const item = catalogById.get(key);
+      const name = item ? itemName(locale, item) : characterName(locale, character);
       return <><span className="size-7 shrink-0 overflow-hidden rounded-sm"><CharacterPortrait className="size-7 rounded-sm text-[11px]" displayName={name} portrait={character.defaultPortrait} size={28} toneKey={key} /></span><span className="min-w-0 flex-1 truncate">{name}</span></>;
     });
     dragOrigin.current = captured.origin;
@@ -382,13 +386,13 @@ export function CharacterCreditManager({
 
   const nameEditor = useMemo(() => {
     if (editingIndex === null || !values[editingIndex]) return null;
-    const index = editingIndex, credit = values[index], name = credit.selection.displayName;
-    return <Input aria-label={t("character.manager.workName", { name })} className="h-[26px] min-w-0 flex-1 rounded-sm px-[3px] py-0 text-xs" disabled={disabled} maxLength={100} title={formatCharacterNamePair(name, credit.selection.originalName)} ref={nameInput} value={nameValue}
+    const index = editingIndex, credit = values[index], name = characterCreditLabel(locale, credit.selection);
+    return <Input aria-label={t("character.manager.workName", { name })} className="h-[26px] min-w-0 flex-1 rounded-sm px-[3px] py-0 text-xs" disabled={disabled} maxLength={100} title={characterCreditLabel(locale, credit.selection, true)} ref={nameInput} value={nameValue}
       onChange={(event) => { setNameValue(event.target.value); if (nameDraft.current) nameDraft.current.value = event.target.value; }}
       onCompositionStart={() => { composing.current = true; }} onCompositionEnd={(event) => { composing.current = false; if (nameDraft.current) nameDraft.current.value = event.currentTarget.value; if (document.activeElement !== event.currentTarget) finishName(); }}
       onBlur={(event) => { if (!composing.current && event.relatedTarget !== nameButtons.current.get(index)) finishName(); }}
       onKeyDown={(event) => { if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing.current) return; if (event.key === "Enter" || event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finishName(event.key === "Enter", true); } }} />;
-  }, [editingIndex, values, disabled, nameValue, finishName, t]);
+  }, [editingIndex, values, disabled, nameValue, finishName, locale, t]);
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => {
@@ -506,7 +510,7 @@ export function CharacterCreditManager({
                       <SortableContext id={`${id}-role-${role}`} items={sortableIds.get(role)!} strategy={dragSortingStrategy}>
                       <div className={cn("grid grid-cols-3 auto-rows-[38px] content-start gap-[5px]", settlingIds.size > 0 && "pointer-events-none")}>
                         {rows.map(({ credit, index }) => {
-                          const selected = pickedWork.has(index), name = credit.selection.displayName;
+                          const selected = pickedWork.has(index), name = characterCreditLabel(locale, credit.selection);
                           return <CharacterDragItem key={creditDragId(credit)} id={creditDragId(credit)} source={{ from: "work", index }} target={{ kind: "credit", role, index }} disabled={disabled} packed={dragSets.packed.has(index)} lifted={dragSets.work.has(index)} settling={settlingIds.has(creditDragId(credit))} activateFromContainer data-credit-index={index} role="group" aria-label={`${name} (${t(`work.role.${role}`)})`}
                             className={cn("relative flex h-[38px] w-full min-w-0 cursor-grab items-center gap-1.5 rounded border border-border px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-primary active:cursor-grabbing [content-visibility:auto] [contain-intrinsic-size:38px]", selected && "border-primary bg-primary/5 ring-1 ring-primary")}
                             onClickCapture={(event) => {
@@ -571,15 +575,16 @@ const WorkCharacterContent = memo(function WorkCharacterContent({ index, credit,
   onFinishName: (save: boolean, focus: boolean) => void; onSelect: (index: number) => void; onRemove: (indices: number[]) => void;
 }) {
   const t = useMessages();
-  const name = credit.selection.displayName;
+  const locale = useUiLocale();
+  const name = characterCreditLabel(locale, credit.selection);
   const portrait = useMemo(() => renderPortrait(index), [renderPortrait, index]);
   return <>
     <Button aria-label={t("upload.character.choosePortrait", { name })} aria-haspopup="dialog" aria-controls={portraitDialogId} className={cn("group/portrait relative size-7 min-h-0 shrink-0 overflow-hidden rounded-sm p-0 hover:bg-transparent", missing && "bg-destructive/10")} disabled={disabled} size="icon" title={missing ? `${name} (${t("upload.character.portraitPending")})` : t("upload.character.choosePortrait", { name })} type="button" variant="ghost" onClick={(event) => onEditPortrait(index, event.currentTarget)}>
       {portrait}<span aria-hidden className="pointer-events-none absolute inset-0 grid place-items-center bg-black/55 text-white opacity-0 transition-opacity group-hover/portrait:opacity-100 group-focus-visible/portrait:opacity-100 motion-reduce:transition-none"><Pencil className="size-3.5" /></span>
     </Button>
     <div className="flex min-w-0 flex-1 items-center gap-[3px]">
-      {editor ?? (multiple ? <Button aria-label={t("character.manager.selectNamed", { name })} aria-pressed={selected} className="h-[26px] min-h-0 min-w-0 flex-1 cursor-grab justify-start overflow-hidden rounded-none p-0 text-xs font-normal hover:bg-transparent active:cursor-grabbing" disabled={disabled} title={formatCharacterNamePair(name, credit.selection.originalName)} type="button" variant="ghost" onClick={() => onSelect(index)}><span className="truncate">{name}</span></Button>
-        : <span className="min-w-0 flex-1 truncate text-xs" title={formatCharacterNamePair(name, credit.selection.originalName)}>{name}</span>)}
+      {editor ?? (multiple ? <Button aria-label={t("character.manager.selectNamed", { name })} aria-pressed={selected} className="h-[26px] min-h-0 min-w-0 flex-1 cursor-grab justify-start overflow-hidden rounded-none p-0 text-xs font-normal hover:bg-transparent active:cursor-grabbing" disabled={disabled} title={characterCreditLabel(locale, credit.selection, true)} type="button" variant="ghost" onClick={() => onSelect(index)}><span className="truncate">{name}</span></Button>
+        : <span className="min-w-0 flex-1 truncate text-xs" title={characterCreditLabel(locale, credit.selection, true)}>{name}</span>)}
       <Button aria-label={editor ? t("character.manager.saveName") : t("character.manager.editNamed", { name })} data-drag-no-activate className="h-4 min-h-0 w-3.5 shrink-0 rounded-none p-0 text-muted [&_svg]:size-3" disabled={disabled} size="icon" title={editor ? t("character.manager.saveName") : t("character.manager.editName")} type="button" variant="ghost" ref={(node) => { if (node) nameButtons.current.set(index, node); else nameButtons.current.delete(index); }} onClick={() => editor ? onFinishName(true, true) : onEditName(index)}>{editor ? <Check aria-hidden /> : <Pencil aria-hidden />}</Button>
       <Button aria-label={t("character.manager.removeNamed", { name })} data-drag-no-activate className="h-4 min-h-0 w-3.5 shrink-0 rounded-none p-0 text-muted hover:text-destructive [&_svg]:size-3" disabled={disabled} size="icon" title={t("character.manager.removeCredit")} type="button" variant="ghost" onClick={() => onRemove([index])}><Trash2 aria-hidden /></Button>
     </div>
@@ -589,12 +594,14 @@ const WorkCharacterContent = memo(function WorkCharacterContent({ index, credit,
 const LibraryCharacterTile = memo(function LibraryCharacterTile({ item, disabled, multiple, selected, lifted, settling, onSelect }: {
   item: CatalogItem; disabled: boolean; multiple: boolean; selected: boolean; lifted: boolean; settling: boolean; onSelect: (characterId: number, multiple: boolean) => void;
 }) {
+  const { primary, secondary } = namePair(useUiLocale(), item.name, item.originalName);
+  const label = formatCharacterNamePair(primary, secondary ?? "");
   return <CharacterLibraryDragItem id={`library:${item.character.id}`} source={{ from: "library", characterId: item.character.id }} disabled={disabled} lifted={lifted} settling={settling} className="h-[38px] min-w-0 [content-visibility:auto] [contain-intrinsic-size:38px]" data-library-character={item.character.id}>
-    {({ attributes, listeners, setActivatorNodeRef }) => <Button {...attributes} {...listeners} ref={setActivatorNodeRef} aria-label={formatCharacterNamePair(item.name, item.originalName)} aria-pressed={selected}
+    {({ attributes, listeners, setActivatorNodeRef }) => <Button {...attributes} {...listeners} ref={setActivatorNodeRef} aria-label={label} aria-pressed={selected}
       className={cn("relative h-[38px] min-h-0 w-full min-w-0 cursor-grab justify-start gap-1.5 rounded border border-border px-1.5 py-0 text-xs font-normal hover:border-primary active:cursor-grabbing", selected && "border-primary bg-primary/5 ring-1 ring-primary")}
-      disabled={disabled} type="button" variant="ghost" title={formatCharacterNamePair(item.name, item.originalName)} onClick={(event) => onSelect(item.character.id, multiple || event.ctrlKey)}>
-      <CharacterPortrait className="size-7 rounded-sm text-[11px]" displayName={item.name} portrait={item.character.defaultPortrait} size={28} toneKey={item.character.id} />
-      <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
+      disabled={disabled} type="button" variant="ghost" title={label} onClick={(event) => onSelect(item.character.id, multiple || event.ctrlKey)}>
+      <CharacterPortrait className="size-7 rounded-sm text-[11px]" displayName={primary} portrait={item.character.defaultPortrait} size={28} toneKey={item.character.id} />
+      <span className="min-w-0 flex-1 truncate text-left">{primary}</span>
       {selected ? <Check aria-hidden className="pointer-events-none absolute left-6 top-[23px] size-2.5 rounded-full bg-primary text-primary-foreground" /> : null}
     </Button>}
   </CharacterLibraryDragItem>;

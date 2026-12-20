@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { AdminListControls } from "@/app/admin/admin-list-controls";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { buttonVariants } from "@/app/components/ui/button";
@@ -10,7 +11,7 @@ import { hasPermission } from "@/lib/authz/permissions";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { formatBytes } from "@/lib/format";
 import type { MetaFunction } from "react-router";
 import { useLoaderData } from "react-router";
@@ -24,6 +25,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 
 export default function AdminWorksPage() {
   const t = useMessages();
+  const locale = useUiLocale();
   const { adminUser, query, status, sort, page, result } =
     useLoaderData<typeof loader>();
   return (
@@ -66,13 +68,14 @@ export default function AdminWorksPage() {
             </tr>
           </thead>
           <tbody>
-            {result.items.map((work) => (
-              <tr key={work.id}>
+            {result.items.map((work) => {
+              const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
+              return <tr key={work.id}>
                 <td>
-                  <strong className="admin-cell-title">{work.chineseTitle || work.originalTitle}</strong>
-                  {work.chineseTitle ? (
+                  <strong className="admin-cell-title">{primary}</strong>
+                  {secondary ? (
                     <span className="admin-cell-meta">
-                      {work.originalTitle}
+                      {secondary}
                     </span>
                   ) : null}
                 </td>
@@ -117,8 +120,8 @@ export default function AdminWorksPage() {
                     <span className="admin-cell-meta">{t("admin.characterList.readOnly")}</span>
                   )}
                 </td>
-              </tr>
-            ))}
+              </tr>;
+            })}
           </tbody>
         </TableWrap>
       ) : (

@@ -1,3 +1,4 @@
+import { workTitleSql } from "./content-names";
 import { getD1 } from "@/app/.server/db/d1";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { canDeleteArchiveVersion } from "@/lib/authz/archive-permissions";
@@ -69,7 +70,7 @@ export async function searchArchiveVersionsForAdmin(
   const database = getD1(runtime);
   const [rowsResult, countResult] = await database.batch([
     database
-      .prepare(`${archiveSelect()} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .prepare(`${archiveSelect(runtime.uiLocale)} ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(...binds, pageSize, (page - 1) * pageSize),
     database
       .prepare(
@@ -97,7 +98,7 @@ export async function listArchiveVersionsForAdmin(
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const rows = await getD1(runtime)
     .prepare(
-      `${archiveSelect()} ${where}
+      `${archiveSelect(runtime.uiLocale)} ${where}
        ORDER BY av.created_at DESC, av.id DESC
        LIMIT ?`,
     )
@@ -123,9 +124,9 @@ function archiveClauses(
   if (query?.trim()) {
     const value = `%${query.trim()}%`;
     clauses.push(
-      "(COALESCE(w.chinese_title,w.original_title) LIKE ? OR CAST(av.id AS TEXT) LIKE ?)",
+      "(w.chinese_title LIKE ? OR w.original_title LIKE ? OR CAST(av.id AS TEXT) LIKE ?)",
     );
-    binds.push(value, value);
+    binds.push(value, value, value);
   }
   const canReadAny =
     hasPermission(actor, "archive_version.read_private") ||
@@ -142,12 +143,12 @@ function archiveClauses(
   return { clauses, binds };
 }
 
-function archiveSelect(): string {
+function archiveSelect(locale: AppRuntime["uiLocale"]): string {
   return `SELECT av.id,
       av.work_id,
       w.status AS work_status,
       (SELECT GROUP_CONCAT(user_id) FROM work_uploaders WHERE work_id=av.work_id) AS maintainer_ids,
-      COALESCE(w.chinese_title, w.original_title) AS work_title,
+      ${workTitleSql(locale)} AS work_title,
       w.language,
       av.status,
       av.is_current,
@@ -303,7 +304,7 @@ async function required(
           av.work_id,
       w.status AS work_status,
       (SELECT GROUP_CONCAT(user_id) FROM work_uploaders WHERE work_id=av.work_id) AS maintainer_ids,
-          COALESCE(w.chinese_title, w.original_title) AS work_title,
+          ${workTitleSql(runtime.uiLocale)} AS work_title,
           w.language,
           av.status,
           av.is_current,

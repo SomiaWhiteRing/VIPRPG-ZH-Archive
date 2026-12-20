@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { parseAccountPage } from "@/app/.server/auth/account-user";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { getGameWorkDetail } from "@/app/.server/db/game-library";
@@ -31,14 +32,14 @@ export async function loadGameDetail(runtime: AppRuntime, rawId: string) {
     locale: runtime.uiLocale,
     sidebar,
     canPinComments,
-    title: work.chineseTitle || work.originalTitle,
+    title: workTitle(runtime.uiLocale, work),
     current: work.archiveVersions[0] ?? null,
     primaryMedia: work.coverBlobSha256,
     media: [...work.media].sort((a, b) => Number(b.role === "cover") - Number(a.role === "cover") || (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     comments,
     collections,
     tags,
-    relationCards: getPublicRelationCards(work),
+    relationCards: getPublicRelationCards(work, runtime.uiLocale),
   };
 }
 

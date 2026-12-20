@@ -99,7 +99,7 @@ export async function requestWorkMaintainer(runtime: AppRuntime, actor: ArchiveU
       ON CONFLICT DO NOTHING`).bind(key, actor.id, workId, workId, recipientKey, recipientKey),
     db.prepare(`INSERT INTO inbox_items(type,status,sender_user_id,recipient_user_id,target_user_id,title,body,event_key,work_maintainer_request_id,metadata_json)
       SELECT 'system_notice','pending',r.applicant_user_id,r.applicant_user_id,r.applicant_user_id,'作品维护申请','',
-        'work-maintainer-request:'||r.id,r.id,json_object('workTitle',COALESCE(NULLIF(w.chinese_title,''),w.original_title))
+        'work-maintainer-request:'||r.id,r.id,json_object('workTitle',COALESCE(NULLIF(w.chinese_title,''),w.original_title),'workOriginalTitle',w.original_title)
       FROM work_maintainer_requests r JOIN works w ON w.id=r.work_id WHERE r.submission_key=?`).bind(key),
     db.prepare(`INSERT INTO auth_audit_logs(user_id,event_type,detail_json)
       SELECT applicant_user_id,'work_maintainer_request_created',json_object('workId',work_id,'requestId',id)
@@ -143,8 +143,9 @@ export async function addWorkMaintainer(runtime: AppRuntime, actor: ArchiveUser,
   const result = await auditedEntityBatch(db, [
     grantStatement(db, workId, userId, `EXISTS(SELECT 1 FROM works w WHERE w.id=?
       AND ${workMaintainerManagerSql('w.id', '?')})`, [workId, actor.id, actor.id, actor.id]),
-    db.prepare(`INSERT INTO inbox_items(type,sender_user_id,recipient_user_id,title,body,event_key)
-      SELECT 'system_notice',?,?, '已加入作品维护者','你已被加入作品《'||COALESCE(NULLIF(chinese_title,''),original_title)||'》的维护者，可从“我的上传”进入编辑。',?
+    db.prepare(`INSERT INTO inbox_items(type,sender_user_id,recipient_user_id,title,body,event_key,metadata_json)
+      SELECT 'system_notice',?,?, '已加入作品维护者','你已被加入作品《'||COALESCE(NULLIF(chinese_title,''),original_title)||'》的维护者，可从“我的上传”进入编辑。',?,
+        json_object('maintainerOutcome','added','workTitle',COALESCE(NULLIF(chinese_title,''),original_title),'workOriginalTitle',original_title)
       FROM works WHERE id=? AND changes()=1`).bind(actor.id, userId, `work-maintainer-added:${key}`, workId),
     db.prepare(`UPDATE work_maintainer_requests SET status='approved',resolved_at=CURRENT_TIMESTAMP,resolved_by_user_id=?,resolution_key=?
       WHERE work_id=? AND applicant_user_id=? AND status='pending'
@@ -185,7 +186,7 @@ export async function resolveWorkMaintainerRequest(runtime: AppRuntime, actor: A
     .bind(reason, request.id, request.id, key));
   if (decision !== 'withdraw') statements.push(db.prepare(`INSERT INTO inbox_items(type,sender_user_id,recipient_user_id,title,body,event_key,metadata_json)
     SELECT 'system_notice',?,r.applicant_user_id,?, '作品《'||COALESCE(NULLIF(w.chinese_title,''),w.original_title)||'》的维护申请'||?,?,
-      json_object('rejectionReason',?,'maintainerOutcome',?,'workTitle',COALESCE(NULLIF(w.chinese_title,''),w.original_title))
+      json_object('rejectionReason',?,'maintainerOutcome',?,'workTitle',COALESCE(NULLIF(w.chinese_title,''),w.original_title),'workOriginalTitle',w.original_title)
     FROM work_maintainer_requests r JOIN works w ON w.id=r.work_id WHERE r.id=? AND r.resolution_key=?`)
     .bind(actor.id, decision === 'approve' ? '维护申请已通过' : '维护申请未通过', decision === 'approve' ? '已通过，可从“我的上传”进入编辑。' : '未通过。',
       `work-maintainer-result:${request.id}`, reason, decision, request.id, key));

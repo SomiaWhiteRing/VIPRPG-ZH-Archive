@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { parseAccountPage } from "@/app/.server/auth/account-user";
 import { paginateCatalogsContainingWork } from "@/app/.server/db/catalogs";
 import { getGameWorkDetail } from "@/app/.server/db/game-library";
@@ -13,5 +14,5 @@ export async function loader(args: LoaderFunctionArgs) {
   if (!work) throwNotFound();
   const page = parseAccountPage(new URL(args.request.url).searchParams.get("page") ?? undefined);
   const result = await paginateCatalogsContainingWork(runtime, workId, page);
-  return { workId, title: work.chineseTitle || work.originalTitle, result, locale: runtime.uiLocale };
+  return { workId, title: workTitle(runtime.uiLocale, work), result, locale: runtime.uiLocale };
 }

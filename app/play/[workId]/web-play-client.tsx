@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { flushSync } from "react-dom";
 import { useConfirm } from "@/app/components/ui/confirm-provider";
 import { Notice } from "@/app/components/ui/notice";
@@ -111,6 +112,7 @@ export function WebPlayClient({
   const toast = useToast();
   const clientEnvironment = useClientEnvironment();
   const [metadata, setMetadata] = useState(providedMetadata);
+  const title = workTitle(locale, metadata);
   const [availableMetadata, setAvailableMetadata] = useState(providedMetadata);
   const [hasPreviousInstallation, setHasPreviousInstallation] = useState(false);
   const [plan, setPlan] = useState<{
@@ -163,7 +165,7 @@ export function WebPlayClient({
     capturing,
     capture,
     remove: removeScreenshots,
-  } = useWebPlayScreenshots(metadata.workId, metadata.title);
+  } = useWebPlayScreenshots(metadata.workId, title);
   const captureRef = useRef(capture);
   useEffect(() => { captureRef.current = capture; }, [capture]);
 
@@ -696,8 +698,10 @@ export function WebPlayClient({
       if (analyticsStarted !== null) trackAnalytics("play_start", { work_id: metadata.workId,
         archive_version_id: metadata.archiveVersionId });
       const launch = latest ?? metadata;
-      const player = createPlayerSession(playerHostRef.current,
-        navigator.serviceWorker?.controller ? { ...launch, runtimeAssetBasePath: launch.runtimeBasePath } : launch, addLog, () => {
+      const player = createPlayerSession(playerHostRef.current, {
+        ...launch, title: workTitle(locale, launch),
+        runtimeAssetBasePath: navigator.serviceWorker?.controller ? launch.runtimeBasePath : launch.runtimeAssetBasePath,
+      }, addLog, () => {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
         else setPageFullscreen(value => !value);
         focusPlayerCanvas();
@@ -993,7 +997,7 @@ export function WebPlayClient({
         }
         sidebar={
           <WorkSidebar
-            extras={clientEnvironment === "browser" ? <WebPlayScreenshotGallery onDelete={removeScreenshots} screenshots={screenshots} title={metadata.title} /> : null}
+            extras={clientEnvironment === "browser" ? <WebPlayScreenshotGallery onDelete={removeScreenshots} screenshots={screenshots} title={title} /> : null}
             mobilePrimaryFirst
             notice={notice}
             primary={
@@ -1165,7 +1169,7 @@ export function WebPlayClient({
                             {playerStopping ? t("play.diagnostic.stopping") : t("play.diagnostic.stop")}
                           </Button>
                         ) : null}
-                        <WebPlaySaveExport key={metadata.workId} playKey={metadata.playKey} playerBusy={playerBusy} active={diagnosticsOpen} title={metadata.title} workId={metadata.workId} />
+                        <WebPlaySaveExport key={metadata.workId} playKey={metadata.playKey} playerBusy={playerBusy} active={diagnosticsOpen} title={title} workId={metadata.workId} />
                         {installation ? (
                           <Button
                             aria-controls="uninstall-game-dialog"

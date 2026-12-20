@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
@@ -162,7 +163,7 @@ export default function AdminCreatorEditPage() {
               {creator.adminWorkCredits.map((credit) => (
                 <li key={`${credit.workId}-${credit.roleKey}`}>
                   <Link to={`/admin/works/${credit.workId}`}>
-                    {credit.workTitle}
+                    {preferredName(locale, credit.workTitle, credit.workOriginalTitle)}
                   </Link>
                   <span className="text-sm text-muted">
                     {creatorRoleLabel(credit.roleKey, locale)} /{" "}

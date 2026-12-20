@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { Check, Plus } from "lucide-react";
 import * as Popover from "@/app/components/ui/popover";
@@ -18,6 +19,7 @@ export function FaceEmojiView({
   allowCollect?: boolean;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [addedId, setAddedId] = useState<number | null>(null);
@@ -143,7 +145,7 @@ export function FaceEmojiView({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  {source.name}
+                  {itemName(locale, source)}
                 </Link>
               ))}
             </div>

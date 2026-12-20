@@ -1,8 +1,9 @@
+import { characterName, nameOrder, namePair, preferredName } from "@/lib/i18n/content-names";
 import { CharacterMembershipPicker, CharacterNameFields } from "./character-membership-picker";
 import { useConfirm } from "@/app/components/ui/confirm-provider";
 import { CharacterCreateButton } from "@/app/admin/characters/character-create-button";
 import { CategoryPicker } from "@/app/components/characters/category-picker";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { SortableCategoryMembers } from "@/app/admin/characters/index/sortable-category-members";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { useToast } from "@/app/components/ui/toast";
@@ -111,6 +112,7 @@ export function CharacterIndexEditor({
   initialCategoryId?: string;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const can = (key: PermissionKey) => hasPermissionKey(permissionKeys, key);
   const [data, setData] = useState(initialData);
   const [draft, setDraft] = useState<Draft>(() => {
@@ -188,18 +190,19 @@ export function CharacterIndexEditor({
       ? "character_category.delete"
       : "character_membership.delete",
   );
+  const { primary, secondary } = namePair(locale, draft.kind === "character" ? draft.displayName : draft.label, draft.originalName);
   // A different record must not inherit the select's native form synchronization state.
   const formKey =
     draft.kind === "character"
       ? `character:${draft.characterId}:${draft.categoryId}`
       : `category:${draft.categoryId ?? "new"}`;
   const roots = useMemo(
-    () => buildCharacterBrowseTree(data, query).roots,
-    [data, query],
+    () => buildCharacterBrowseTree(data, query, locale).roots,
+    [data, query, locale],
   );
   const allRoots = useMemo(
-    () => buildCharacterBrowseTree(data, "").roots,
-    [data],
+    () => buildCharacterBrowseTree(data, "", locale).roots,
+    [data, locale],
   );
   const categories = useMemo(
     () => new Map(data.categories.map((category) => [category.id, category])),
@@ -518,7 +521,7 @@ export function CharacterIndexEditor({
                     }
                   >
                     <UserRound aria-hidden size={14} />
-                    {item.primaryName}
+                    {characterName(locale, item)}
                   </Button>
                 ))}
             </div>
@@ -535,9 +538,7 @@ export function CharacterIndexEditor({
               {draft.kind === "character" ? t("admin.characterIndex.character") : t("admin.characterIndex.category")}
             </p>
             <h2 className="text-lg font-semibold">
-              {draft.kind === "character"
-                ? draft.displayName
-                : draft.label || t("admin.characterIndex.new")}
+              {primary || t("admin.characterIndex.new")}
             </h2>
           </div>
           {canSort ? (
@@ -619,31 +620,22 @@ export function CharacterIndexEditor({
                   />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="category-label">{t("admin.characterIndex.categoryName")}</Label>
-                    <Input
-                      id="category-label"
-                      disabled={!canSaveDetails}
-                      required
-                      maxLength={160}
-                      value={draft.label}
-                      onChange={(event) =>
-                        changeCategory({ label: event.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="category-original">{t("admin.characterIndex.originalName")}</Label>
-                    <Input
-                      id="category-original"
-                      disabled={!canSaveDetails}
-                      maxLength={160}
-                      value={draft.originalName}
-                      onChange={(event) =>
-                        changeCategory({ originalName: event.target.value })
-                      }
-                    />
-                  </div>
+                  {nameOrder(locale,
+                    { field: "label", id: "category-label", label: t("admin.characterIndex.categoryName") },
+                    { field: "originalName", id: "category-original", label: t("admin.characterIndex.originalName") },
+                  ).map(({ field, id, label }) => (
+                    <div key={field}>
+                      <Label htmlFor={id}>{label}</Label>
+                      <Input
+                        id={id}
+                        disabled={!canSaveDetails}
+                        required={field === "label"}
+                        maxLength={160}
+                        value={draft[field]}
+                        onChange={(event) => changeCategory({ [field]: event.target.value })}
+                      />
+                    </div>
+                  ))}
                 </div>
                 <div>
                   <Label htmlFor="category-source">{t("admin.characterIndex.sourceUrl")}</Label>
@@ -665,13 +657,11 @@ export function CharacterIndexEditor({
                 <div className="flex flex-wrap items-center gap-3">
                   <CharacterPortrait
                     className="size-16 rounded-md"
-                    displayName={draft.displayName}
+                    displayName={primary}
                     portrait={character.portrait}
                   />
                   <div className="mr-auto">
-                    <p lang="ja" className="text-sm text-muted">
-                      {draft.originalName}
-                    </p>
+                    {secondary ? <p lang={locale === "zh-Hans" ? "ja" : "zh-Hans"} className="text-sm text-muted">{secondary}</p> : null}
                     <p className="mt-1 text-xs text-muted">
                       {t("admin.characterIndex.publicWorks", { count: character.workCount })}
                     </p>
@@ -740,6 +730,7 @@ export function CharacterIndexEditor({
                           {characterNodePath(
                             data.categories,
                             member.categoryId,
+                            locale,
                           )}
                         </Button>
                       ))}
@@ -793,8 +784,8 @@ export function CharacterIndexEditor({
                   onClick={async () => {
                     const prompt =
                       draft.kind === "category"
-                        ? t("admin.characterIndex.deletePrompt", { name: draft.label })
-                        : t("admin.characterIndex.removePrompt", { name: character?.primaryName ?? "", category: selectedCategory?.label ?? "" });
+                        ? t("admin.characterIndex.deletePrompt", { name: primary })
+                        : t("admin.characterIndex.removePrompt", { name: primary, category: selectedCategory ? preferredName(locale, selectedCategory.label, selectedCategory.originalName) : "" });
                     if (await confirm(prompt, { title: draft.kind === "category" ? t("admin.characterIndex.delete") : t("admin.characterIndex.remove"), confirmLabel: draft.kind === "category" ? t("admin.characterIndex.delete") : t("admin.characterIndex.remove"), destructive: true }))
                       void submit(
                         {

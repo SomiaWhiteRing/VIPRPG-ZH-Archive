@@ -67,7 +67,7 @@ export async function getCreditWorkFilters(db: D1Database, subject: CreditSubjec
     }
     const matched = rest.sql ? `CASE WHEN 1=1${rest.sql} THEN w.id END` : "w.id";
     return db.prepare(`${scopeCte}
-      SELECT ${value} AS value,${label} AS label,COALESCE(${aliases},'') AS aliases,COUNT(DISTINCT ${matched}) AS count
+      SELECT ${value} AS value,${label} AS label,${key === "character" ? "ch.original_name AS originalName," : ""}COALESCE(${aliases},'') AS aliases,COUNT(DISTINCT ${matched}) AS count
         ${membership ? ",json_group_array(DISTINCT w.id) AS workIds" : ""}
       FROM scope CROSS JOIN ${membership ?? "member_works"} w ON w.id=scope.work_id ${joins}
       WHERE ${extra}

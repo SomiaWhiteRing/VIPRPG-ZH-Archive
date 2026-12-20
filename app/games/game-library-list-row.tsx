@@ -17,7 +17,6 @@ export function GameLibraryListRow({
   showDownload?: boolean;
 }) {
   const t = useMessages();
-  const title = work.chineseTitle || work.originalTitle;
   const { downloadUrl, downloadSize } = useArchiveDownload();
   const showInteractionData = useShowGameCardInteractionData();
   const sizeBytes = downloadSize(work);
@@ -44,9 +43,9 @@ export function GameLibraryListRow({
   return (
     <WorkListRow
       href={`/games/${work.id}`}
-      title={title}
+      chineseTitle={work.chineseTitle}
       coverBlobSha256={work.coverBlobSha256}
-      originalTitle={work.chineseTitle ? work.originalTitle : null}
+      originalTitle={work.originalTitle}
       authorName={work.creators
         .filter((creator) => creator.roleKey === "author")
         .map((creator) => creator.displayName.trim())

@@ -78,7 +78,7 @@ export async function getPublicCharacterDetail(
         )
         .bind(id),
       db.prepare(
-        "SELECT id,parent_id AS parentId,label FROM character_categories",
+        "SELECT id,parent_id AS parentId,label,original_name AS originalName FROM character_categories",
       ),
       db
         .prepare(
@@ -117,6 +117,7 @@ export async function getPublicCharacterDetail(
         path: characterNodePath(
           categories.results as CharacterCategory[],
           membership.categoryId,
+          runtime.uiLocale,
         ),
       }),
     ),

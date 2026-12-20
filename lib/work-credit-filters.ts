@@ -8,7 +8,7 @@ export const creditFilterKeys = {
 } as const;
 export type CreditFilterKey = (typeof creditFilterKeys)[CreditSubject][number];
 export type CreditFilters = Partial<Record<CreditFilterKey, string>>;
-export type CreditOption = { value: string; label: string; aliases: string; count: number };
+export type CreditOption = { value: string; label: string; originalName?: string; aliases: string; count: number };
 export type CreditFacets = Partial<Record<CreditFilterKey, CreditOption[]>>;
 export type CreditMatch = { name: string; job: string };
 

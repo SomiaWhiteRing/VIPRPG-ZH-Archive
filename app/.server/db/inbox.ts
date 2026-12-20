@@ -1,3 +1,5 @@
+import { preferredName } from "@/lib/i18n/content-names";
+import { characterNameSql, workTitleSql } from "./content-names";
 import { emojiText } from "@/lib/face-emojis";
 import { translate } from "@/lib/i18n/core";
 import type { UiLocale } from "@/lib/i18n/locale";
@@ -85,6 +87,7 @@ type InboxItemRow = {
   work_maintainer_request_id: number | null;
   maintainer_work_id: number | null;
   maintainer_work_title: string | null;
+  maintainer_work_original_title: string | null;
   maintainer_outcome: string | null;
   role_request_closed: number;
   maintainer_work_status: string | null;
@@ -117,6 +120,7 @@ function inboxSelect(details: boolean) {
   i.work_maintainer_request_id,
   maintainer_request.work_id AS maintainer_work_id,
   json_extract(i.metadata_json,'$.workTitle') AS maintainer_work_title,
+  COALESCE(json_extract(i.metadata_json,'$.workOriginalTitle'),maintainer_work.original_title) AS maintainer_work_original_title,
   json_extract(i.metadata_json,'$.maintainerOutcome') AS maintainer_outcome,
   maintainer_work.status AS maintainer_work_status,
   maintainer_request.status AS maintainer_request_status,
@@ -427,6 +431,8 @@ export async function getInboxItemForUser(
 }
 
 function mapInboxItemRow(row: InboxItemRow, viewer: ArchiveUser, locale: UiLocale): InboxItem {
+  const maintainerTitle = preferredName(locale, row.maintainer_work_title, row.maintainer_work_original_title);
+  const added = row.type === "system_notice" && row.maintainer_outcome === "added" && maintainerTitle;
   const friendActionKey = row.friend_action === "added" ? "inbox.event.friendAdded" : "inbox.event.friendReturned";
   const friendNotification: InboxItem["friendNotification"] = row.friend_action === "added" || row.friend_action === "returned" ? {
     userId: row.sender_status === "active" ? row.sender_user_id : null,
@@ -447,7 +453,7 @@ function mapInboxItemRow(row: InboxItemRow, viewer: ArchiveUser, locale: UiLocal
       ? !!row.can_approve_maintainer : row.role_status === "active" && !row.already_assigned),
     canReject: !!row.can_reject,
     maintainerRequest: row.work_maintainer_request_id !== null && row.maintainer_work_id !== null ? {
-      workId: row.maintainer_work_id, workTitle: row.maintainer_work_title ?? translate(locale, "inbox.actor.work"),
+      workId: row.maintainer_work_id, workTitle: maintainerTitle || translate(locale, "inbox.actor.work"),
       applicant: { id: row.target_user_id!, displayName: row.target_display_name ?? translate(locale, "inbox.actor.deleted"), avatarBlobSha256: row.applicant_avatar },
       status: row.maintainer_request_status ?? 'closed',
       canWithdraw: !!row.is_recipient && row.maintainer_request_status === 'pending',
@@ -457,8 +463,8 @@ function mapInboxItemRow(row: InboxItemRow, viewer: ArchiveUser, locale: UiLocal
     ...(row.windy_error_kind ? {windyErrorKind: row.windy_error_kind} : {}),
     ...(row.windy_day ? {windyDay:row.windy_day} : {}),
     ...(row.type === "system_notice" && (row.maintainer_outcome === "approve" || row.maintainer_outcome === "reject")
-      && typeof row.maintainer_work_title === "string"
-      ? { maintainerOutcome: { decision: row.maintainer_outcome, workTitle: row.maintainer_work_title } }
+      && maintainerTitle
+      ? { maintainerOutcome: { decision: row.maintainer_outcome, workTitle: maintainerTitle } }
       : {}),
     commentNotification: null,
     timelineNotification: null,
@@ -488,8 +494,9 @@ function mapInboxItemRow(row: InboxItemRow, viewer: ArchiveUser, locale: UiLocal
     resolvedByUserId: row.resolved_by_user_id,
     resolvedByDisplayName: row.resolved_by_display_name,
     resolvedAt: row.resolved_at,
-    title: row.title,
-    body: row.body,
+    title: row.work_maintainer_request_id !== null ? translate(locale, "inbox.maintainer.request")
+      : added ? translate(locale, "inbox.outcome.added") : row.title,
+    body: added ? translate(locale, "inbox.outcome.addedBody", { title: maintainerTitle }) : row.body,
     closedReason: row.closed_reason,
     rejectionReason: row.rejection_reason,
     createdAt: row.created_at,
@@ -502,7 +509,7 @@ async function attachCommentNotifications(runtime: AppRuntime, items: InboxItem[
   if (!ids.length) return;
   const rows = await getD1(runtime).prepare(`SELECT i.id,c.id AS comment_id,${inboxMentionSql} AS mention,c.body,i.reply_comment_id,i.like_comment_id,c.root_comment_id,
       c.work_id,c.creator_id,c.character_id,c.catalog_id,
-      COALESCE(NULLIF(w.chinese_title,''),w.original_title,cr.name,ch.primary_name,catalog.title) AS target_title,
+      COALESCE(${workTitleSql(locale)},cr.name,${characterNameSql(locale)},catalog.title) AS target_title,
       sender.id AS sender_id,sender.display_name,sender.status AS sender_status,sender.avatar_blob_sha256,
       (SELECT COUNT(*) FROM comment_images ci WHERE ci.comment_id=c.id AND ci.status='ready') AS image_count
     FROM inbox_items i JOIN published_comments c ON c.id=COALESCE(i.like_comment_id,i.reply_comment_id,i.work_comment_id)

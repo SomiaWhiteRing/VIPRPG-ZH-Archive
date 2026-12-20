@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Button } from "@/app/components/ui/button";
 import { ShowcaseImage } from "@/app/components/profile/showcase-image";
 import {
@@ -21,6 +22,7 @@ export function Showcase({
   editable?: boolean;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const visible = entries.filter((entry) => entry.target !== null);
   const expandable = visible.filter((entry) => entry.note.trim());
   const switchable = expandable.length > 1;
@@ -81,6 +83,7 @@ export function Showcase({
       <div className="flex items-stretch gap-2.5 [@container(max-width:620px)]:grid [@container(max-width:620px)]:gap-[9px]">
         {visible.map((entry) => {
           const target = entry.target!;
+          const name = itemName(locale, target);
           const canExpand = !!entry.note.trim();
           const expanded = active === entry.kind;
           const label = t(`showcase.favorite.${entry.kind}`);
@@ -128,7 +131,7 @@ export function Showcase({
                   }}
                   aria-expanded={expanded}
                   aria-controls={`${id}-${entry.kind}`}
-                  aria-label={t("showcase.public.expand", { name: target.name })}
+                  aria-label={t("showcase.public.expand", { name })}
                   onClick={() => setSelected(entry.kind)}
                   onKeyDown={(event) =>
                     navigate(
@@ -144,13 +147,13 @@ export function Showcase({
                 <div className={showcaseToggleClassName}>{label}</div>
               )}
               <h3 className="h-[3.2em] line-clamp-2 mt-[5px] mb-[13px] text-[17px] leading-[1.6] font-bold [overflow-wrap:anywhere] [&_a:hover]:underline [&_a:hover]:underline-offset-4 [@container(620px<width<=760px)]:text-base [@container(max-width:620px)]:col-start-2 [@container(max-width:620px)]:row-start-2 [@container(max-width:620px)]:h-auto [@container(max-width:620px)]:line-clamp-none [@container(max-width:620px)]:mt-0.5 [@container(max-width:620px)]:mb-0 [@container(max-width:620px)]:text-[17px] [@container(max-width:620px)]:self-start pointer-coarse:[&_a]:inline-block pointer-coarse:[&_a]:pb-2.5">
-                <Link to={showcaseHref(target)}>{target.name}</Link>
+                <Link to={showcaseHref(target)}>{name}</Link>
               </h3>
               <div className="flex min-w-0 items-start [@container(max-width:620px)]:contents">
                 <Link
                   className="flex h-(--showcase-image-height) min-w-0 flex-[0_0_100%] justify-start overflow-hidden [transition:flex-basis_var(--showcase-duration)_var(--showcase-easing)] group-data-[expanded=true]/showcase:basis-(--showcase-image-height) group-[[data-kind=work][data-expanded=true]]/showcase:basis-[calc(var(--showcase-image-height)*4/3)] [@container(max-width:620px)]:col-start-1 [@container(max-width:620px)]:row-[1/3] [@container(max-width:620px)]:w-[74px] [@container(max-width:620px)]:h-[63px] [@container(max-width:620px)]:max-w-none"
                   to={showcaseHref(target)}
-                  aria-label={t("showcase.public.details", { name: target.name })}
+                  aria-label={t("showcase.public.details", { name })}
                 >
                   <ShowcaseImage target={target} />
                 </Link>

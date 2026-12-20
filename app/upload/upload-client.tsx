@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { ArchiveExtrasPicker } from "./archive-extras-picker";
 import { sha256Hex } from "@/lib/sha256";
 import { requestJson } from "@/lib/ui/api-response";
@@ -989,7 +990,7 @@ export function UploadClient({
                         {uploadResult ? t("upload.complete") : t("upload.confirmed")}
                       </h2>
                       <p className="mt-1 text-sm text-muted">
-                        {form.chineseTitle.trim() || form.originalTitle.trim()}
+                        {preferredName(locale, form.chineseTitle.trim(), form.originalTitle.trim())}
                       </p>
                       {uploadResult ? (
                         <Button asChild className="mt-4" variant="rm2k">

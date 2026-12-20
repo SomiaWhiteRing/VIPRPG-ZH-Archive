@@ -1,10 +1,11 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { WorkCard } from "@/app/components/work/work-card";
 import { CharacterPortrait } from "@/app/components/ui/character-portrait";
 import { EmptyState } from "@/app/components/ui/empty-state";
 import { publicRelationLabel } from "./public-relations";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-import { isCharacterRoleKey } from "@/lib/character-names";
+import { formatCharacterNamePair, isCharacterRoleKey } from "@/lib/character-names";
 import type { GameDetailData } from "./detail.server";
 
 export function GameCredits({ work, relationCards }: { work: Pick<GameDetailData["work"], "id" | "characters">; relationCards: GameDetailData["relationCards"] }) {
@@ -41,29 +42,7 @@ export function GameCredits({ work, relationCards }: { work: Pick<GameDetailData
             aria-label={t("work.castList")}
             className="flex gap-2.5 overflow-x-auto pb-1.5 [scroll-snap-type:x_proximity] scrollbar-thin"
           >
-            {work.characters.map((character, index) => (
-              <Link
-                className="group grid basis-24 shrink-0 content-start gap-1 text-foreground"
-                to={`/characters/${character.id}`}
-                key={`${character.id}:${index}`}
-              >
-                <CharacterPortrait
-                  className="w-full text-2xl transition-shadow duration-150 group-hover:shadow-[0_3px_10px_rgb(23_33_43/14%)]"
-                  displayName={character.displayName}
-                  portrait={character.portrait}
-                  size={96}
-                  toneKey={index}
-                />
-                <span className="text-sm font-semibold wrap-anywhere">
-                  {character.displayName}
-                </span>
-                <span
-                  className={`inline-flex justify-self-start rounded-full border border-border bg-card px-2 py-[0.05rem] font-mono text-xs text-muted ${character.roleKey === "main" ? "border-primary/40 bg-primary/10 text-secondary" : ""}`}
-                >
-                  {t(`work.role.${isCharacterRoleKey(character.roleKey) ? character.roleKey : "other"}`)}
-                </span>
-              </Link>
-            ))}
+            <GameCast characters={work.characters} />
           </div>
         </section>
       ) : null}
@@ -120,4 +99,36 @@ export function GameCredits({ work, relationCards }: { work: Pick<GameDetailData
       ) : null}
     </>
   );
+}
+
+export function GameCast({ characters }: { characters: GameDetailData["work"]["characters"] }) {
+  const t = useMessages();
+  const locale = useUiLocale();
+  return characters.map((character, index) => {
+    const name = preferredName(locale, character.displayName, character.originalName);
+    const customName = character.displayName !== character.primaryName && character.displayName !== name;
+    return (
+      <Link
+        className="group grid basis-24 shrink-0 content-start gap-1 text-foreground"
+        to={`/characters/${character.id}`}
+        key={`${character.id}:${index}`}
+      >
+        <CharacterPortrait
+          className="w-full text-2xl transition-shadow duration-150 group-hover:shadow-[0_3px_10px_rgb(23_33_43/14%)]"
+          displayName={name}
+          portrait={character.portrait}
+          size={96}
+          toneKey={index}
+        />
+        <span className="text-sm font-semibold wrap-anywhere">
+          {customName ? formatCharacterNamePair(name, character.displayName) : name}
+        </span>
+        <span
+          className={`inline-flex justify-self-start rounded-full border border-border bg-card px-2 py-[0.05rem] font-mono text-xs text-muted ${character.roleKey === "main" ? "border-primary/40 bg-primary/10 text-secondary" : ""}`}
+        >
+          {t(`work.role.${isCharacterRoleKey(character.roleKey) ? character.roleKey : "other"}`)}
+        </span>
+      </Link>
+    );
+  });
 }

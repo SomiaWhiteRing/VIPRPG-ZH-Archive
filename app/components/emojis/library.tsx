@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, memo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -80,6 +81,7 @@ export function EmojiLibrary({
   initialSheet?: EmojiSheet;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const [source, setSource] = useState<EmojiSource>(() =>
     initialCharacter
       ? {
@@ -184,7 +186,7 @@ export function EmojiLibrary({
   const hasPreview = !!preview;
   const character = source.kind === "character" ? source.character : undefined;
   const sourceLabel =
-    source.kind === "hot" ? t("emoji.source.popular") : (character?.name ?? t("emoji.library.source"));
+    source.kind === "hot" ? t("emoji.source.popular") : (character ? itemName(locale, character) : t("emoji.library.source"));
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
@@ -440,7 +442,7 @@ export function EmojiLibrary({
         character:
           character && related.id === character.id
             ? character
-            : { ...related, originalName: related.name },
+            : { ...related, originalName: related.originalName ?? related.name },
         focus: emoji.blobSha256,
       });
       if (!emoji.available) toast.info(t("emoji.library.unavailable"));
@@ -861,7 +863,7 @@ export function EmojiLibrary({
                             )}
                             onClick={() => locate(preview, item.id)}
                           >
-                            {item.name}
+                            {itemName(locale, item)}
                           </Button>
                         ))}
                       </div>
@@ -930,9 +932,11 @@ const LibraryEmojiContent = memo(function LibraryEmojiContent({ emoji, attribute
   onSelect: (emoji: FaceEmoji, additive?: boolean) => void; onRemove: (emoji: FaceEmoji) => void;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
+  const name = emoji.sources[0] ? itemName(locale, emoji.sources[0]) : t("emoji.picker.emoji");
   const image = useMemo(() => <FaceEmojiImage emoji={emoji} />, [emoji]);
   return <>
-    <Button variant="ghost" size="icon" type="button" aria-label={multiple ? t("emoji.library.select", { name: emoji.sources[0]?.name ?? t("emoji.picker.emoji") }) : t("emoji.library.locate", { name: emoji.sources[0]?.name ?? t("emoji.picker.emoji") })} disabled={busy}
+    <Button variant="ghost" size="icon" type="button" aria-label={t(multiple ? "emoji.library.select" : "emoji.library.locate", { name })} disabled={busy}
       {...attributes} aria-pressed={selected} {...listeners} ref={setActivatorNodeRef} onContextMenu={(event) => event.preventDefault()}
       className={cn("relative inline-flex size-14 cursor-pointer items-center justify-center rounded border border-transparent hover:border-primary focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-default", selected && "border-primary bg-primary/5 ring-1 ring-primary")}
       onClick={(event) => { event.stopPropagation(); onSelect(emoji, event.ctrlKey); }}>{image}</Button>

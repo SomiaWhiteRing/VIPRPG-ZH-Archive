@@ -1,3 +1,4 @@
+import { characterNameSql } from "../app/.server/db/content-names";
 import { encodeDocumentShellName } from "./document-shell-name";
 import { readTimelineCursor } from "../app/.server/db/timeline";
 import { TIMELINE_FILTER_KINDS } from "../lib/dto/db/timeline";
@@ -52,8 +53,8 @@ export async function catalogDocument(runtime: AppRuntime, url: URL, anonymous: 
     if (!Number.isSafeInteger(Number(credit[2])) || (!isFilteredCreditWorkList(params) && !(Number(params.get("page")) > 1))) return;
     const character = route === "characters";
     const name = await runtime.db.withSession("first-primary").prepare(character
-      ? "SELECT primary_name FROM characters WHERE id=?" : "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL")
-      .bind(Number(credit[2])).first<string>(character ? "primary_name" : "name");
+      ? `SELECT ${characterNameSql(runtime.uiLocale)} AS name FROM characters ch WHERE ch.id=?` : "SELECT name FROM creators WHERE id=? AND public_at IS NOT NULL")
+      .bind(Number(credit[2])).first<string>("name");
     if (name === null) return;
     runtime.catalogSubjectName = name;
   } else if (route === "games") {

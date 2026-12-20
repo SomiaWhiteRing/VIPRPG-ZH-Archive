@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { isMessageKey } from "@/lib/i18n/core";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
@@ -115,7 +116,7 @@ export function DailyAuditReportPane({ dates, report, expectedDate }: {
                             <ul className="grid gap-1 text-xs">
                               {finding.targets.map((target) => (
                                 <li className="min-w-0 wrap-anywhere" key={`${target.type}:${target.id}`}>
-                                  <Link className="text-primary hover:underline" to={entityAuditTargetHref(target)}>{t(`admin.audit.target.${target.type}`)} {target.name ?? ""} #{target.id}</Link>
+                                  <Link className="text-primary hover:underline" to={entityAuditTargetHref(target)}>{t(`admin.audit.target.${target.type}`)} {preferredName(locale, target.name, target.originalName ?? null)} #{target.id}</Link>
                                 </li>
                               ))}
                             </ul>

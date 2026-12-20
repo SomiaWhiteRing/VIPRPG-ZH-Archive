@@ -42,7 +42,7 @@ export async function loadGameLibrary(
         : getPublicTagSummary(runtime, tag)
         : Promise.resolve(null),
       character
-        ? runtime.db.prepare("SELECT primary_name AS primaryName FROM characters WHERE id=?").bind(character).first<{ primaryName: string }>()
+        ? runtime.db.prepare("SELECT primary_name AS primaryName,original_name AS originalName FROM characters WHERE id=?").bind(character).first<{ primaryName: string; originalName: string }>()
         : Promise.resolve(null),
       userList?.kind === "favorite" ? listUserTags(runtime, { userId: userList.userId, publicOnly: userList.publicOnly, limit: 60 }) : Promise.resolve([]),
       uploader ? runtime.db.prepare("SELECT display_name AS displayName FROM users WHERE id=? AND status IN ('active','deleted')").bind(uploader).first<{ displayName: string }>() : Promise.resolve(null),

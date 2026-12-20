@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import {
   useCallback,
   useEffect,
@@ -55,6 +56,7 @@ export function EmojiPicker({
   children: (trigger: ReactNode) => ReactNode;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const desktop = useSyncExternalStore(
     subscribeDesktop,
     getDesktop,
@@ -308,9 +310,9 @@ export function EmojiPicker({
                 key={emoji.id}
                 type="button"
                 className="grid h-16 w-auto min-w-0 cursor-pointer place-items-center rounded-none hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-wait sm:rounded"
-                aria-label={t("emoji.picker.insert", { name: emoji.sources.map((source) => source.name).join("、") || t("emoji.picker.face") })}
+                aria-label={t("emoji.picker.insert", { name: emoji.sources.map((source) => itemName(locale, source)).join("、") || t("emoji.picker.face") })}
                 title={
-                  emoji.sources.map((source) => source.name).join("、") ||
+                  emoji.sources.map((source) => itemName(locale, source)).join("、") ||
                   t("emoji.picker.emoji")
                 }
                 disabled={disabled}

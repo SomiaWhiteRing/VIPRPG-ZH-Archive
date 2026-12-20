@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { CatalogListRow } from "@/app/catalogs/catalog-list-row";
 import { CharacterCard } from "@/app/components/characters/character-card";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
@@ -127,15 +128,16 @@ export function SearchView({ counts, discussions, query, scope, page, result, di
             <TagCloud tags={directory.items} label={resultsLabel} />
           ) : directory.scope === "characters" ? (
             <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={resultsLabel}>
-              {directory.items.map((character) => (
-                <CharacterCard
+              {directory.items.map((character) => {
+                const { primary, secondary } = namePair(uiLocale, character.primaryName, character.originalName);
+                return <CharacterCard
                   character={character}
-                  displayName={character.primaryName}
-                  originalName={character.originalName}
+                  displayName={primary}
+                  secondaryName={secondary}
                   headingLevel={2}
                   key={character.id}
-                />
-              ))}
+                />;
+              })}
             </section>
           ) : directory.scope === "creators" ? (
             <section className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4" aria-label={resultsLabel}>

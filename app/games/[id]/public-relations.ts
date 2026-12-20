@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import type { GameWorkDetail, GameTranslationRelation, GameWorkRelation } from "@/lib/dto/db/game-library";
 import { WORK_RELATION_TYPES, relationLabel } from "@/lib/labels";
 import { translate } from "@/lib/i18n/core";
@@ -9,7 +10,7 @@ export function publicRelationLabel(type: string, locale: UiLocale) {
   return relationLabel(type, locale);
 }
 
-export function getPublicRelationCards(work: GameWorkDetail) {
+export function getPublicRelationCards(work: GameWorkDetail, locale: UiLocale) {
   const relatedTranslations = dedupeTranslations([
     ...work.translations,
     ...work.parallelTranslations,
@@ -29,7 +30,7 @@ export function getPublicRelationCards(work: GameWorkDetail) {
       type: item.role === "original"
         ? "original"
         : "parallel_translation",
-      title: item.title,
+      title: workTitle(locale, item),
       coverBlobSha256: item.coverBlobSha256 ?? null,
     })),
     ...orderedRelations.map((item) => ({
@@ -37,7 +38,7 @@ export function getPublicRelationCards(work: GameWorkDetail) {
       workId: item.workId,
       href: `/games/${item.workId}`,
       type: item.relationType,
-      title: item.title,
+      title: workTitle(locale, item),
       coverBlobSha256: item.coverBlobSha256 ?? null,
     })),
   ];

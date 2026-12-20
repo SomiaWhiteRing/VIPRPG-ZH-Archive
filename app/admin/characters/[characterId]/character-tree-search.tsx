@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { TreeIndent } from "@/app/components/ui/tree-layout";
@@ -8,7 +9,7 @@ import {
   UNCLASSIFIED_SEARCH_LABELS,
 } from "@/lib/character-index";
 import { characterNameKey } from "@/lib/character-names";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { cn } from "@/lib/ui/cn";
 import { Check, ChevronRight, Folder, ListTree, Search, X } from "lucide-react";
 import * as Popover from "@/app/components/ui/popover";
@@ -43,6 +44,7 @@ export function CharacterTreeSearch({
   onSelect: (id: number) => void;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const unclassifiedLabel = t("character.uncategorized");
   const treeId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -87,12 +89,13 @@ export function CharacterTreeSearch({
   }
 
   function renderNode(node: Node) {
+    const { primary, secondary } = namePair(locale, node.label, node.originalName ?? null);
     const category = node.characterId === undefined;
     const selected = node.characterId === characterId;
     return (
       <TreeItem
         id={node.id}
-        textValue={node.label}
+        textValue={primary}
         onAction={() => {
           if (category) {
             if (!searching)
@@ -122,7 +125,7 @@ export function CharacterTreeSearch({
                   <>
                     <TreeButton
                       slot="chevron"
-                      aria-label={t(isExpanded ? "character.collapseGroup" : "character.expandGroup", { label: node.label })}
+                      aria-label={t(isExpanded ? "character.collapseGroup" : "character.expandGroup", { label: primary })}
                       isDisabled={searching}
                       className="flex size-5 shrink-0 items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
@@ -140,10 +143,10 @@ export function CharacterTreeSearch({
                   <span className="w-5 shrink-0" />
                 )}
                 <span className="min-w-0 flex-1 wrap-anywhere">
-                  {node.label}
-                  {node.originalName && node.originalName !== node.label ? (
+                  {primary}
+                  {secondary ? (
                     <span className="block text-xs text-muted">
-                      {node.originalName}
+                      {secondary}
                     </span>
                   ) : null}
                 </span>

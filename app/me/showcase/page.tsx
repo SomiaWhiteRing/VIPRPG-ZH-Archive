@@ -1,3 +1,4 @@
+import { itemName } from "@/lib/i18n/content-names";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
@@ -279,7 +280,7 @@ function ShowcaseEditor({
                               <ShowcaseImage target={slot.target} />
                             </span>
                             <span className="min-w-0 flex-1 font-semibold wrap-anywhere">
-                              {slot.target.name}
+                              {itemName(locale, slot.target)}
                             </span>
                             {slot.kind === "character" ? (
                               <ShowcasePortraitPicker
@@ -333,13 +334,13 @@ function ShowcaseEditor({
                           id="showcase-character-picker"
                           mode="showcase"
                           disabled={locked}
-                          label={slot.target?.name ?? t("sea.avatar.character")}
+                          label={slot.target ? itemName(locale, slot.target) : t("sea.avatar.character")}
                           character={
                             slot.target
                               ? {
                                   id: slot.target.id,
                                   name: slot.target.name,
-                                  originalName: slot.target.name,
+                                  originalName: slot.target.originalName ?? slot.target.name,
                                 }
                               : undefined
                           }
@@ -351,6 +352,7 @@ function ShowcaseEditor({
                                 kind: "character",
                                 id: character.id,
                                 name: character.name,
+                                originalName: character.originalName,
                                 imageSha256: null,
                                 portrait: character.defaultPortrait ?? null,
                               },
@@ -361,7 +363,7 @@ function ShowcaseEditor({
                     ) : (
                       <ShowcaseTargetPicker
                         kind={slot.kind}
-                        selectedName={slot.target?.name}
+                        selectedName={slot.target ? itemName(locale, slot.target) : undefined}
                         disabled={locked}
                         onChoose={(target) =>
                           update(slot.kind, { targetId: target.id, target })

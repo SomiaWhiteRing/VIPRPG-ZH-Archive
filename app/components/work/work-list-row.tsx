@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { WorkThumbnail } from "@/app/components/work/work-thumbnail";
 import { engineShortLabel, languageLabel } from "@/lib/labels";
 import type { ReactNode } from "react";
@@ -6,7 +7,7 @@ import { useMessages, useUiLocale } from "@/lib/i18n/react";
 
 export function WorkListRow({
   href,
-  title,
+  chineseTitle,
   originalTitle,
   coverBlobSha256,
   coverSrc,
@@ -20,8 +21,8 @@ export function WorkListRow({
   creditsFirst = false,
 }: {
   href: string;
-  title: string;
-  originalTitle?: string | null;
+  chineseTitle: string | null;
+  originalTitle: string;
   coverBlobSha256?: string | null;
   coverSrc?: string | null;
   authorName?: string;
@@ -35,6 +36,7 @@ export function WorkListRow({
 }) {
   const t = useMessages();
   const locale = useUiLocale();
+  const { primary: title, secondary } = namePair(locale, chineseTitle, originalTitle);
   const metadata = [
     authorName,
     releaseDate,
@@ -71,8 +73,8 @@ export function WorkListRow({
         >
           {title}
         </Link>
-        {originalTitle && originalTitle !== title ? (
-          <p className="mt-0.5 text-[12.5px] text-muted">{originalTitle}</p>
+        {secondary ? (
+          <p className="mt-0.5 text-[12.5px] text-muted">{secondary}</p>
         ) : null}
         {creditsFirst && children}
         {metadata.length ? (

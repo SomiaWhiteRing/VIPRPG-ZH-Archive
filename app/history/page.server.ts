@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { translate } from "@/lib/i18n/core";
 import { parseAccountPage, requireAccountUser } from "@/app/.server/auth/account-user";
 import { requireAnyPagePermission } from "@/app/.server/auth/authorize";
@@ -14,9 +15,9 @@ import { entryHistoryChanges, entryHistoryFieldLabel, entryHistoryRangeChanges, 
 import { type LoaderFunctionArgs } from "react-router";
 
 const entries = {
-  work: { path: "games", sql: "SELECT COALESCE(chinese_title,original_title) AS name,status,created_at AS createdAt FROM works WHERE id=?" },
+  work: { path: "games", sql: "SELECT COALESCE(chinese_title,original_title) AS name,original_title AS originalName,status,created_at AS createdAt FROM works WHERE id=?" },
   creator: { path: "creators", sql: "SELECT name,public_at AS publicAt,created_at AS createdAt FROM creators WHERE id=?" },
-  character: { path: "characters", sql: "SELECT primary_name AS name,created_at AS createdAt FROM characters WHERE id=?" },
+  character: { path: "characters", sql: "SELECT primary_name AS name,original_name AS originalName,created_at AS createdAt FROM characters WHERE id=?" },
 };
 
 const PAGE_SIZE = 20;
@@ -33,7 +34,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const user = kind === "work" ? await requireAccountUser(runtime, nextPath)
     : await requireAnyPagePermission(runtime, nextPath, kind === "creator" ? CREATOR_PUBLIC_EDIT_PERMISSIONS : CHARACTER_EDIT_PERMISSIONS);
   const entry = await runtime.db.prepare(entries[kind].sql).bind(id).first<{
-    name: string; createdAt: string; status?: string; publicAt?: string | null;
+    name: string; originalName?: string; createdAt: string; status?: string; publicAt?: string | null;
   }>();
   if (kind === "work" && !await getWorkEditInfoHref(runtime, id, user, entry?.status === "deleted")) redirectPage("/", request);
   if (kind === "creator" && !entry?.publicAt && !hasPermission(user, "creator.metadata.update_any")) throwNotFound();
@@ -55,8 +56,10 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     });
     if (!before && !entry && !batch.total) throwNotFound();
     for (const log of batch.items) {
-      if (!entry && !oldName) oldName = entityAuditTargets(log.detail)
-        .find(target => target.type === kind && String(target.id) === targetId)?.name;
+      if (!entry && !oldName) {
+        const target = entityAuditTargets(log.detail).find(item => item.type === kind && String(item.id) === targetId);
+        if (target) oldName = preferredName(runtime.uiLocale, target.name, target.originalName ?? null) || null;
+      }
       const detail = auditRecord(log.detail);
       const snapshots = detail && Object.hasOwn(detail, "before") && Object.hasOwn(detail, "after")
         ? entryHistorySnapshots(detail, kind, id) : null;
@@ -106,7 +109,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     if (diff === "prev" && !previous) throw new Response(null, { status: 400 });
     let fields;
     if (diff === null) fields = entryHistoryChanges(null, newer.snapshots.after, kind, id, names, runtime.uiLocale);
-    else if (diff === "prev") fields = newer.changes;
+    else if (diff === "prev") fields = entryHistoryChanges(newer.snapshots.before, newer.snapshots.after, kind, id, names, runtime.uiLocale);
     else {
       // A hidden edit can replace an internal relation ID used by later snapshots.
       // With no creation snapshot, the earliest visible edit's before-state is the comparison base.
@@ -132,7 +135,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const offset = (page - 1) * PAGE_SIZE;
   return {
     locale: runtime.uiLocale,
-    title: entry?.name ?? oldName ?? AUDIT_TARGET_LABELS[kind],
+    title: entry ? preferredName(runtime.uiLocale, entry.name, entry.originalName ?? null) : oldName ?? AUDIT_TARGET_LABELS[kind],
     entryHref: entry ? `/${entries[kind].path}/${id}` : null,
     basePath: `/history/${kind}/${id}`,
     total: items.length, page, pageSize: PAGE_SIZE,

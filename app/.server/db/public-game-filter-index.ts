@@ -6,7 +6,7 @@ import { sharedArchivePlayerSql } from "../resources/archive-player";
 import { catalogMatches, catalogPage, catalogUsesCounts, type CatalogCounts, type CatalogEntry, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
 
 // Size is the only shared Player field used by a library card.
-const revisionSql = `SELECT '1/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
+const revisionSql = `SELECT '2/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
   player.size_bytes AS playerSize FROM public_catalog_revision c JOIN public_document_revision d ON d.id=1
   LEFT JOIN (${sharedArchivePlayerSql()}) player ON player.format='exe' AND player.storage_status='ready' WHERE c.id=1`;
 const versions = new WeakMap<D1Database, { revision: string; until: number }>();
@@ -39,7 +39,7 @@ export async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
       (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url
       FROM ${source} w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 ORDER BY w.id DESC`),
     db.prepare(`SELECT name,group_id FROM work_genres WHERE group_id IN (SELECT genre_group_id FROM ${source})`),
-    db.prepare(`SELECT DISTINCT wc.work_id,wc.character_id AS id,c.primary_name AS name
+    db.prepare(`SELECT DISTINCT wc.work_id,wc.character_id AS id,c.primary_name AS name,c.original_name AS originalName
       FROM work_characters wc JOIN ${source} w ON w.id=wc.work_id JOIN characters c ON c.id=wc.character_id WHERE wc.spoiler_level=0`),
     db.prepare(`WITH links AS (SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN ${source} w ON w.id=wu.work_id
       UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN ${source} w ON w.id=av.work_id
@@ -60,12 +60,13 @@ export async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
   for (const row of authors.results) entries.get(Number(row.work_id))!.card.creators.push({ displayName: String(row.display_name), roleKey: "author" });
   for (const row of tags.results) entries.get(Number(row.work_id))![row.source === "public" ? "publicTags" : "userTags"].push(String(row.name));
   const catalog: PublicCatalog = { revision: stamp.revision, works: [...entries.values()],
-    genres: Object.fromEntries(genres.results.map(row => [row.name, Number(row.group_id)])), characters: {}, uploaders: {} };
+    genres: Object.fromEntries(genres.results.map(row => [row.name, Number(row.group_id)])), characters: {}, characterOriginalNames: {}, uploaders: {} };
   for (const [key, result] of [["characters", characters], ["uploaders", uploaders]] as const) {
     for (const row of result.results) {
       const id = Number(row.id);
       entries.get(Number(row.work_id))![key].push(id);
       if (row.name !== null) catalog[key][id] = String(row.name);
+      if (key === "characters") catalog.characterOriginalNames[id] = String(row.originalName);
     }
   }
   return { catalog, titleIds: memberOrder?.results.map(row => Number(row.id)) };

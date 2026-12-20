@@ -33,7 +33,7 @@ const sources = {
     from: "public_works w",
     id: "w.id",
     name: "COALESCE(w.chinese_title,w.original_title)",
-    columns: `(SELECT ma.blob_sha256 FROM work_media_assets wma
+    columns: `w.original_title AS originalName,(SELECT ma.blob_sha256 FROM work_media_assets wma
       JOIN media_assets ma ON ma.id=wma.media_asset_id
       WHERE wma.work_id=w.id AND wma.role='cover'
       ORDER BY wma.sort_order,wma.media_asset_id LIMIT 1) AS image_sha256`,
@@ -47,7 +47,7 @@ const sources = {
     from: "characters ch",
     id: "ch.id",
     name: "ch.primary_name",
-    columns: `NULL AS image_sha256,${CHARACTER_PORTRAIT_COLUMNS}`,
+    columns: `ch.original_name AS originalName,NULL AS image_sha256,${CHARACTER_PORTRAIT_COLUMNS}`,
     joins: `${DEFAULT_CHARACTER_PORTRAIT_JOINS} AND ${PUBLIC_CHARACTER_PORTRAIT_CONDITION}`,
     visible: "1=1",
     names: ["ch.primary_name", "ch.original_name"],
@@ -58,7 +58,7 @@ const sources = {
     from: "creators c",
     id: "c.id",
     name: "c.name",
-    columns: "c.avatar_blob_sha256 AS image_sha256",
+    columns: "NULL AS originalName,c.avatar_blob_sha256 AS image_sha256",
     joins: "",
     visible: listedCreatorSql("c"),
     names: ["c.name"],
@@ -70,6 +70,7 @@ const sources = {
 type TargetRow = CharacterPortraitRow & {
   id: number;
   name: string;
+  originalName: string | null;
   image_sha256: string | null;
 };
 
@@ -107,6 +108,7 @@ export async function findShowcaseTargets(
     kind,
     id: row.id,
     name: row.name,
+    originalName: row.originalName,
     imageSha256: row.image_sha256,
     portrait: kind === "character" ? mapCharacterPortrait(row) : null,
   }));

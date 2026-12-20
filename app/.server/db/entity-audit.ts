@@ -43,7 +43,11 @@ export async function auditedEntityBatch(
       WHEN 'forum_topic' THEN (SELECT title FROM forum_topics WHERE id=json_extract(value,'$.id'))
       WHEN 'forum_post' THEN (SELECT t.title || ' #' || p.post_number FROM forum_posts p JOIN forum_topics t ON t.id=p.topic_id WHERE p.id=json_extract(value,'$.id'))
       WHEN 'forum_comment' THEN (SELECT t.title || ' #' || p.post_number || ' 回复 #' || c.comment_number FROM forum_post_comments c JOIN forum_posts p ON p.id=c.post_id JOIN forum_topics t ON t.id=p.topic_id WHERE c.id=json_extract(value,'$.id'))
-      WHEN 'tag' THEN json_extract(value,'$.id') END)) FROM json_each(?)))`;
+      WHEN 'tag' THEN json_extract(value,'$.id') END,
+    'originalName',CASE json_extract(value,'$.type')
+      WHEN 'work' THEN (SELECT original_title FROM works WHERE id=json_extract(value,'$.id'))
+      WHEN 'character' THEN (SELECT original_name FROM characters WHERE id=json_extract(value,'$.id'))
+      WHEN 'category' THEN (SELECT original_name FROM character_categories WHERE id=json_extract(value,'$.id')) END)) FROM json_each(?)))`;
   const auditRowLookup = `SELECT id FROM auth_audit_logs WHERE event_type=? AND json_extract(detail_json,'$.editId')=? ORDER BY id DESC LIMIT 1`;
   const isWorkTarget = Array.isArray(input.targets) && input.targets.some((target) => target.type === "work");
   const afterStatement = input.targets === "character"
@@ -51,7 +55,8 @@ export async function auditedEntityBatch(
         next_snap(v) AS (SELECT json((${snapshot.sql})))
         UPDATE auth_audit_logs SET detail_json=json_set(detail_json,
           '$.after',json((SELECT v FROM next_snap)),
-          '$.targets',json_array(json_object('type','character','id',json_extract((SELECT v FROM next_snap),'$.id'),'name',json_extract((SELECT v FROM next_snap),'$.primaryName'))))
+          '$.targets',json_array(json_object('type','character','id',json_extract((SELECT v FROM next_snap),'$.id'),'name',json_extract((SELECT v FROM next_snap),'$.primaryName'),
+            'originalName',json_extract((SELECT v FROM next_snap),'$.originalName'))))
         WHERE id=(SELECT id FROM target)`)
         .bind(input.eventType, editId, ...snapshot.binds)
     : isWorkTarget
@@ -76,7 +81,7 @@ export async function auditedEntityBatch(
         UPDATE auth_audit_logs SET detail_json=json_set((SELECT d FROM diffed),'$.targets',
           json((SELECT json_group_array(json(target)) FROM (
             SELECT value AS target FROM json_each((SELECT d FROM diffed),'$.targets')
-            UNION ALL SELECT json_object('type','character','id',json_extract(c.value,'$.id'),'name',json_extract(c.value,'$.primaryName'))
+            UNION ALL SELECT json_object('type','character','id',json_extract(c.value,'$.id'),'name',json_extract(c.value,'$.primaryName'),'originalName',json_extract(c.value,'$.originalName'))
             FROM (SELECT value FROM json_each((SELECT d FROM diffed),'$.before.relatedCharacters')
               UNION ALL SELECT value FROM json_each((SELECT d FROM diffed),'$.after.relatedCharacters')) c
             WHERE NOT EXISTS(SELECT 1 FROM json_each((SELECT d FROM diffed),'$.targets') t WHERE json_extract(t.value,'$.type')='character' AND json_extract(t.value,'$.id')=json_extract(c.value,'$.id'))

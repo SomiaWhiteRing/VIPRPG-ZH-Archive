@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { AdminListControls } from "@/app/admin/admin-list-controls";
 import { CharacterCreateButton } from "@/app/admin/characters/character-create-button";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
@@ -81,13 +82,14 @@ export default function AdminCharactersPage() {
             </tr>
           </thead>
           <tbody>
-            {result.items.map((character) => (
-              <tr key={character.id}>
+            {result.items.map((character) => {
+              const { primary, secondary } = namePair(locale, character.primaryName, character.originalName);
+              return <tr key={character.id}>
                 <td>
-                  <strong className="admin-cell-title">{character.primaryName}</strong>
-                  {character.originalName ? (
+                  <strong className="admin-cell-title">{primary}</strong>
+                  {secondary ? (
                     <span className="admin-cell-meta">
-                      {character.originalName}
+                      {secondary}
                     </span>
                   ) : null}
                 </td>
@@ -107,8 +109,8 @@ export default function AdminCharactersPage() {
                     <span className="admin-cell-meta">{t("admin.characterList.readOnly")}</span>
                   )}
                 </td>
-              </tr>
-            ))}
+              </tr>;
+            })}
           </tbody>
         </TableWrap>
       ) : (

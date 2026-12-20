@@ -63,11 +63,12 @@ export function CategoryPicker({
       buildCharacterBrowseTree(
         { categories: available, characters: [], memberships: [] },
         query.replace(/[/／]/g, " "),
+        locale,
       ).roots,
-    [available, query],
+    [available, query, locale],
   );
   const selectedPath = value
-    ? characterNodePath(categories, value)
+    ? characterNodePath(categories, value, locale)
     : mode === "parent"
       ? t("character.categoryPicker.root")
       : t("character.categoryPicker.choose");

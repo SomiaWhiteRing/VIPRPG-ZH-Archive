@@ -1,6 +1,7 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { AccountEmpty, AccountSection, AccountWorkGrid } from "@/app/components/profile/account-content";
 import { DiscussionList } from "@/app/components/profile/discussion-list";
 import { FriendSection } from "@/app/components/profile/friend-section";
@@ -24,6 +25,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 
 export default function MePage() {
   const t = useMessages();
+  const locale = useUiLocale();
   const {
     user,
     played,
@@ -170,7 +172,7 @@ export default function MePage() {
                           : `/games/${work.id}`
                       }
                     >
-                      {work.chineseTitle || work.originalTitle}
+                      {workTitle(locale, work)}
                     </Link>
                   </div>
                   <StatusBadge kind="publication" value={work.status} />

@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { translate } from "@/lib/i18n/core";
 import { contentEmojiStatements, validateBodyEmojis } from "@/app/.server/emojis/service";
 import { statusBody, timelineBody, timelineEmojiMap } from "@/app/.server/timeline/content";
@@ -84,6 +85,7 @@ const COLUMNS = `e.id,e.user_id,e.kind,e.action,e.created_at,e.updated_at,e.body
   e.join_name,
   CASE WHEN e.kind='catalog' THEN cat.title WHEN e.kind='discussion' THEN ft.title
     ELSE COALESCE(NULLIF(w.chinese_title,''),w.original_title,NULLIF(cw.chinese_title,''),cw.original_title,cr.name,ch.primary_name,comment_catalog.title) END AS target_title,
+  ch.original_name AS comment_original_name,
   COALESCE(w.id,cw.id) AS preview_work_id,
   COALESCE(NULLIF(w.chinese_title,''),w.original_title,NULLIF(cw.chinese_title,''),cw.original_title) AS preview_work_title,
   COALESCE(w.original_title,cw.original_title) AS preview_work_original_title,
@@ -102,7 +104,7 @@ type TimelineRow = {
   id: number; user_id: number; kind: TimelineKind; action: string; created_at: string; updated_at: string; body: string | null;
   previous_name: string | null; new_name: string | null; join_name: string | null;
   work_id: number | null; catalog_id: number | null; comment_id: number | null; forum_post_id: number | null;
-  display_name: string; avatar_blob_sha256: string | null; target_title: string | null;
+  display_name: string; avatar_blob_sha256: string | null; target_title: string | null; comment_original_name: string | null;
   preview_work_id: number | null; preview_work_title: string | null; preview_work_original_title: string | null;
   preview_work_genre: string | null; preview_work_engine: string | null; preview_work_cover: string | null;
   source_reply_count: number | null;
@@ -123,7 +125,7 @@ export function readTimelineCursor(value: string, actor: number | null, kind: Ti
 }
 function mapItem(row: TimelineRow, viewer: Awaited<ReturnType<typeof getCurrentUser>>, emojis: Awaited<ReturnType<typeof timelineEmojiMap>>, locale: AppRuntime["uiLocale"]): TimelineItem {
   let href: string | null = null;
-  const title = row.target_title;
+  const title = preferredName(locale, row.target_title, row.preview_work_original_title ?? row.comment_original_name);
   if (row.catalog_id) href = `/catalogs/${row.catalog_id}`;
   else if (row.work_id) href = `/games/${row.work_id}`;
   else if (row.comment_id) {

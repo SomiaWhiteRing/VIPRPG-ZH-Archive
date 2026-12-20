@@ -1,6 +1,7 @@
+import { characterName, nameOrder, namePair } from "@/lib/i18n/content-names";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { type MetaFunction, useLoaderData, useLocation } from "react-router";
 import { useEffect, useState } from "react";
@@ -25,7 +26,7 @@ const CHARACTER_EDIT_FORM_ID = "character-edit-form";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
-  return pageMetaDescriptors({ title: [loaderData?.character.primaryName || translate(locale, "admin.characterIndex.character"), translate(locale, "admin.characterDetail.title"), translate(locale, "admin.characterIndex.console")] }, error, locale);
+  return pageMetaDescriptors({ title: [loaderData ? characterName(locale, loaderData.character) : translate(locale, "admin.characterIndex.character"), translate(locale, "admin.characterDetail.title"), translate(locale, "admin.characterIndex.console")] }, error, locale);
 };
 
 export default function AdminCharacterEditPage() {
@@ -45,6 +46,8 @@ function CharacterEditPage({
   characterIndex,
 }: Awaited<ReturnType<typeof loader>>) {
   const t = useMessages();
+  const locale = useUiLocale();
+  const { primary, secondary } = namePair(locale, character.primaryName, character.originalName);
   const { hash } = useLocation();
   const [tab, setTab] = useState("profile");
   const [description, setDescription] = useState(character.description ?? "");
@@ -56,7 +59,7 @@ function CharacterEditPage({
     <main>
       <PageHeader
         compact
-        title={character.primaryName}
+        title={primary}
         actions={
           <>
             <BackLink href="/admin/characters" label={t("admin.characterDetail.back")} />
@@ -85,9 +88,9 @@ function CharacterEditPage({
       <RedirectFeedback />
 
       <div className="flex items-center gap-3 text-sm text-muted">
-        <CharacterPortrait displayName={character.primaryName} portrait={character.defaultPortrait} size={48} />
+        <CharacterPortrait displayName={primary} portrait={character.defaultPortrait} size={48} />
         <div>
-          <p className="m-0 text-foreground" lang="ja">{character.originalName}</p>
+          {secondary ? <p className="m-0 text-foreground" lang={locale === "zh-Hans" ? "ja" : "zh-Hans"}>{secondary}</p> : null}
           <span>#{character.id}</span>
         </div>
       </div>
@@ -114,28 +117,14 @@ function CharacterEditPage({
 
             <Pane heading={t("admin.characterDetail.basic")}>
               <fieldset disabled={!canEdit} className="grid gap-4 md:grid-cols-2">
-                <FormField
-                  controlId="admin-characters-characterId--field-1"
-                  label={t("admin.characterList.name")}
-                >
-                  <Input
-                    id="admin-characters-characterId--field-1"
-                    defaultValue={character.primaryName}
-                    name="primary_name"
-                    required
-                  />
-                </FormField>
-                <FormField
-                  controlId="admin-characters-characterId--field-2"
-                  label={t("upload.metadata.originalTitle")}
-                >
-                  <Input
-                    id="admin-characters-characterId--field-2"
-                    defaultValue={character.originalName}
-                    name="original_name"
-                    required
-                  />
-                </FormField>
+                {nameOrder(locale,
+                  { id: "admin-characters-characterId--field-1", name: "primary_name", label: t("upload.portrait.chineseName"), value: character.primaryName },
+                  { id: "admin-characters-characterId--field-2", name: "original_name", label: t("upload.metadata.originalTitle"), value: character.originalName },
+                ).map(({ id, name, label, value }) => (
+                  <FormField key={name} controlId={id} label={label}>
+                    <Input id={id} defaultValue={value} name={name} required />
+                  </FormField>
+                ))}
                 <FormField
                   controlId="admin-characters-characterId--field-3"
                   hint={t("admin.characterDetail.aliasesHint")}

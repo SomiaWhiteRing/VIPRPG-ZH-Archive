@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { nameOrder, namePair } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { CharacterContentTabs } from "@/app/characters/[id]/character-content-tabs";
 import { CharacterMaterials } from "@/app/characters/[id]/character-materials";
 import { CharacterWorkList } from "@/app/characters/character-work-list";
@@ -16,18 +17,22 @@ import type { CharacterDetailData } from "./detail.server";
 
 export function CharacterDetail({ data }: { data: CharacterDetailData }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const { character, user, canEdit, comments } = data;
+  const { primary, secondary } = namePair(locale, character.primaryName, character.originalName);
+  const chineseFirst = locale === "zh-Hans";
+  const secondaryLang = chineseFirst ? "ja" : "zh-Hans";
   return (
     <DetailPageShell>
       <header className="pb-4 pt-4">
         <BackLink href="/characters" label={t("character.index")} variant="text" />
         <div className="mt-2 flex items-start gap-2">
-            <h1 className="min-w-0 wrap-anywhere font-serif text-3xl font-bold leading-tight max-[560px]:text-2xl">
-            {character.primaryName}
+          <h1 lang={chineseFirst ? "zh-Hans" : "ja"} className="min-w-0 wrap-anywhere font-serif text-3xl font-bold leading-tight max-[560px]:text-2xl">
+            {primary}
           </h1>
           {canEdit ? (
             <Link
-              aria-label={t("character.editNamed", { name: character.primaryName })}
+              aria-label={t("character.editNamed", { name: primary })}
               className={buttonVariants({ variant: "ghost", size: "icon" })}
               to={`/admin/characters/${character.id}`}
               prefetch="none"
@@ -37,9 +42,7 @@ export function CharacterDetail({ data }: { data: CharacterDetailData }) {
             </Link>
           ) : null}
         </div>
-        <p className="mt-1.5 text-sm text-muted" lang="ja">
-          {character.originalName}
-        </p>
+        {secondary ? <p className="mt-1.5 text-sm text-muted" lang={secondaryLang}>{secondary}</p> : null}
       </header>
       <CharacterContentTabs
         key={character.id}
@@ -70,34 +73,35 @@ export function CharacterDetail({ data }: { data: CharacterDetailData }) {
               ) : null}
             </div>
             {character.works.length ? (
-              <CharacterWorkList works={character.works} characterName={character.primaryName} />
+              <CharacterWorkList works={character.works} character={character} />
             ) : <EmptyState title={t("character.emptyWorks")} variant="plain" />}
           </section>
         }
         materials={
           <CharacterMaterials
-            characterId={character.id}
+            character={character}
             canCollect={!!user}
             materials={character.materials}
-            name={character.primaryName}
           />
         }
         sidebar={
           <Card className="rounded-lg border border-border bg-card p-4.5 text-card-foreground shadow-none max-[980px]:w-full">
             <CharacterPortrait
               className="mx-auto size-48 rounded-md"
-              displayName={character.primaryName}
+              displayName={primary}
               portrait={character.portrait}
               size={192}
             />
             <h2 className="mt-4 text-center font-serif text-xl font-bold">
-              {character.primaryName}
+              {primary}
             </h2>
-            <dl className="mt-4">
-              <InfoRow label={t("character.nameJa")}>
-                <span lang="ja">{character.originalName}</span>
-              </InfoRow>
-              {(["zh", "ja"] as const).map((language) => {
+            <dl className={locale === "en" ? "mt-4 [&_dt]:w-24" : "mt-4"}>
+              {secondary ? (
+                <InfoRow label={t(chineseFirst ? "character.nameJa" : "upload.portrait.chineseName")}>
+                  <span lang={secondaryLang}>{secondary}</span>
+                </InfoRow>
+              ) : null}
+              {nameOrder(locale, "zh", "ja").map((language) => {
                 const names = character.aliases
                   .filter((alias) => alias.language === language)
                   .map((alias) => alias.name);

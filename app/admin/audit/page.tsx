@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { PaginationLinks } from "@/app/components/library/pagination-links";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { EmptyState } from "@/app/components/ui/empty-state";
@@ -195,6 +196,7 @@ export default function AdminAuditPage() {
 function AuditDetail({ detail }: { detail: unknown }) {
   const t = useMessages();
   const data = auditRecord(detail);
+  const locale = useUiLocale();
   const targets = entityAuditTargets(detail);
   const hasSnapshots = data && Object.hasOwn(data, "before") && Object.hasOwn(data, "after");
   const changes = hasSnapshots ? entityAuditChanges(data.before, data.after) : [];
@@ -206,7 +208,7 @@ function AuditDetail({ detail }: { detail: unknown }) {
     {targets.length ? <ul className="grid gap-2 text-sm">
       {targets.map((target) => <li className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1" key={`${target.type}:${target.id}`}>
         <Link className="min-w-0 wrap-anywhere text-primary hover:underline" to={entityAuditTargetHref(target)}>
-          {t(`admin.audit.target.${target.type}`)} {target.name ?? ""} <span className="font-mono">#{target.id}</span>
+          {t(`admin.audit.target.${target.type}`)} {preferredName(locale, target.name, target.originalName ?? null)} <span className="font-mono">#{target.id}</span>
         </Link>
         <Link className="shrink-0 text-xs text-muted hover:underline" to={`/admin/audit?targetType=${target.type}&targetId=${encodeURIComponent(String(target.id))}`}>{t("admin.audit.history")}</Link>
       </li>)}

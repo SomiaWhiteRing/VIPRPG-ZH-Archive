@@ -14,7 +14,7 @@ export function WorkCard({
   label,
   title,
   titleLanguageBadge,
-  originalTitle,
+  secondaryTitle,
   coverBlobSha256,
   coverSrc,
   description,
@@ -30,7 +30,7 @@ export function WorkCard({
   label?: string;
   title: string;
   titleLanguageBadge?: string;
-  originalTitle?: string | null;
+  secondaryTitle?: string | null;
   coverBlobSha256?: string | null;
   coverSrc?: string;
   description?: string;
@@ -78,9 +78,9 @@ export function WorkCard({
                 </>
               ) : null}
               {title}
-              {originalTitle && originalTitle !== title ? (
+              {secondaryTitle ? (
                 <span className="absolute inset-x-0 top-full hidden truncate text-xs font-normal text-muted min-[641px]:block">
-                  {originalTitle}
+                  {secondaryTitle}
                 </span>
               ) : null}
             </Title>

@@ -2,19 +2,21 @@ import { Badge } from "@/app/components/ui/badge";
 import { WorkListRow } from "@/app/components/work/work-list-row";
 import { useVisibleWorkItems } from "@/app/components/work/use-visible-work-items";
 import { isCharacterRoleKey } from "@/lib/character-names";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import type {
   CharacterWork,
   CharacterWorkCredit,
 } from "@/lib/dto/db/character-detail";
 
+type CharacterNames = { primaryName: string; originalName: string };
+
 export function CharacterWorkList({
   works,
-  characterName,
+  character,
   standalone = false,
 }: {
   works: CharacterWork[];
-  characterName: string;
+  character: CharacterNames;
   standalone?: boolean;
 }) {
   const t = useMessages();
@@ -26,7 +28,7 @@ export function CharacterWorkList({
           <WorkListRow
             creditsFirst={standalone}
             href={`/games/${work.id}`}
-            title={work.title}
+            chineseTitle={work.title}
             originalTitle={work.originalTitle}
             coverBlobSha256={work.coverBlobSha256}
             authorName={work.authorName}
@@ -40,10 +42,10 @@ export function CharacterWorkList({
                   <summary className="cursor-pointer text-muted">
                     {t("character.spoilers")}
                   </summary>
-                  <CharacterCredit work={credit} characterName={characterName} />
+                  <CharacterCredit work={credit} character={character} />
                 </details>
               ) : (
-                <CharacterCredit key={credit.creditId} work={credit} characterName={characterName} />
+                <CharacterCredit key={credit.creditId} work={credit} character={character} />
               ),
             )}
           </WorkListRow>
@@ -53,16 +55,17 @@ export function CharacterWorkList({
   );
 }
 
-function CharacterCredit({ work, characterName }: {
+function CharacterCredit({ work, character }: {
   work: CharacterWorkCredit;
-  characterName: string;
+  character: CharacterNames;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const role = isCharacterRoleKey(work.roleKey) ? work.roleKey : "other";
   return (
     <div className="mt-1.5 text-sm">
       <Badge variant="credit">{t(`work.role.${role}`)}</Badge>
-      {work.displayName !== characterName ? (
+      {work.displayName !== character.primaryName && (locale === "zh-Hans" || work.displayName !== character.originalName) ? (
         <span className="ml-2 text-muted">{work.displayName}</span>
       ) : null}
       {work.notes ? (

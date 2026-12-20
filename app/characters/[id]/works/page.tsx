@@ -1,3 +1,5 @@
+import { useUiLocale } from "@/lib/i18n/react";
+import { characterName } from "@/lib/i18n/content-names";
 import { loadCreditNavigation } from "@/app/components/work/credit-navigation";
 import { useCatalogRevalidation } from "@/app/components/library/catalog-navigation";
 import { translate } from "@/lib/i18n/core";
@@ -16,18 +18,24 @@ export async function clientLoader({ request, params, serverLoader }: ClientLoad
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
-  return pageMetaDescriptors({ title: [(loaderData?.shell ? loaderData.name : loaderData?.character.primaryName) || translate(locale, "core.nav.characters"), translate(locale, "character.works")], page: loaderData?.shell ? Number(new URLSearchParams(location.search).get("page")) : loaderData?.page }, error, locale);
+  const name = loaderData?.shell ? loaderData.name : loaderData && characterName(locale, loaderData.character);
+  return pageMetaDescriptors({
+    title: [name || translate(locale, "core.nav.characters"), translate(locale, "character.works")],
+    page: loaderData?.shell ? Number(new URLSearchParams(location.search).get("page")) : loaderData?.page,
+  }, error, locale);
 };
 
 export default function CharacterWorksPage() {
+  const locale = useUiLocale();
   const result = useLoaderData<typeof clientLoader>();
   useCatalogRevalidation(result.shell, true);
   if (result.shell) return null;
   const { character, items, ...data } = result;
+  const name = characterName(locale, character);
   return (
-    <CreditWorkBrowser key={character.id} {...data} items={items} subject="character" id={character.id} name={character.primaryName} overall={character.workCount}
-      portrait={<CharacterPortrait portrait={character.portrait} displayName={character.primaryName} size={48} className="size-12 text-2xl" />}>
-      <CharacterWorkList works={items} characterName={character.primaryName} standalone />
+    <CreditWorkBrowser key={character.id} {...data} items={items} subject="character" id={character.id} name={name} overall={character.workCount}
+      portrait={<CharacterPortrait portrait={character.portrait} displayName={name} size={48} className="size-12 text-2xl" />}>
+      <CharacterWorkList works={items} character={character} standalone />
     </CreditWorkBrowser>
   );
 }

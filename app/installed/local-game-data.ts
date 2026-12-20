@@ -4,7 +4,7 @@ import { listScreenshotCounts } from "@/app/play/[workId]/web-play-screenshot-db
 import type { WebPlayInstallation } from "@/app/play/[workId]/web-play-types";
 
 export type LocalLibraryGame = {
-  key: string; workId: number | null; title: string; playKey: string | null;
+  key: string; workId: number | null; title: string; originalTitle?: string; playKey: string | null;
   coverBlobSha256: string | null; lastPlayedAt: string | null; needsMetadata: boolean;
   firstPlayedAt?: string | null; launchCount?: number;
   installations: WebPlayInstallation[]; saveNames: string[];
@@ -30,6 +30,7 @@ export async function listLocalLibraryGames(): Promise<LocalLibraryGame[]> {
     const shots = screenshots.get(workId);
     if (!rows.length && !work && !saves.length && !shots) continue;
     games.push({ key: `work:${workId}`, workId, title: rows[0]?.title ?? work?.title ?? `作品 ${workId}`,
+      originalTitle: rows[0]?.originalTitle ?? work?.originalTitle,
       playKey: rows[0]?.playKey ?? work?.playKey ?? null,
       coverBlobSha256: rows[0]?.coverBlobSha256 ?? work?.coverBlobSha256 ?? null,
       lastPlayedAt: [work?.lastPlayedAt, ...rows.map(row => row.lastPlayedAt)].filter((value): value is string => !!value).sort().at(-1) ?? null,
@@ -38,7 +39,7 @@ export async function listLocalLibraryGames(): Promise<LocalLibraryGame[]> {
       screenshotCount: shots ?? 0 });
   }
   for (const row of installations.filter(item => !item.workId)) games.push({
-    key: row.playKey, workId: null, title: row.title, playKey: row.playKey,
+    key: row.playKey, workId: null, title: row.title, originalTitle: row.originalTitle, playKey: row.playKey,
     coverBlobSha256: row.coverBlobSha256 ?? null, lastPlayedAt: row.lastPlayedAt,
     needsMetadata: false, installations: [row], saveNames: [], screenshotCount: 0,
   });

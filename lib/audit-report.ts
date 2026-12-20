@@ -178,7 +178,7 @@ export class DailyAuditAnalyzer {
 }
 
 function shortTarget(target: EntityAuditTarget): EntityAuditTarget {
-  return { ...target, name: target.name?.slice(0, 200) ?? null };
+  return { ...target, name: target.name?.slice(0, 200) ?? null, originalName: target.originalName?.slice(0, 200) };
 }
 function nonempty(value: unknown): boolean {
   return typeof value === "string" ? value.trim().length > 0 : Array.isArray(value) ? value.length > 0 : value != null;

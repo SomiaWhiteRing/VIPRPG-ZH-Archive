@@ -74,7 +74,7 @@ export async function readCharacterPickerCategories(
       JOIN characters ch ON ch.id=cm.character_id
       ${requireFaces ? `WHERE ${availableFaces}` : ""}
       UNION SELECT c.parent_id FROM character_categories c JOIN used ON used.id=c.id WHERE c.parent_id IS NOT NULL
-    ) SELECT id,parent_id AS parentId,label,sort_order AS sortOrder FROM character_categories WHERE id IN(SELECT id FROM used) ORDER BY sort_order,id`,
+    ) SELECT id,parent_id AS parentId,label,original_name AS originalName,sort_order AS sortOrder FROM character_categories WHERE id IN(SELECT id FROM used) ORDER BY sort_order,id`,
     )
     .all<EmojiCategory>();
   return result.results;

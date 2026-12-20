@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { namePair, preferredName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Check,
@@ -42,6 +43,7 @@ export function EmojiSourcePicker({
   id?: string;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const endpoint = sourceEndpoint ??
     (mode === "showcase" ? "/api/account/showcase" : "/api/emojis");
   const [open, setOpen] = useState(false);
@@ -180,6 +182,7 @@ export function EmojiSourcePicker({
   const rowClass =
     "h-auto w-full min-w-0 justify-start gap-2 whitespace-normal rounded-sm px-2 py-2 text-left font-normal";
   function characterRow(item: EmojiCharacter, depth = 0, context = "") {
+    const { primary, secondary } = namePair(locale, item.name, item.originalName);
     return (
       <TreeIndent key={`${context}:${item.id}`} depth={depth} step="0.875rem">
         <Button
@@ -196,16 +199,16 @@ export function EmojiSourcePicker({
         >
           <CharacterPortrait
             className="size-9 rounded-none text-sm"
-            displayName={item.name}
+            displayName={primary}
             portrait={item.defaultPortrait}
             size={36}
             toneKey={item.id}
           />
           <span className="min-w-0 flex-1 wrap-anywhere">
-            {item.name}
-            {item.originalName !== item.name ? (
+            {primary}
+            {secondary ? (
               <span className="block text-xs text-muted">
-                {item.originalName}
+                {secondary}
               </span>
             ) : null}
           </span>
@@ -241,7 +244,7 @@ export function EmojiSourcePicker({
           >
             <ChevronRight aria-hidden className={cn(isOpen && "rotate-90")} />
             <Folder aria-hidden className="text-muted" />
-            <span className="min-w-0 flex-1 wrap-anywhere">{category.label}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{preferredName(locale, category.label, category.originalName ?? null)}</span>
           </Button>
         </TreeIndent>
         {isOpen ? (

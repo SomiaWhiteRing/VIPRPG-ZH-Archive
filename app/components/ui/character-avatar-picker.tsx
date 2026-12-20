@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useSourceFacePages } from "@/app/components/emojis/source-pages";
@@ -28,6 +29,7 @@ export function CharacterAvatarPicker({
   onSave: (portrait: CharacterAvatarSelection) => Promise<boolean>;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const [open, setOpen] = useState(false);
   const [character, setCharacter] = useState<EmojiCharacter>();
   const [selected, setSelected] = useState<Portrait | null>(null);
@@ -124,7 +126,7 @@ export function CharacterAvatarPicker({
             <EmojiSourcePicker
               sourceEndpoint={sourceEndpoint}
               character={character}
-              label={character?.name ?? t("sea.avatar.character")}
+              label={character ? itemName(locale, character) : t("sea.avatar.character")}
               disabled={disabled}
               onSelect={chooseCharacter}
             />
@@ -169,9 +171,9 @@ export function CharacterAvatarPicker({
             <div className="flex min-w-0 items-center gap-3" role="status" aria-live="polite">
               {selected ? (
                 <>
-                  <CharacterPortrait displayName={character?.name ?? t("sea.avatar.selected")} portrait={selected} size={64} className={cn("size-16", shape === "round" && "rounded-full")} />
+                  <CharacterPortrait displayName={character ? itemName(locale, character) : t("sea.avatar.selected")} portrait={selected} size={64} className={cn("size-16", shape === "round" && "rounded-full")} />
                   <span className="text-sm">{t("sea.avatar.preview")}</span>
-                  <CharacterPortrait displayName={character?.name ?? t("sea.avatar.selected")} portrait={selected} size={32} className={cn("size-8", shape === "round" && "rounded-full")} />
+                  <CharacterPortrait displayName={character ? itemName(locale, character) : t("sea.avatar.selected")} portrait={selected} size={32} className={cn("size-8", shape === "round" && "rounded-full")} />
                 </>
               ) : <span className="text-sm text-muted">{t("sea.avatar.pick")}</span>}
             </div>

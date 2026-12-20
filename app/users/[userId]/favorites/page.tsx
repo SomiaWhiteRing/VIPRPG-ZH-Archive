@@ -1,5 +1,6 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { GameLibrary } from "@/app/components/library/game-library";
 import { WorkFavoriteButton } from "@/app/components/work/work-favorite-button";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
@@ -19,6 +20,7 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
 
 export default function PublicFavorites() {
   const t = useMessages();
+  const locale = useUiLocale();
   const { data, refresh } = useRouteRefresh(useLoaderData<typeof loader>());
   const [snapshot, setSnapshot] = useState({ source: data, updates: new Map<number, WorkFavoriteUpdate>() });
   const updates = snapshot.source === data ? snapshot.updates : new Map<number, WorkFavoriteUpdate>();
@@ -42,7 +44,7 @@ export default function PublicFavorites() {
           currentUserId={data.currentUserId}
           initialFavorited={updates.get(work.id)?.favorited ?? data.favoriteWorkIds.includes(work.id)}
           workId={work.id}
-          workTitle={work.chineseTitle || work.originalTitle}
+          workTitle={workTitle(locale, work)}
         />
       )}
     />

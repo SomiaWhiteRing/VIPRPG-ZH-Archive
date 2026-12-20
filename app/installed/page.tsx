@@ -1,3 +1,4 @@
+import { preferOriginal, preferredName } from "@/lib/i18n/content-names";
 import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
 import { useConfirm } from "@/app/components/ui/confirm-provider";
@@ -53,7 +54,7 @@ function LocalGameLibrary() {
   const t = useMessages();
   const locale = useUiLocale();
   const confirm = useConfirm(), toast = useToast();
-  const [games, setGames] = useState<LocalLibraryGame[]>([]);
+  const [localGames, setGames] = useState<LocalLibraryGame[]>([]);
   const [usage, setUsage] = useState<number | null>(null);
   const [retention, setRetention] = useState<GameRetentionDays>(7);
   const [savingRetention, setSavingRetention] = useState(false);
@@ -89,10 +90,10 @@ function LocalGameLibrary() {
         setSelected(current => new Set([...current].filter(key => rows.some(row => row.key === key && row.installations.length && !row.installations.some(item => active.has(item.playKey))))));
         if (!removing.current) setError(warning);
         setLoading(false);
-        const unknown = rows.filter(row => row.needsMetadata).flatMap(row => row.workId ? [row.workId] : []);
+        const unknown = rows.filter(row => row.needsMetadata || (preferOriginal(locale) && !row.originalTitle)).flatMap(row => row.workId ? [row.workId] : []);
         if (unknown.length) {
           try {
-            const works: Array<{ workId: number; title: string; coverBlobSha256: string | null }> = [];
+            const works: Array<{ workId: number; title: string; originalTitle: string; coverBlobSha256: string | null }> = [];
             for (let offset = 0; offset < unknown.length; offset += 100) {
               const result = await requestJson<{ works: typeof works }>(`/api/works/local-library?ids=${unknown.slice(offset, offset + 100).join(",")}`, { signal: AbortSignal.timeout(8000) });
               works.push(...result.works);
@@ -100,7 +101,7 @@ function LocalGameLibrary() {
             await rememberLocalLibraryWorks(works);
             if (alive.current) setGames(current => current.map(game => {
               const metadata = works.find(work => work.workId === game.workId);
-              return metadata ? { ...game, title: metadata.title, coverBlobSha256: metadata.coverBlobSha256, needsMetadata: false } : game;
+              return metadata ? { ...game, title: metadata.title, originalTitle: metadata.originalTitle, coverBlobSha256: metadata.coverBlobSha256, needsMetadata: false } : game;
             }));
           } catch (cause) { console.error("Local library metadata lookup failed", cause); }
         }
@@ -108,7 +109,7 @@ function LocalGameLibrary() {
     } catch (cause) {
       if (alive.current) { setError(errorMessage(cause)); setLoading(false); }
     } finally { refreshing.current = false; }
-  }, [errorMessage]);
+  }, [errorMessage, locale]);
 
   useEffect(() => {
     alive.current = true;
@@ -121,6 +122,7 @@ function LocalGameLibrary() {
     return () => { alive.current = false; unsubscribe(); window.removeEventListener("focus", onVisible); document.removeEventListener("visibilitychange", onVisible); clearInterval(timer); };
   }, [refresh]);
 
+  const games = localGames.map(game => ({ ...game, title: preferredName(locale, game.title, game.originalTitle ?? null) }));
   const removable = games.filter(game => game.installations.length && !game.installations.some(row => activeKeys.has(row.playKey)));
   const selectedGames = removable.filter(game => selected.has(game.key));
   const installations = games.flatMap(game => game.installations);

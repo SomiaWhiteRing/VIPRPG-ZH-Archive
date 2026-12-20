@@ -1,3 +1,4 @@
+import { characterNameSql, workTitleSql } from "./content-names";
 import { notificationBatch } from "../push/outbox";
 import { mentionNotificationStatements, validateMentions } from "@/app/.server/mentions";
 import { interactionSuppressedSql } from "./user-blocks";
@@ -544,7 +545,7 @@ export async function searchUserComments(runtime: AppRuntime, input: UserComment
     return { items: [], total: 0, page, pageSize };
   const rowsQuery = database
     .prepare(
-      `SELECT c.id,c.work_id,c.creator_id,c.character_id,c.catalog_id,CASE WHEN c.work_id IS NOT NULL THEN COALESCE(w.chinese_title,w.original_title) WHEN c.creator_id IS NOT NULL THEN cr.name WHEN c.catalog_id IS NOT NULL THEN catalog.title ELSE ch.primary_name END AS target_title,
+      `SELECT c.id,c.work_id,c.creator_id,c.character_id,c.catalog_id,CASE WHEN c.work_id IS NOT NULL THEN ${workTitleSql(runtime.uiLocale)} WHEN c.creator_id IS NOT NULL THEN cr.name WHEN c.catalog_id IS NOT NULL THEN catalog.title ELSE ${characterNameSql(runtime.uiLocale)} END AS target_title,
       COALESCE(catalog.cover_blob_sha256,(SELECT ma.blob_sha256 FROM work_media_assets wma JOIN media_assets ma ON ma.id=wma.media_asset_id WHERE wma.work_id=COALESCE(w.id,
         (SELECT ci.work_id FROM catalog_items ci JOIN public_works cw ON cw.id=ci.work_id WHERE ci.catalog_id=c.catalog_id ORDER BY ci.sort_order,ci.work_id DESC LIMIT 1))
         AND wma.role='cover' ORDER BY wma.sort_order LIMIT 1)) AS cover_blob_sha256,

@@ -14,7 +14,7 @@ const STORE_FILES = "web_play_files";
 const STORE_WORKS = "web_play_works";
 
 export type LocalLibraryWork = {
-  workId: number; title: string; playKey: string | null;
+  workId: number; title: string; originalTitle?: string; playKey: string | null;
   coverBlobSha256?: string | null;
   lastPlayedAt?: string | null;
   /** Undefined means the first play predates local history tracking; null means not yet played. */
@@ -33,7 +33,7 @@ export async function listLocalLibraryWorks(): Promise<LocalLibraryWork[]> {
   } finally { db.close(); }
 }
 
-export async function rememberLocalLibraryWorks(works: Array<Pick<LocalLibraryWork, "workId" | "title" | "coverBlobSha256">>): Promise<void> {
+export async function rememberLocalLibraryWorks(works: Array<Pick<LocalLibraryWork, "workId" | "title" | "originalTitle" | "coverBlobSha256">>): Promise<void> {
   if (!works.length) return;
   const db = await openWebPlayDb();
   try {
@@ -78,6 +78,7 @@ export async function saveWebPlayInstallation(
         previous.onsuccess = () => works.put({
           ...((previous.result as LocalLibraryWork | undefined) ?? { firstPlayedAt: null, launchCount: 0 }),
           workId: installation.workId, title: installation.title, playKey: installation.playKey,
+          originalTitle: installation.originalTitle ?? (previous.result as LocalLibraryWork | undefined)?.originalTitle,
           coverBlobSha256: installation.coverBlobSha256 ?? (previous.result as LocalLibraryWork | undefined)?.coverBlobSha256,
           lastPlayedAt: installation.lastPlayedAt ?? (previous.result as LocalLibraryWork | undefined)?.lastPlayedAt,
         });
@@ -154,7 +155,7 @@ function openWebPlayDb(): Promise<IDBDatabase> {
           const cursor = cursorRequest.result;
           if (!cursor) return;
           const row = cursor.value as WebPlayInstallation;
-          if (row.workId) works.put({ workId: row.workId, title: row.title, playKey: row.playKey,
+          if (row.workId) works.put({ workId: row.workId, title: row.title, originalTitle: row.originalTitle, playKey: row.playKey,
             coverBlobSha256: row.coverBlobSha256, lastPlayedAt: row.lastPlayedAt });
           cursor.continue();
         };
@@ -243,6 +244,7 @@ function updateLastPlayed(db: IDBDatabase, playKey: string, recordLaunch: boolea
           const firstLaunch = previous ? previous.firstPlayedAt === null : !existing.lastPlayedAt;
           works.put({
             ...previous, workId: existing.workId, title: existing.title, playKey: existing.playKey,
+            originalTitle: existing.originalTitle ?? previous?.originalTitle,
             coverBlobSha256: existing.coverBlobSha256 ?? previous?.coverBlobSha256, lastPlayedAt: now,
             firstPlayedAt: recordLaunch && firstLaunch ? now : previous?.firstPlayedAt,
             launchCount: recordLaunch ? (previous?.launchCount ?? 0) + 1 : previous?.launchCount,

@@ -324,7 +324,8 @@ async function runCase(item: AcceptanceCase, page: Page) {
   } else if (item.group === "iframe") {
     await goto(page, "/rakuen", locale);
     const link = page.locator('a[target="rakuen-content"]').first();
-    if (!await link.count()) throw new Blocked("超展开列表没有可打开的内容");
+    // The list is server-rendered. Only after hydration do links target the desktop iframe.
+    if (!await page.locator("main ul li a[href]").count()) throw new Blocked("超展开列表没有可打开的内容");
     await link.click();
     const frame = page.frameLocator('iframe[name="rakuen-content"]');
     await frame.locator(`html[lang="${locale}"]`).waitFor({ timeout: 15_000 });

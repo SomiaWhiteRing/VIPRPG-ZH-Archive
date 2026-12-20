@@ -143,7 +143,7 @@ export const SourceFaces = memo(function SourceFaces({
     available: true,
     sources:
       source.kind === "character"
-        ? [{ id: source.character.id, name: source.character.name }]
+        ? [{ id: source.character.id, name: source.character.name, originalName: source.character.originalName }]
         : [],
   });
   return (

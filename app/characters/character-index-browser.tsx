@@ -76,23 +76,23 @@ export function CharacterIndexBrowser({
   const [expanded, setExpanded] = useState(() =>
     initialQuery
       ? matchingBranches(
-          buildCharacterBrowseTree(data, initialQuery, {
+          buildCharacterBrowseTree(data, initialQuery, locale, {
             includeUnclassified: true,
           }).roots,
         )
       : new Set<string>(),
   );
   const { roots, matchCount } = useMemo(
-    () => buildCharacterBrowseTree(data, "", { includeUnclassified: true }),
-    [data],
+    () => buildCharacterBrowseTree(data, "", locale, { includeUnclassified: true }),
+    [data, locale],
   );
   const matchingRoots = useMemo(
     () =>
       query
-        ? buildCharacterBrowseTree(data, query, { includeUnclassified: true })
+        ? buildCharacterBrowseTree(data, query, locale, { includeUnclassified: true })
             .roots
         : roots,
-    [data, query, roots],
+    [data, query, roots, locale],
   );
   const listRef = useRef<VirtualListHandle>(null);
   const cardsRef = useRef<HTMLDivElement>(null);
@@ -115,7 +115,7 @@ export function CharacterIndexBrowser({
     if (nextQuery)
       setExpanded(
         matchingBranches(
-          buildCharacterBrowseTree(data, nextQuery, {
+          buildCharacterBrowseTree(data, nextQuery, locale, {
             includeUnclassified: true,
           }).roots,
         ),
@@ -472,7 +472,7 @@ export function CharacterIndexBrowser({
                       <h2
                         aria-level={Math.min(row.depth + 1, 6)}
                         className={cn(
-                          "min-w-0 wrap-anywhere",
+                          "flex min-w-0 flex-wrap items-baseline gap-x-2 wrap-anywhere",
                           row.depth === 1
                             ? "font-display text-2xl font-semibold"
                             : row.depth === 2
@@ -480,9 +480,14 @@ export function CharacterIndexBrowser({
                               : "text-sm font-semibold",
                         )}
                       >
-                        {node.id === UNCLASSIFIED_GROUP_ID ? t("character.uncategorized") : node.label}
+                        <span>{node.label}</span>
+                        {node.secondaryName ? (
+                          <span lang={locale === "zh-Hans" ? "ja" : "zh-Hans"} className="font-sans text-xs font-normal text-muted">
+                            {node.secondaryName}
+                          </span>
+                        ) : null}
                       </h2>
-                      <span className="text-xs tabular-nums text-muted">
+                      <span className="shrink-0 text-xs tabular-nums text-muted">
                         {formatNumber(characterCount(node), locale)}
                       </span>
                       {canEditIndex && node.id !== UNCLASSIFIED_GROUP_ID ? (
@@ -526,7 +531,7 @@ export function CharacterIndexBrowser({
                         displayName={entry.label}
                         key={entry.id}
                         onOpen={() => rememberReturnTarget(entry.id)}
-                        originalName={entry.originalName}
+                        secondaryName={entry.secondaryName}
                         selected={selected === entry.id}
                       />
                     ))}
@@ -599,7 +604,6 @@ function CharacterMenu({
   expanded: Set<string>;
   onToggle: (id: string) => void;
 }) {
-  const t = useMessages();
   return (
     <>
       {nodes.map((node) =>
@@ -609,7 +613,7 @@ function CharacterMenu({
             open={expanded.has(node.id)}
             onToggle={() => onToggle(node.id)}
             key={node.id}
-            label={node.id === UNCLASSIFIED_GROUP_ID ? t("character.uncategorized") : node.label}
+            label={node.label}
           >
             <CharacterMenu
               nodes={node.children}

@@ -1,3 +1,4 @@
+import { characterCreditLabel } from "@/lib/character-names";
 import { formatFeedbackError } from "@/lib/i18n/feedback";
 import { isMessageKey } from "@/lib/i18n/core";
 import type { SourceFaceSheetWarning } from "@/app/upload/upload-types";
@@ -280,7 +281,7 @@ export function UploadCharacterFaceSheets({
           {assignedPreviews.errors.length ? <p role="alert" className="whitespace-pre-wrap wrap-anywhere text-xs text-red-700 dark:text-destructive">{assignedPreviews.errors.join("\n")}</p> : null}
         </div>
         <footer className="flex flex-wrap items-center gap-3 border-t border-border p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
-          <CharacterPortrait className="size-12 shrink-0 rounded" displayName={credit.selection.displayName} portrait={portrait} previewSrc={portraitSheet?.src} size={48} toneKey={credit.selection.originalName} />
+          <CharacterPortrait className="size-12 shrink-0 rounded" displayName={characterCreditLabel(locale, credit.selection)} portrait={portrait} previewSrc={portraitSheet?.src} size={48} toneKey={credit.selection.originalName} />
           <div className="min-w-0 flex-1 text-xs text-muted" aria-live="polite">
             <strong className="block text-sm text-foreground">{portrait ? t("upload.portrait.gamePortrait") : t("upload.portrait.unselected")}</strong>
             {portrait ? t("upload.portrait.coords", { row: portrait.row + 1, column: portrait.column + 1 }) : t("upload.faces.addThenChoose")}

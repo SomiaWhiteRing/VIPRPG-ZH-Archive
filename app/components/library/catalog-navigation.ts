@@ -30,7 +30,9 @@ export async function readNavigationCatalog(request: Request, route: "games" | "
       const works = [...publicData.works, ...delta.catalog.works.filter(work => memberCounts[work.card.id])]
         .map(work => ({ ...work, titleOrder: order.get(work.card.id)! })).sort((a, b) => b.card.id - a.card.id);
       catalog = { revision: publicData.revision, works, genres: { ...publicData.genres, ...delta.catalog.genres },
-        characters: { ...publicData.characters, ...delta.catalog.characters }, uploaders: { ...publicData.uploaders, ...delta.catalog.uploaders } };
+        characters: { ...publicData.characters, ...delta.catalog.characters },
+        characterOriginalNames: { ...publicData.characterOriginalNames, ...delta.catalog.characterOriginalNames },
+        uploaders: { ...publicData.uploaders, ...delta.catalog.uploaders } };
     }
   }
   return { catalog, memberCounts, member: response.headers.get("X-Catalog-Member") === "1" };

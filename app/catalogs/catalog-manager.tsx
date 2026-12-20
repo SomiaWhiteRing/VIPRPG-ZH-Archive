@@ -1,5 +1,6 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
-import { useMessages, useNavigationLocale } from "@/lib/i18n/react";
+import { useMessages, useNavigationLocale, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 
 
@@ -85,6 +86,7 @@ export function CatalogSummaryEditor({
 }) {
   const t = useMessages();
   const locale = useNavigationLocale();
+  const uiLocale = useUiLocale();
   const navigate = useNavigate();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -99,13 +101,13 @@ export function CatalogSummaryEditor({
           ? [
               {
                 key: `catalog-work-${item.workId}`,
-                label: item.title,
+                label: workTitle(uiLocale, item),
                 src: `/api/media/blobs/${item.coverBlobSha256}`,
               },
             ]
           : [],
       ),
-    [catalog.items],
+    [catalog.items, uiLocale],
   );
   function changeOpen(nextOpen: boolean) {
     if (busy) return;

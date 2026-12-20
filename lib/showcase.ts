@@ -17,6 +17,7 @@ export type ShowcaseTarget = {
   kind: ShowcaseKind;
   id: number;
   name: string;
+  originalName: string | null;
   imageSha256: string | null;
   portrait: CharacterPortrait | null;
 };

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 export type WorkListItemData = {
   workId: number;
-  title: string;
   originalTitle: string;
   chineseTitle: string | null;
   originalReleaseDate: string | null;
@@ -29,10 +28,10 @@ export function WorkListItem({
     <li>
       <WorkListRow
         href={href}
-        title={item.title}
+        chineseTitle={item.chineseTitle}
         index={index}
         coverBlobSha256={item.coverBlobSha256}
-        originalTitle={item.chineseTitle ? item.originalTitle : null}
+        originalTitle={item.originalTitle}
         releaseDate={item.originalReleaseDate}
         engineFamily={item.engineFamily}
         language={item.language}

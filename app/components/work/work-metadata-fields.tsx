@@ -1,3 +1,4 @@
+import { nameOrder } from "@/lib/i18n/content-names";
 import { WorkGenreInput } from "@/app/components/work/work-genre-input";
 import { CharacterPicker } from "@/app/components/characters/character-picker";
 import { PreviewPicker } from "@/app/components/media/preview-picker";
@@ -21,7 +22,7 @@ import { MAX_PUBLIC_TAGS } from "@/lib/user-tags";
 import { constrainWorkVisibility } from "@/lib/work-visibility";
 import { WORK_REFERENCE_DURATIONS, WORK_REFERENCE_DURATION_MAX_LENGTH } from "@/lib/work-reference-duration";
 import type { MessageKey } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useRef } from "react";
 
@@ -92,6 +93,7 @@ export function WorkMetadataFields({
   moreInfoErrorsVisible: boolean;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const referenceDurationOptions = [
     { value: "none", label: t("upload.metadata.none") },
     ...WORK_REFERENCE_DURATIONS.map((value) => ({ value, label: t(durationMessageKeys[value]) })),
@@ -117,34 +119,26 @@ export function WorkMetadataFields({
     <div>
       <h2 className="mb-4 text-lg font-bold">{t("upload.details")}</h2>
       <div className="grid gap-4 md:grid-cols-2">
-        <WorkbenchField controlId="upload-chinese-title" label={t("upload.metadata.chineseTitle")}>
-          <Input
-            disabled={disabled}
-            id="upload-chinese-title"
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                chineseTitle: event.target.value,
-              }))
-            }
-            value={form.chineseTitle}
-          />
-        </WorkbenchField>
-        <WorkbenchField controlId="upload-original-title" label={t("upload.metadata.originalTitle")} required={!originalTitleReadOnly} info={originalTitleReadOnly ? t("upload.metadata.originalReadOnly") : undefined}>
-          <Input
-            disabled={disabled}
-            id="upload-original-title"
-            readOnly={originalTitleReadOnly}
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                originalTitle: event.target.value,
-              }))
-            }
-            required
-            value={form.originalTitle}
-          />
-        </WorkbenchField>
+        {nameOrder(locale,
+          { field: "chineseTitle", id: "upload-chinese-title", label: t("upload.metadata.chineseTitle") },
+          { field: "originalTitle", id: "upload-original-title", label: t("upload.metadata.originalTitle") },
+        ).map(({ field, id, label }) => {
+          const original = field === "originalTitle";
+          const readOnly = original && originalTitleReadOnly;
+          return (
+            <WorkbenchField key={field} controlId={id} label={label} required={original && !readOnly}
+              info={readOnly ? t("upload.metadata.originalReadOnly") : undefined}>
+              <Input
+                disabled={disabled}
+                id={id}
+                readOnly={readOnly}
+                onChange={(event) => setForm((current) => ({ ...current, [field]: event.target.value }))}
+                required={original}
+                value={form[field]}
+              />
+            </WorkbenchField>
+          );
+        })}
         <div className="grid min-w-0 grid-cols-2 gap-4 md:col-span-2">
           <WorkbenchField controlId="upload-genre" label={t("upload.metadata.genre")}>
             <WorkGenreInput

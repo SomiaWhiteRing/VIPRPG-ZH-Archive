@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { workTitle } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { ApiResponseError, requestJson } from "@/lib/ui/api-response";
 
 
@@ -40,6 +41,7 @@ export function CatalogItemsSection({
   onSaved: (catalog: CatalogDetail) => void;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const toast = useToast();
   const visibleItems = useVisibleWorkItems(items);
   const addButtonRef = useRef<HTMLButtonElement>(null);
@@ -262,7 +264,7 @@ export function CatalogItemsSection({
           }}
         >
           <AlertDialogTitle className="m-0 text-lg font-bold">
-            {t("favorite.removeNamed", { title: pendingRemovalItem?.title ?? "" })}
+            {t("favorite.removeNamed", { title: pendingRemovalItem ? workTitle(locale, pendingRemovalItem) : "" })}
           </AlertDialogTitle>
           <AlertDialogDescription className="m-0 text-sm leading-6 text-muted">
             {t("catalog.items.removeHint")}
@@ -341,8 +343,6 @@ export function CatalogItemsSection({
                       index={index}
                       item={{
                         workId: candidate.id,
-                        title:
-                          candidate.chineseTitle || candidate.originalTitle,
                         originalTitle: candidate.originalTitle,
                         chineseTitle: candidate.chineseTitle,
                         originalReleaseDate: candidate.originalReleaseDate,
@@ -414,7 +414,7 @@ export function CatalogItemsSection({
             </Dialog.Description>
             {selectedItem ? (
               <>
-                <strong>{selectedItem.title}</strong>
+                <strong>{workTitle(locale, selectedItem)}</strong>
                 <FormField controlId="catalog-item-note" label={t("catalog.items.note")}>
                   <Textarea
                     id="catalog-item-note"
@@ -477,6 +477,7 @@ function CatalogItemActions({
   removing: boolean;
 }) {
   const t = useMessages();
+  const title = workTitle(useUiLocale(), item);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const menuItemClass =
     "flex min-h-9 w-full cursor-pointer data-[disabled]:cursor-not-allowed items-center rounded-sm px-2.5 py-2 text-sm outline-none focus:bg-muted/15 data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
@@ -488,7 +489,7 @@ function CatalogItemActions({
           aria-controls="catalog-edit-item-dialog"
           aria-expanded={editing}
           aria-haspopup="dialog"
-          aria-label={t("catalog.items.editNamed", { title: item.title })}
+          aria-label={t("catalog.items.editNamed", { title })}
           className="h-7 min-h-7 rounded-none px-2.5 text-xs shadow-none focus-visible:ring-inset focus-visible:ring-offset-0"
           disabled={disabled}
           onClick={(event) => onEdit(event.currentTarget)}
@@ -502,7 +503,7 @@ function CatalogItemActions({
           aria-controls="catalog-remove-item-dialog"
           aria-expanded={removing}
           aria-haspopup="dialog"
-          aria-label={t("catalog.items.removeNamed", { title: item.title })}
+          aria-label={t("catalog.items.removeNamed", { title })}
           className="h-7 min-h-7 rounded-none px-2.5 text-xs text-destructive shadow-none hover:text-destructive focus-visible:ring-inset focus-visible:ring-offset-0"
           disabled={disabled}
           onClick={(event) => onRemove(event.currentTarget)}
@@ -517,7 +518,7 @@ function CatalogItemActions({
         <DropdownMenu.Trigger asChild>
           <Button
             ref={menuTriggerRef}
-            aria-label={t("catalog.items.manageNamed", { title: item.title })}
+            aria-label={t("catalog.items.manageNamed", { title })}
             className="size-8 rounded-full sm:hidden"
             disabled={disabled}
             size="icon"

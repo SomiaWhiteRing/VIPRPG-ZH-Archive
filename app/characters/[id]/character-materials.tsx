@@ -1,5 +1,6 @@
+import { characterName } from "@/lib/i18n/content-names";
 import { EmojiDialog } from "@/app/components/emojis/dialog";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { EmojiLibrary } from "@/app/components/emojis/library";
 import { ImageLightbox } from "@/app/components/media/image-lightbox";
 import { Button } from "@/app/components/ui/button";
@@ -15,16 +16,15 @@ const FACE_QUICK_COPY_SESSION_KEY = "viprpg:face-quick-copy:enabled";
 
 export function CharacterMaterials({
   materials,
-  name,
-  characterId,
+  character,
   canCollect = false,
 }: {
   materials: CharacterMaterial[];
-  name: string;
-  characterId: number;
+  character: { id: number; primaryName: string; originalName: string };
   canCollect?: boolean;
 }) {
   const t = useMessages();
+  const name = characterName(useUiLocale(), character);
   const [collect, setCollect] = useState<CharacterMaterial | null>(null);
   const [active, setActive] = useState(-1);
   const [quickCopy, setQuickCopy] = useState(false);
@@ -127,7 +127,7 @@ export function CharacterMaterials({
         {collect ? (
           <EmojiLibrary
             key={collect.id}
-            initialCharacter={{ id: characterId, name, originalName: name }}
+            initialCharacter={{ id: character.id, name: character.primaryName, originalName: character.originalName }}
             initialSheet={{
               id: Number(collect.id.split(":").at(-1)),
               blobSha256: collect.blobSha256,

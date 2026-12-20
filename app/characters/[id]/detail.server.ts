@@ -1,3 +1,4 @@
+import { characterName } from "@/lib/i18n/content-names";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { getPublicCharacterDetail } from "@/app/.server/db/character-detail";
 import { listRootComments } from "@/app/.server/db/work-community";
@@ -28,7 +29,7 @@ export async function loadCharacterDetail(runtime: AppRuntime, rawId: string) {
     null,
   );
 
-  const pageMetadata = { title: character.primaryName };
+  const pageMetadata = { title: characterName(runtime.uiLocale, character) };
   return {
     locale: runtime.uiLocale,
     character,

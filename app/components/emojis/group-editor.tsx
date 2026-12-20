@@ -1,4 +1,5 @@
-import { useMessages } from "@/lib/i18n/react";
+import { itemName } from "@/lib/i18n/content-names";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/app/components/ui/button";
 import { Checkbox } from "@/app/components/ui/checkbox";
@@ -17,6 +18,7 @@ export function EmojiGroupEditor({ onOpenChange, groups, emojis, onConfirm }: {
   onConfirm: (edit: EmojiGroupMembershipEdit) => Promise<boolean>;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const [rows, setRows] = useState<GroupRow[]>(() => groups.map((group) => {
     const count = emojis.filter((emoji) => emoji.groupIds?.includes(group.id)).length;
     const checked: CheckedState = count === 0 ? false : count === emojis.length ? true : "indeterminate";
@@ -40,7 +42,7 @@ export function EmojiGroupEditor({ onOpenChange, groups, emojis, onConfirm }: {
     } finally { lock.current = false; setPending(false); }
   }
   return <EmojiGroupDialog open onOpenChange={onOpenChange} busy={pending} title={t("emoji.group.edit")}>
-    <div className="flex items-center gap-3"><FaceEmojiImage emoji={emojis[0] ?? null} size={72} /><span className="text-xs text-muted">{emojis.length > 1 ? t("emoji.group.selected", { count: emojis.length }) : emojis[0]?.sources.map((item) => item.name).join("、")}</span></div>
+    <div className="flex items-center gap-3"><FaceEmojiImage emoji={emojis[0] ?? null} size={72} /><span className="text-xs text-muted">{emojis.length > 1 ? t("emoji.group.selected", { count: emojis.length }) : emojis[0]?.sources.map((item) => itemName(locale, item)).join("、")}</span></div>
     <div className="grid gap-1" role="group" aria-label={t("emoji.group.membership")}>
       {rows.map((row) => <Label key={row.id} htmlFor={`${id}-${row.id}`} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-md px-2 text-sm font-normal hover:bg-muted/10">
         <span className="min-w-0 truncate" title={row.name}>{row.name}</span>

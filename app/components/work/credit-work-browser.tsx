@@ -1,3 +1,4 @@
+import { preferredName } from "@/lib/i18n/content-names";
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { BackLink } from "@/app/components/ui/back-link";
@@ -68,9 +69,9 @@ export function CreditWorkBrowser({
     character: t("creditBrowse.characters"),
     creator: t(isCharacter ? "creditBrowse.appearanceAuthors" : "creditBrowse.collaborators"),
   };
-  function label(key: CreditFilterKey, value: string, fallback: string) {
+  function label(key: CreditFilterKey, value: string, option?: CreditOption) {
     if (key === "job") return creditJobLabel(value, locale);
-    return fallback;
+    return option ? preferredName(locale, option.label, option.originalName ?? null) : value;
   }
   function href(key: CreditFilterKey | "sort", value?: string) {
     const query = new URLSearchParams(params);
@@ -108,7 +109,7 @@ export function CreditWorkBrowser({
                     title={titles[key]}
                     options={options}
                     selected={filters[key]}
-                    label={option => label(key, option.value, option.label)}
+                    label={option => label(key, option.value, option)}
                     href={value => href(key, value)}
                   />
                 );
@@ -136,7 +137,7 @@ export function CreditWorkBrowser({
               <span className="font-bold text-muted">{t("library.active")}</span>
               {active.map(key => {
                 const value = filters[key]!;
-                const display = label(key, value, facets[key]?.find(option => option.value === value)?.label ?? value);
+                const display = label(key, value, facets[key]?.find(option => option.value === value));
                 return (
                   <Link
                     key={key}
@@ -178,7 +179,7 @@ function FilterGroup({ title, options, selected, label, href }: {
   const [showAll, setShowAll] = useState(false);
   const searchable = options.length > 8;
   const term = searchable ? query.trim().toLowerCase() : "";
-  const matches = term ? options.filter(option => (label(option) + " " + option.aliases).toLowerCase().includes(term)) : options;
+  const matches = term ? options.filter(option => (label(option) + " " + option.label + " " + option.aliases).toLowerCase().includes(term)) : options;
   let visible = searchable && !showAll && !term ? matches.slice(0, 8) : matches;
   if (searchable && !showAll && !term && selected && !visible.some(option => option.value === selected)) {
     const picked = matches.find(option => option.value === selected);

@@ -10,7 +10,7 @@ export type FaceEmoji = FaceEmojiCell & {
   width: number;
   height: number;
   available: boolean;
-  sources: { id: number; name: string }[];
+  sources: { id: number; name: string; originalName?: string }[];
   users?: number;
   groupIds?: number[];
 };
@@ -33,6 +33,7 @@ export type EmojiCategory = {
   id: string;
   parentId: string | null;
   label: string;
+  originalName?: string | null;
   sortOrder: number;
 };
 export type EmojiSheet = {

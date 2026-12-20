@@ -3,9 +3,9 @@
   "capturedAt": "2026-10-03T17:08:34.857Z",
   "database": {
     "file": "data/local-seed/database.sqlite.gz",
-    "sha256": "32991c4ff75ad266543a1b236ce1c2e3baeea3b8b02164e5300bb74e32d1bdb6",
+    "sha256": "df9caec5454d100b790216b06ff4260f4f056e3e179cafd760fa5d917d0647b8",
     "size": 15298560,
-    "gzipSha256": "8b742dd1d11a88e394bf35ad7672d77c7a0a3afb06eafc6442045ad1f43b5696",
+    "gzipSha256": "8e258691c38502c55728279dffa9db7d0013e78c2b85c731a0d22d7072b01094",
     "tables": {
       "_cf_METADATA": 1,
       "archive_gc_cursors": 0,
@@ -43,7 +43,7 @@
       "counted_work_genres": 3,
       "creator_aliases": 6,
       "creators": 6,
-      "d1_migrations": 76,
+      "d1_migrations": 77,
       "default_face_emojis": 30,
       "direct_conversation_states": 0,
       "direct_conversations": 0,

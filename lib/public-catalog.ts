@@ -23,6 +23,7 @@ export type PublicCatalog = {
   works: CatalogEntry[];
   genres: Record<string, number>;
   characters: Record<number, string>;
+  characterOriginalNames: Record<number, string>;
   uploaders: Record<number, string>;
 };
 
@@ -70,7 +71,9 @@ export function catalogPage(catalog: PublicCatalog, matches: CatalogEntry[], que
     ? catalog.works.flatMap(work => work.userTags).find(name => tagNameKey(name) === key) : undefined);
   return { ...options, sort, page, tag, tagSource, character, uploader, works, total: matches.length, pageSize: LIBRARY_PAGE_SIZE,
     selectedTag: selected ? { name: selected } : null,
-    selectedCharacter: character && catalog.characters[character] ? { primaryName: catalog.characters[character] } : null,
+    selectedCharacter: character && catalog.characters[character] ? {
+      primaryName: catalog.characters[character], originalName: catalog.characterOriginalNames[character],
+    } : null,
     uploaderName: uploader ? catalog.uploaders[uploader] ?? null : null,
     catalogRevision: catalog.revision, publicEmpty: !matches.length && (filtered || !!filters.tag),
     currentYear: new Date().getUTCFullYear(), userWorkKind: null, occurredTimes: null, favoriteDetails: null, favoriteTags: [] };

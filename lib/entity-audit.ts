@@ -7,10 +7,28 @@ export const AUDIT_TARGET_LABELS = {
   timeline_status: "时间线吐槽", timeline_reply: "吐槽回复",
 } as const;
 
-export type EntityAuditTarget = { type: keyof typeof AUDIT_TARGET_LABELS; id: string | number; name: string | null };
+export type EntityAuditTarget = { type: keyof typeof AUDIT_TARGET_LABELS; id: string | number; name: string | null; originalName?: string };
 
 export function auditRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+// Older logs can carry the original only in the snapshot. Use the same
+// pre-edit identity as the recorded target, including for a later rename.
+function snapshotOriginalName(data: Record<string, unknown>, type: string, id: number | string) {
+  if (type !== "work" && type !== "character" && type !== "category") return;
+  for (const value of [data.before, data.after]) {
+    const snapshot = auditRecord(value);
+    if (!snapshot) continue;
+    const group = type === "category" ? snapshot.categories : type === "character" ? snapshot.relatedCharacters : null;
+    const rows = Array.isArray(group) ? group : [snapshot.work, snapshot.source, snapshot.target, snapshot];
+    for (const row of rows) {
+      const record = auditRecord(row);
+      if (!record || String(record.id) !== String(id)) continue;
+      const name = type === "work" ? record.originalTitle : record.originalName;
+      if (typeof name === "string" && name) return name;
+    }
+  }
 }
 
 export function entityAuditTargets(detail: unknown): EntityAuditTarget[] {
@@ -19,7 +37,9 @@ export function entityAuditTargets(detail: unknown): EntityAuditTarget[] {
     const target = auditRecord(value);
     if (!target || typeof target.type !== "string" || !Object.hasOwn(AUDIT_TARGET_LABELS, target.type)
       || (typeof target.id !== "string" && typeof target.id !== "number")) return [];
-    return [{ type: target.type as EntityAuditTarget["type"], id: target.id, name: typeof target.name === "string" ? target.name : null }];
+    const originalName = typeof target.originalName === "string" ? target.originalName : snapshotOriginalName(data, target.type, target.id);
+    return [{ type: target.type as EntityAuditTarget["type"], id: target.id, name: typeof target.name === "string" ? target.name : null,
+      ...(originalName ? { originalName } : {}) }];
   });
   // Older entries can identify the target, but lack complete edit history.
   const targets: EntityAuditTarget[] = (["work", "creator", "character", "category"] as const).flatMap((type) => {

@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Badge } from "@/app/components/ui/badge";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
@@ -11,7 +12,7 @@ import { UserRound } from "lucide-react";
 export function SearchResultRow({ work, query }: { work: GameSearchItem; query: string }) {
   const t = useMessages();
   const locale = useUiLocale();
-  const title = work.chineseTitle || work.originalTitle;
+  const { primary: title, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
   const { authors, character } = work;
   const href = `/games/${work.id}`;
   return (
@@ -36,9 +37,9 @@ export function SearchResultRow({ work, query }: { work: GameSearchItem; query: 
             <Highlight text={title} query={query} />
           </Link>
         </h2>
-        {work.originalTitle !== title ? (
+        {secondary ? (
           <p className="mt-0.5 line-clamp-1 text-[13px] text-muted">
-            <Highlight text={work.originalTitle} query={query} />
+            <Highlight text={secondary} query={query} />
           </p>
         ) : null}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">

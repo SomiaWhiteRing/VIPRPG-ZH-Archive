@@ -1,3 +1,4 @@
+import { itemName } from "@/lib/i18n/content-names";
 import { UI_LOCALE_PARAM } from "@/lib/i18n/locale";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { formatFeedbackError } from "@/lib/i18n/feedback";
@@ -29,6 +30,7 @@ export function ShowcasePortraitPicker({
   onChoose,
 }: PickerProps) {
   const t = useMessages();
+  const locale = useUiLocale();
   const [open, setOpen] = useState(false);
   return (
     <Dialog.Root open={open && !disabled} onOpenChange={setOpen}>
@@ -44,7 +46,7 @@ export function ShowcasePortraitPicker({
             <div className="min-w-0">
               <Dialog.Title>{t("showcase.picker.portraitTitle")}</Dialog.Title>
               <Dialog.Description className="m-0 mt-1 text-sm text-muted">
-                {target.name}
+                {itemName(locale, target)}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -123,7 +125,7 @@ function PortraitChoices({
             onClick={() => onChoose(null, result.defaultPortrait)}
           >
             <CharacterPortrait
-              displayName={target.name}
+              displayName={itemName(locale, target)}
               portrait={result.defaultPortrait}
               size={48}
               className="size-12"
@@ -139,7 +141,7 @@ function PortraitChoices({
                 height={sheet.height}
                 scale={1}
                 fit
-                label={t("showcase.picker.portraitGrid", { name: target.name })}
+                label={t("showcase.picker.portraitGrid", { name: itemName(locale, target) })}
                 disabled={locked}
                 selectedCell={
                   target.portrait?.blobSha256 === sheet.blobSha256

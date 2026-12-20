@@ -1,4 +1,4 @@
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Card } from "@/app/components/ui/card";
 import { CharacterPortrait } from "@/app/components/ui/character-portrait";
 import type { CharacterIndexEntry } from "@/lib/character-index";
@@ -12,7 +12,7 @@ export function CharacterCard({
   categoryId,
   character,
   displayName,
-  originalName,
+  secondaryName,
   selected = false,
   headingLevel = 4,
   onOpen,
@@ -25,12 +25,13 @@ export function CharacterCard({
     "id" | "portrait" | "description" | "workCount" | "commentCount" | "materialCount"
   >;
   displayName: string;
-  originalName: string;
+  secondaryName: string | null;
   selected?: boolean;
   headingLevel?: 2 | 4;
   onOpen?: () => void;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const Heading = headingLevel === 2 ? "h2" : "h4";
   return (
     <Card
@@ -51,7 +52,7 @@ export function CharacterCard({
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-1.5">
-            <Heading className="min-w-0 flex-1 wrap-anywhere font-semibold leading-snug">
+            <Heading lang={locale === "zh-Hans" ? "zh-Hans" : "ja"} className="min-w-0 flex-1 wrap-anywhere font-semibold leading-snug">
               <Link
                 className="after:absolute after:inset-0 after:rounded-sm hover:text-primary hover:underline focus-visible:after:ring-2 focus-visible:after:ring-primary/30 md:after:hidden"
                 to={`/characters/${character.id}`}
@@ -86,12 +87,11 @@ export function CharacterCard({
               </Link>
             ) : null}
           </div>
-          <p
-            className="mt-1 wrap-anywhere text-xs leading-relaxed text-muted"
-            lang="ja"
-          >
-            {originalName}
-          </p>
+          {secondaryName ? (
+            <p className="mt-1 wrap-anywhere text-xs leading-relaxed text-muted" lang={locale === "zh-Hans" ? "ja" : "zh-Hans"}>
+              {secondaryName}
+            </p>
+          ) : null}
         </div>
       </div>
       {character.description ? (

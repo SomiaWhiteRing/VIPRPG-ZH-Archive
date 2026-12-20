@@ -1,3 +1,4 @@
+import { workTitle } from "@/lib/i18n/content-names";
 import { WorkEditForm } from "../work-edit-form";
 import { WorkMaintainerEditor } from "@/app/components/work/work-maintainer-editor";
 import { StickySaveBar } from "@/app/admin/admin-list-controls";
@@ -14,18 +15,19 @@ import { RelationEditor } from "@/app/games/[id]/relation-editor";
 import { canMergeWorks, hasPermission } from "@/lib/authz/permissions";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { pageMetaDescriptors, pageMetadataLocale } from "@/lib/ui/page-metadata";
 import { type MetaFunction, useLoaderData } from "react-router";
 import type { loader } from "./page.server";
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location, matches }) => {
   const locale = loaderData?.locale ?? pageMetadataLocale(location.search, matches);
-  return pageMetaDescriptors({ title: [loaderData?.work.chineseTitle || loaderData?.work.originalTitle || translate(locale, "admin.works.game"), translate(locale, "admin.works.detail"), translate(locale, "admin.characterIndex.console")] }, error, locale);
+  return pageMetaDescriptors({ title: [loaderData ? workTitle(locale, loaderData.work) : translate(locale, "admin.works.game"), translate(locale, "admin.works.detail"), translate(locale, "admin.characterIndex.console")] }, error, locale);
 };
 
 export default function AdminWorkEditPage() {
   const t = useMessages();
+  const locale = useUiLocale();
   const {
     workId,
     adminUser,
@@ -41,7 +43,7 @@ export default function AdminWorkEditPage() {
     <main key={work.id}>
       <PageHeader
         compact
-        title={work.chineseTitle || work.originalTitle}
+        title={workTitle(locale, work)}
         actions={<BackLink href="/admin/works" label={t("admin.works.back")} />}
       />
       {netplay ? <RedirectForm id={netplayFormId} action={`/api/admin/works/${workId}/netplay-space`} preserveLanguage /> : null}

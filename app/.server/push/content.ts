@@ -8,7 +8,9 @@ import { emojiText } from "@/lib/face-emojis";
 import { hasPermission } from "@/lib/authz/permissions";
 import type { PushNotificationContent } from "@/lib/push";
 import { HttpError } from "@/lib/http";
-import { DEFAULT_UI_LOCALE } from "@/lib/i18n/locale";
+import { requestUiLocale } from "@/lib/i18n/locale";
+import { translate } from "@/lib/i18n/core";
+import { maintainerOutcomeCopy } from "@/app/inbox/notification-copy";
 
 export async function webPushContent(runtime: AppRuntime, user: ArchiveUser, kind: "inbox" | "messages", id: number,
   includeActions = true): Promise<PushNotificationContent | null> {
@@ -28,15 +30,19 @@ export async function webPushContent(runtime: AppRuntime, user: ArchiveUser, kin
     if (includeActions && hasPermission(user, "message.send") && await runtime.db.prepare(`SELECT 1 FROM users WHERE id=? AND receive_private_messages=1`)
       .bind(message.sender_user_id).first()) content.actions.push({ action: "reply", title: "回复", url: `${content.url}?pushReply=1` });
   } else {
+    const locale = requestUiLocale(runtime.request, user.preferences.uiLanguage);
     let item;
-    try { item = await getInboxItemForUser(runtime, id, user, DEFAULT_UI_LOCALE); }
+    try { item = await getInboxItemForUser(runtime, id, user, locale); }
     catch (error) { if (error instanceof HttpError && error.status === 404) return null; throw error; }
     const actor = item.interaction ?? item.timelineNotification ?? item.commentNotification ?? item.friendNotification;
     const source = item.interaction ?? item.timelineNotification ?? item.commentNotification;
     if (item.contentUnavailable) return null;
-    content.title = actor ? actor.actorName + actor.action : item.title;
+    const outcome = maintainerOutcomeCopy(item, locale);
+    content.title = actor ? actor.actorName + actor.action : outcome?.title ?? item.title;
     content.body = source ? `${"topicTitle" in source ? source.topicTitle : source.targetTitle}\n${source.excerpt}`
-      : item.maintainerRequest ? `${item.maintainerRequest.applicant.displayName} 申请维护《${item.maintainerRequest.workTitle}》\n${item.body}` : item.body;
+      : item.maintainerRequest ? [translate(locale, "inbox.maintainer.requestBody", {
+        name: item.maintainerRequest.applicant.displayName, title: item.maintainerRequest.workTitle,
+      }), item.body].filter(Boolean).join("\n") : outcome?.body ?? item.body;
     const avatar = actor?.actorAvatar ?? item.maintainerRequest?.applicant.avatarBlobSha256 ?? item.senderAvatar;
     content.icon = avatar || actor || item.maintainerRequest || item.senderDisplayName ? getUserAvatarSrc(avatar) : "/icon/windI.png";
     content.timestamp = parseTimestamp(item.createdAt).getTime();

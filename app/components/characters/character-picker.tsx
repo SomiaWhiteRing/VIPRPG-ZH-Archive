@@ -1,3 +1,4 @@
+import { characterName } from "@/lib/i18n/content-names";
 import { requestJson } from "@/lib/ui/api-response";
 import { SearchComboBox } from "@/app/components/ui/search-combobox";
 import { type CharacterNameInput, CharacterCreateDialog } from "@/app/components/characters/character-create-dialog";
@@ -23,7 +24,7 @@ import type { SourceFaceSheetWarning } from "@/app/upload/upload-types";
 import type { UiLocale } from "@/lib/i18n/locale";
 import { translate } from "@/lib/i18n/core";
 import { useMessages, useUiLocale } from "@/lib/i18n/react";
-import { type CharacterCreditSelection, type CharacterFaceSheet, type CharacterNameLanguage, type CharacterPortrait as CharacterPortraitValue, type CharacterRoleKey, type CharacterSelection, type CharacterSuggestion, CHARACTER_ROLE_LABELS, characterNameKey, characterSelectionKey, isCharacterRoleKey } from "@/lib/character-names";
+import { type CharacterCreditSelection, type CharacterFaceSheet, type CharacterNameLanguage, type CharacterPortrait as CharacterPortraitValue, type CharacterRoleKey, type CharacterSelection, type CharacterSuggestion, CHARACTER_ROLE_LABELS, characterCreditLabel, characterNameKey, characterSelectionKey, isCharacterRoleKey } from "@/lib/character-names";
 
 import { normalizeEntityName } from "@/lib/entity-name";
 import type { CharacterIndexData } from "@/lib/character-index";
@@ -326,7 +327,7 @@ export function CharacterPicker({
             <div>
               <Dialog.Title>{t("upload.character.portraitTitle")}</Dialog.Title>
               <Dialog.Description className="mt-0.5 text-sm text-muted">
-                {activeCredit?.selection.displayName ?? ""}
+                {activeCredit ? characterCreditLabel(locale, activeCredit.selection) : ""}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -404,7 +405,7 @@ export function CharacterPicker({
             getText={(option) =>
               option.kind === "create"
                 ? t("upload.character.newNamed", { name: option.query })
-                : option.selection.displayName
+                : characterCreditLabel(locale, option.selection)
             }
             onChoose={(option) =>
               option.kind === "create"
@@ -416,7 +417,7 @@ export function CharacterPicker({
             }}
             tokens={reorder.items.map(({ value: credit, index }) => {
               const selection = credit.selection;
-              const label = selection.displayName;
+              const label = characterCreditLabel(locale, selection);
               const suggestion =
                 selection.kind === "existing"
                   ? (suggestionsById.get(selection.characterId) ?? null)
@@ -531,13 +532,13 @@ export function CharacterPicker({
                     <span className="flex min-w-0 items-center gap-2">
                       <CharacterPortrait
                         className="size-9 rounded-md text-sm"
-                        displayName={option.selection.displayName}
+                        displayName={characterCreditLabel(locale, option.selection)}
                         portrait={option.defaultPortrait}
                         size={36}
                         toneKey={option.selection.characterId}
                       />
                       <span className="truncate">
-                        {option.selection.displayName}
+                        {characterCreditLabel(locale, option.selection)}
                       </span>
                     </span>
                     <span className="shrink-0 text-xs text-muted">
@@ -574,12 +575,12 @@ export function CharacterPicker({
               >
                 <CharacterPortrait
                   className="size-6 rounded-sm text-[11px]"
-                  displayName={item.primaryName}
+                  displayName={characterName(locale, item)}
                   portrait={item.defaultPortrait}
                   size={24}
                   toneKey={item.id}
                 />
-                {item.primaryName}
+                {characterName(locale, item)}
               </Button>
             ))}
           </div>
@@ -972,7 +973,7 @@ function PortraitSelectionWorkbench({
       >
         <CharacterPortrait
           className="size-24 shrink-0 rounded-md"
-          displayName={credit.selection.displayName}
+          displayName={characterCreditLabel(locale, credit.selection)}
           portrait={portrait}
           previewSrc={selectedSheet?.src}
           size={96}
@@ -1135,6 +1136,7 @@ function LocalPortraitPreview({
   portrait: CharacterPortraitValue | null;
   size?: 24 | 28;
 }) {
+  const locale = useUiLocale();
   const previews = useLocalFaceSheets(files);
   const preview =
     previews.find((item) => item.sha256 === credit.portrait?.blobSha256) ??
@@ -1154,7 +1156,7 @@ function LocalPortraitPreview({
   return (
     <CharacterPortrait
       className={cn("shrink-0 rounded-sm text-[11px]", size === 28 ? "size-7" : "size-6")}
-      displayName={selection.displayName}
+      displayName={characterCreditLabel(locale, selection)}
       portrait={localPortrait}
       previewSrc={preview?.src ?? null}
       size={size}

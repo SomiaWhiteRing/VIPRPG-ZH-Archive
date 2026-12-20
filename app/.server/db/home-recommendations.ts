@@ -41,7 +41,7 @@ export async function saveHomeRecommendations(runtime: AppRuntime, actor: Archiv
       SELECT ?,?,'system.home_recommendations.update',json_object(
         'auditVersion',1,'source','admin','operation','replace',
         'targets',json((SELECT json_group_array(json_object('type','work','id',w.id,
-          'name',COALESCE(w.chinese_title,w.original_title))) FROM works w
+          'name',COALESCE(w.chinese_title,w.original_title),'originalName',w.original_title)) FROM works w
           WHERE w.id IN (SELECT value FROM json_each(?)) OR w.id IN (SELECT work_id FROM home_recommendations))),
         'authorization',json_object('basis','bootstrap_admin','isBootstrapAdmin',json('true')),
         'before',json_object('workIds',json((${beforeIds}))),

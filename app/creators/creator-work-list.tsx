@@ -23,7 +23,7 @@ export function CreatorWorkList({ works, creatorName, standalone = false, matchi
             <WorkListRow
               creditsFirst={standalone}
               href={`/games/${work.workId}`}
-              title={work.workTitle}
+              chineseTitle={work.workTitle}
               originalTitle={work.workOriginalTitle}
               coverBlobSha256={work.coverBlobSha256}
               authorName={work.authorName}

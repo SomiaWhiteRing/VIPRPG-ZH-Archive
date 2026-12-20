@@ -1,3 +1,4 @@
+import { nameOrder, namePair } from "@/lib/i18n/content-names";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
@@ -10,7 +11,7 @@ import {
   type CharacterNameSelection,
 } from "@/lib/character-index";
 import { characterNameKey, formatCharacterNamePair } from "@/lib/character-names";
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import {
@@ -37,13 +38,12 @@ export function CharacterNameFields({
   disabled: boolean;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {(
-        [
-          { language: "zh", field: "displayName", label: t("admin.characterMembers.zhName") },
-          { language: "ja", field: "originalName", label: t("admin.characterMembers.jaName") },
-        ] as const
+      {nameOrder(locale,
+        { language: "zh", field: "displayName", label: t("admin.characterMembers.zhName") },
+        { language: "ja", field: "originalName", label: t("admin.characterMembers.jaName") },
       ).map(({ language, field, label }) => {
         const options = [
           ...new Set([
@@ -83,6 +83,7 @@ export function CharacterMembershipPicker({
   excludeIds: number[];
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const [query, setQuery] = useState("");
   const results = characters.filter(
     (character) =>
@@ -99,6 +100,7 @@ export function CharacterMembershipPicker({
   return (
     <div className="grid gap-3">
       {selected.map((selection) => {
+        const { primary, secondary } = namePair(locale, selection.displayName, selection.originalName);
         const character = characters.find(
           (item) => item.id === selection.characterId,
         )!;
@@ -109,10 +111,10 @@ export function CharacterMembershipPicker({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-medium">
-                {formatCharacterNamePair(selection.displayName, selection.originalName)}
+                {formatCharacterNamePair(primary, secondary ?? "")}
               </span>
               <Button
-                aria-label={t("admin.characterMembers.deselect", { name: selection.displayName })}
+                aria-label={t("admin.characterMembers.deselect", { name: primary })}
                 type="button"
                 size="icon"
                 variant="ghost"
@@ -179,19 +181,18 @@ export function CharacterMembershipPicker({
           )}
           className="max-h-48 overflow-y-auto rounded-md border border-border outline-none"
         >
-          {(character) => (
-            <ListBoxItem
+          {(character) => {
+            const { primary, secondary } = namePair(locale, character.primaryName, character.originalName);
+            return <ListBoxItem
               id={character.id}
-              textValue={character.primaryName}
+              textValue={primary}
               className="flex min-h-10 cursor-pointer items-center gap-2 border-b border-border/50 px-3 py-2 text-sm outline-none last:border-b-0 data-focused:bg-primary/10 data-focused:text-primary data-disabled:cursor-not-allowed data-disabled:opacity-50"
             >
               <Plus aria-hidden size={13} />
-              <span>{character.primaryName}</span>
-              <span className="truncate text-xs text-muted">
-                {character.originalName}
-              </span>
-            </ListBoxItem>
-          )}
+              <span>{primary}</span>
+              {secondary ? <span className="truncate text-xs text-muted">{secondary}</span> : null}
+            </ListBoxItem>;
+          }}
         </ListBox>
       </Autocomplete>
       {results.length > 40 ? (

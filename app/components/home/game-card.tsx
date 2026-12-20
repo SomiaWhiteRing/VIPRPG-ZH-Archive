@@ -1,3 +1,4 @@
+import { namePair } from "@/lib/i18n/content-names";
 import { WorkCard } from "@/app/components/work/work-card";
 import { WorkPopularityStats, workPopularityLabel, useShowGameCardInteractionData } from "@/app/components/work/work-popularity-stats";
 import type { GameCardSummary } from "@/lib/dto/db/game-library";
@@ -18,11 +19,7 @@ export function GameCard({ work, action, children, imagePriority = false, titleA
   const locale = useUiLocale();
   const showInteractionData = useShowGameCardInteractionData();
   const sizeBytes = downloadSize(work);
-  const title = work.chineseTitle || work.originalTitle;
-  const originalTitle =
-    work.chineseTitle && work.chineseTitle !== work.originalTitle
-      ? work.originalTitle
-      : null;
+  const { primary, secondary } = namePair(locale, work.chineseTitle, work.originalTitle);
   const year = /^\d{4}/.exec(work.originalReleaseDate ?? "")?.[0] ?? null;
   const language = languageLabel(work.language, locale);
   const currentLanguage = locale === "zh-Hans" ? "zh-CN" : locale;
@@ -34,9 +31,9 @@ export function GameCard({ work, action, children, imagePriority = false, titleA
   return (
     <WorkCard
       href={`/games/${work.id}`}
-      title={title}
+      title={primary}
       titleLanguageBadge={work.language === currentLanguage ? undefined : language}
-      originalTitle={originalTitle}
+      secondaryTitle={secondary}
       coverBlobSha256={work.coverBlobSha256}
       description={[engineLabel(work.engineFamily, locale), language, year, size,
         showInteractionData ? workPopularityLabel(work, locale) : null,
