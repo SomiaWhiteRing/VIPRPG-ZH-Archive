@@ -205,7 +205,7 @@ export type GameCardSummary = Pick<GameWorkSummary,
 >;
 
 export type GameLibrarySummary = GameCardSummary & Pick<GameWorkSummary,
-  "currentArchiveVersionId" | "currentArchiveManifest" | "externalDownloadUrl"
+  "genre" | "currentArchiveVersionId" | "currentArchiveManifest" | "externalDownloadUrl"
 > & {
   creators: Pick<GameCreatorCredit, "displayName" | "roleKey">[];
 };

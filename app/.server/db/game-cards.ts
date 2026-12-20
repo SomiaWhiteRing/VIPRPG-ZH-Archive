@@ -25,7 +25,7 @@ export type CardRow = {
   favorite_count: number;
 };
 
-export type LibraryRow = CardRow & { external_download_url: string | null };
+export type LibraryRow = CardRow & { genre: string | null; external_download_url: string | null };
 
 export function legacyPlayCountSql(): string {
   return `(SELECT COUNT(*) FROM user_work_entries e WHERE e.work_id=w.id AND e.last_played_at IS NOT NULL) AS legacy_player_count`;
@@ -69,6 +69,7 @@ export async function hydrateCards(runtime: AppRuntime, rows: CardRow[], include
 export function mapLibraryRow(row: LibraryRow, playerSize: number | null, creators: GameLibrarySummary["creators"]) {
   return {
     ...cardMetadata(row, playerSize),
+    genre: row.genre,
     currentArchiveVersionId: row.current_archive_version_id,
     currentArchiveManifest: row.current_archive_manifest,
     externalDownloadUrl: isHttpUrl(row.external_download_url) ? row.external_download_url : null,

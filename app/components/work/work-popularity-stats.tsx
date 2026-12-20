@@ -51,7 +51,7 @@ export function WorkPopularityStats({ stats, showLabels = false }: { stats: Coun
 
 export function WorkCardStats({ label, showLabels = false, children }: { label: string; showLabels?: boolean; children: ReactNode }) {
   return <div aria-label={label} className={showLabels
-    ? "mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs leading-4 text-muted"
+    ? "mt-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs leading-4 text-muted @max-[631px]/library-row:gap-x-2.5"
     : "flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-4 min-[641px]:gap-x-3 min-[641px]:text-xs"}>{children}</div>;
 }
 
@@ -66,7 +66,7 @@ export function WorkCardStat({ Icon, label, count, title, shortLabel, onClick, d
     <Icon aria-hidden className="size-3 shrink-0 min-[641px]:size-3.5" />
     <span className="sr-only">{label} {formatted}</span>
     <span aria-hidden>{count >= 10000 ? compact.format(count) : formatted}</span>
-    {shortLabel ? <span aria-hidden>{shortLabel}</span> : null}
+    {shortLabel ? <span aria-hidden className="@max-[631px]/library-row:hidden">{shortLabel}</span> : null}
   </>;
   const tooltip = title ?? `${label} ${formatted}`;
   return onClick ? <Button type="button" variant="ghost" disabled={disabled} onClick={onClick} title={tooltip}

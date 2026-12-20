@@ -1,4 +1,4 @@
-import { useMessages } from "@/lib/i18n/react";
+import { useMessages, useUiLocale } from "@/lib/i18n/react";
 import { WorkListRow } from "@/app/components/work/work-list-row";
 import { WorkPopularityStats, useShowGameCardInteractionData } from "@/app/components/work/work-popularity-stats";
 import { useArchiveDownload } from "@/app/components/use-archive-download";
@@ -17,6 +17,7 @@ export function GameLibraryListRow({
   showDownload?: boolean;
 }) {
   const t = useMessages();
+  const locale = useUiLocale();
   const { downloadUrl, downloadSize } = useArchiveDownload();
   const showInteractionData = useShowGameCardInteractionData();
   const sizeBytes = downloadSize(work);
@@ -51,19 +52,19 @@ export function GameLibraryListRow({
         .map((creator) => creator.displayName.trim())
         .filter(Boolean)
         .join("、")}
-      releaseDate={work.originalReleaseDate}
+      library={work}
       engineFamily={work.engineFamily}
       language={work.language}
       action={action ?? (showDownload && download ? (
         <a
-          className="hidden min-h-11 shrink-0 self-center flex-col items-center justify-center rounded-md border border-border bg-card px-3.5 text-center hover:border-primary/50 hover:bg-primary/10 min-[561px]:inline-flex"
+          className={`hidden min-h-11 shrink-0 self-center flex-col items-center justify-center rounded-md border border-border bg-card px-1.5 text-center hover:border-primary/50 hover:bg-primary/10 @min-[529px]/library-row:inline-flex ${locale === "zh-Hans" ? "w-24" : "w-40"}`}
           href={download.href}
           onClick={reportDownload}
           onAuxClick={(event) => { if (event.button === 1) reportDownload(); }}
           rel={download.external ? "noreferrer" : undefined}
           target={download.external ? "_blank" : undefined}
         >
-          <span className="whitespace-nowrap text-[13px] font-semibold">
+          <span className="text-[13px] font-semibold">
             {download.label}
           </span>
           <span className="font-mono text-[11px] text-muted">

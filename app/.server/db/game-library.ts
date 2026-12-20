@@ -121,7 +121,6 @@ type SummaryRow = LibraryRow & {
   audience: WorkAudience;
   show_on_home: number;
   description: string | null;
-  genre: string | null;
   original_release_precision: string;
   is_original: number;
   is_translation: number;
@@ -218,7 +217,7 @@ export async function listGameWorks(
   input: ListInput = {},
 ): Promise<GameLibrarySummary[]> {
   input = { ...input, workSource: await listedWorksSource(runtime) };
-  const columns = `${cardColumnsSql()},
+  const columns = `${cardColumnsSql()},w.genre,
     (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page'
      ORDER BY id LIMIT 1) AS external_download_url`;
   if (input.sort === "views" || input.sort === "players") {

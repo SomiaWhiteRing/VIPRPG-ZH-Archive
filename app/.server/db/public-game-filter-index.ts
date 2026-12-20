@@ -6,7 +6,7 @@ import { sharedArchivePlayerSql } from "../resources/archive-player";
 import { catalogMatches, catalogPage, catalogUsesCounts, type CatalogCounts, type CatalogEntry, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
 
 // Size is the only shared Player field used by a library card.
-const revisionSql = `SELECT '2/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
+const revisionSql = `SELECT '3/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
   player.size_bytes AS playerSize FROM public_catalog_revision c JOIN public_document_revision d ON d.id=1
   LEFT JOIN (${sharedArchivePlayerSql()}) player ON player.format='exe' AND player.storage_status='ready' WHERE c.id=1`;
 const versions = new WeakMap<D1Database, { revision: string; until: number }>();
@@ -23,7 +23,7 @@ export async function catalogRevision(runtime: AppRuntime, afterEdit = false) {
   return revision;
 }
 
-type Row = LibraryRow & { titleOrder: number; original: number; genre: number | null; duration: string | null };
+type Row = LibraryRow & { titleOrder: number; original: number; genre_group_id: number | null; duration: string | null };
 
 const memberDeltaSource = "(SELECT * FROM member_works WHERE audience='members')";
 
@@ -33,7 +33,7 @@ export async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
   const db = runtime.db.withSession("first-primary");
   const [version, works, genres, characters, uploaders, authors, tags, memberOrder] = await db.batch<Record<string, unknown>>([
     db.prepare(revisionSql),
-    db.prepare(`SELECT ${cardColumnsSql(false)},w.is_original AS original,w.genre_group_id AS genre,
+    db.prepare(`SELECT ${cardColumnsSql(false)},w.is_original AS original,w.genre,w.genre_group_id,
       json_extract(w.extra_json,'$.referenceDuration') AS duration,
       ROW_NUMBER() OVER (ORDER BY COALESCE(w.chinese_title,w.original_title),w.id DESC) AS titleOrder,
       (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url
@@ -55,7 +55,7 @@ export async function buildCatalog(runtime: AppRuntime, source: CatalogSource) {
   const entries = new Map<number, CatalogEntry>();
   for (const row of works.results as Row[]) {
     entries.set(row.id, { card: mapLibraryRow(row, stamp.playerSize, []), titleOrder: row.titleOrder, original: row.original,
-      genre: row.genre, duration: row.duration, publicTags: [], userTags: [], characters: [], uploaders: [] });
+      genre: row.genre_group_id, duration: row.duration, publicTags: [], userTags: [], characters: [], uploaders: [] });
   }
   for (const row of authors.results) entries.get(Number(row.work_id))!.card.creators.push({ displayName: String(row.display_name), roleKey: "author" });
   for (const row of tags.results) entries.get(Number(row.work_id))![row.source === "public" ? "publicTags" : "userTags"].push(String(row.name));
