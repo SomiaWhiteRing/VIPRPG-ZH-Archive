@@ -5,6 +5,7 @@ import { getUserAvatarSrc } from "@/lib/user-profile";
 import type { RecordingBatch } from "../../../scripts/netplay-recording.mjs";
 
 export const REPLAY_PAGE_SIZE = 5;
+export const REPLAY_SUMMARY_PAGES = 15;
 
 type ReplayRow = {
   id: string; started_at: number; favorite: number;
@@ -16,7 +17,7 @@ type ReplayRow = {
   terminal: string; start_json: string | null; revision: string; ruleset: string | null;
 };
 
-const replayColumns = `m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.start_json,m.revision,
+const replayColumns = `m.match_id AS id,m.started_at,m.terminal_json AS terminal,m.revision,
     (f.match_id IS NOT NULL) AS favorite,
     a.user_id AS first_user_id,b.user_id AS second_user_id,
     CASE WHEN ta.user_id IS NULL THEN a.display_name ELSE COALESCE(ta.nickname,ua.display_name) END AS first_name,
@@ -41,7 +42,7 @@ function replaySummary(row: ReplayRow, language: string) {
   const terminal = JSON.parse(row.terminal) as unknown;
   if (!Array.isArray(terminal) || terminal.length !== 3 || !terminal.every(Number.isSafeInteger) ||
       terminal[0] < 1 || terminal[0] > 216000 || terminal[1] < 0 || terminal[2] < 0) return null;
-  const start = row.start_json ? JSON.parse(row.start_json) as Start : undefined;
+  const start = row.start_json ? JSON.parse(row.start_json) as Pick<Start, "map" | "fighters" | "rounds" | "blind"> : undefined;
   const displayName = (name: string, userId: number | null) =>
     language === "ja" && userId === null ? name.replace(/^访客 ([0-9a-f]{4})$/, "ゲスト $1") : name;
   return {
@@ -64,6 +65,11 @@ export async function listNetplayReplays(
   language: string, pageCount = 1, snapshot: number | null = null, ruleset?: string, relatedSpaces: number[] | null = null,
   workId: number | null = null,
 ) {
+  // The list and detail screens need the matchup, not the RNG state or recovery variables.
+  const summary = pageCount === REPLAY_SUMMARY_PAGES;
+  const startColumn = summary
+    ? "json_remove(m.start_json,'$.rng','$.variables','$.seed','$.maniacSeed') AS start_json"
+    : "m.start_json";
   const selection = favorites
     ? "JOIN netplay_replay_favorites fav ON fav.user_id=?1 AND fav.match_id=m.match_id"
     : scope === "mine"
@@ -92,7 +98,7 @@ export async function listNetplayReplays(
     page AS MATERIALIZED (
       SELECT id,started_at,ruleset FROM eligible ORDER BY started_at DESC,id DESC LIMIT ?4 OFFSET ?5
     )
-    SELECT ${replayColumns},page.ruleset,clock.generation,clock.snapshot,
+    SELECT ${replayColumns},${startColumn},page.ruleset,clock.generation,clock.snapshot,
       EXISTS(SELECT 1 FROM cached) AS reused, COALESCE((SELECT total FROM cached),(SELECT COUNT(*) FROM eligible)) AS total
     FROM page CROSS JOIN clock JOIN netplay_replay_catalog m ON m.match_id=page.id
     ${replaySeats} ${replayViewerJoins}
@@ -110,7 +116,8 @@ export async function listNetplayReplays(
   const pages = Math.ceil((results[0]?.total ?? 0) / REPLAY_PAGE_SIZE);
   const entries = await Promise.all(results.map(async row => {
     const entry = replaySummary(row, language);
-    if (entry && !entry.start) {
+    // For old rows without a start, the game already requests detail on selection.
+    if (!summary && entry && !entry.start) {
       const replay = await readNetplayReplay(runtime, entry.id, entry.terminal, false);
       if (replay) {
         entry.start = replay.start;
@@ -123,7 +130,7 @@ export async function listNetplayReplays(
 }
 
 export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string, ruleset?: string, relatedSpaces: number[] | null = null, workId: number | null = null) {
-  const row = await runtime.db.prepare(`SELECT ${replayColumns},${relatedSpaces !== null ? recordedRuleset : "NULL"} AS ruleset FROM netplay_replay_catalog m
+  const row = await runtime.db.prepare(`SELECT ${replayColumns},m.start_json,${relatedSpaces !== null ? recordedRuleset : "NULL"} AS ruleset FROM netplay_replay_catalog m
     ${replaySeats} ${replayViewerJoins}
     ${relatedSpaces !== null ? recordedMatch : ""}
     WHERE m.match_id=?3 ${ruleset ? `AND (${recordedRuleset})=?6` : ""} AND ${availableReplay}

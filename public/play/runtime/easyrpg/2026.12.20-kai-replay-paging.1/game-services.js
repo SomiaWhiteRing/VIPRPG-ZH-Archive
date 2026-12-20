@@ -3,6 +3,8 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
   const lists = new Map(), details = new Map(), recordings = new Map(), pending = new Map();
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
+  // At four frames per repeat the game advances up to 15 pages per second.
+  const batchPages = 15, pageSize = 5;
   let accountId, listSequence = 0;
   const groupKey = input => input.favorites ? "favorites" : input.scope ?? "legacy";
   const clear = () => {
@@ -40,47 +42,49 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
     if (previous && previous.revision !== entry.revision) recordings.delete(entry.id);
     details.delete(entry.id);
     details.set(entry.id, { data: entry, at });
-    while (details.size > 90) details.delete(details.keys().next().value);
+    while (details.size > 3 * batchPages * pageSize) details.delete(details.keys().next().value);
   }
   async function list(input, prefetch = false) {
-    const group = groupKey(input), page = input.page;
-    if (!lists.has(group)) lists.set(group, { pages: new Map(), selected: page, direction: 1, id: ++listSequence });
+    const group = groupKey(input);
+    if (!lists.has(group)) lists.set(group, { batches: new Map(), selected: input.page, id: ++listSequence });
     const cache = lists.get(group);
-    if (!prefetch) {
-      cache.direction = Math.sign(page - cache.selected) || cache.direction;
-      cache.selected = page;
-    }
-    if (cache.pages.has(page)) return cache.pages.get(page).data;
-    const first = Math.floor(page / 3) * 3;
-    const result = await once(`list:${group}:${cache.id}:${first}`, async () => {
-      const data = await fetchReplay({ ...input, operation: "list", page: first, pageCount: 3,
+    const batchStart = page => Math.floor(page / batchPages) * batchPages;
+    const page = input.page;
+    if (!prefetch) cache.selected = page;
+    const batch = first => cache.batches.get(first) ?? once(`list:${group}:${cache.id}:${first}`, async () => {
+      const data = await fetchReplay({ ...input, operation: "list", page: first, pageCount: batchPages,
         snapshot: cache.snapshot, priority: prefetch ? "low" : "auto" });
       if (data.error) return data;
       if (cache.invalid) return { error: "unavailable" };
       cache.snapshot = data.snapshot;
       const at = Date.now();
-      for (let offset = 0; offset < 3; offset++) {
-        const number = first + offset;
-        const entries = data.entries.slice(offset * 5, offset * 5 + 5);
-        entries.forEach(entry => remember(entry, at));
-        cache.pages.set(number, { at, data: { entries, pages: data.pages, more: number + 1 < data.pages } });
-      }
-      while (cache.pages.size > 6) {
-        const blocks = [...new Set([...cache.pages.keys()].map(page => Math.floor(page / 3)))];
-        const center = Math.floor(cache.selected / 3) + cache.direction / 2;
-        const farthest = blocks.sort((a, b) =>
-          Math.abs(b - center) - Math.abs(a - center))[0];
-        for (let offset = 0; offset < 3; offset++) cache.pages.delete(farthest * 3 + offset);
+      data.entries.forEach(entry => remember(entry, at));
+      cache.batches.set(first, { entries: data.entries, pages: data.pages, at });
+      const current = batchStart(cache.selected);
+      for (const start of cache.batches.keys()) {
+        if (Math.abs(start - current) > 2 * batchPages) cache.batches.delete(start);
       }
       return data;
     });
+    if (prefetch) {
+      // The game hints in three-page steps. Only extend the lead once browsing starts.
+      const current = batchStart(cache.selected);
+      const visible = cache.batches.get(current);
+      if (!visible) return {};
+      const step = Math.sign(page - cache.selected) * batchPages;
+      const targets = cache.selected === 0 ? [current + step] : [current + step, current + 2 * step];
+      const results = await Promise.all(targets.filter(start => start >= 0 && start < visible.pages).map(batch));
+      return results.find(result => result.error) ?? {};
+    }
+    const first = batchStart(page);
+    const result = await batch(first);
     if (result.error) return result;
-    return cache.pages.get(page)?.data ?? { entries: result.entries.slice((page - first) * 5, (page - first + 1) * 5),
-      pages: result.pages, more: page + 1 < result.pages };
+    const offset = (page - first) * pageSize;
+    return { entries: result.entries.slice(offset, offset + pageSize), pages: result.pages, more: page + 1 < result.pages };
   }
   async function detail(id) {
     const cached = details.get(id)?.data;
-    if (cached?.start) return { ...cached, version: 1 };
+    if (cached?.start?.rng !== undefined) return { ...cached, version: 1 };
     return once(`detail:${id}`, async () => {
       const data = await fetchReplay({ operation: "detail", id });
       if (!data.error) remember(data);
@@ -126,7 +130,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
         favoriteChanges.clear();
         const now = Date.now();
         for (const [key, cache] of lists)
-          if ([...cache.pages.values()].some(page => now - page.at >= lifetime)) {
+          if ([...cache.batches.values()].some(batch => now - batch.at >= lifetime)) {
             cache.invalid = true;
             lists.delete(key);
           }
@@ -142,8 +146,8 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       data = await fetchReplay(input);
       if (!data.error) {
         favoriteChanges.set(input.id, data.favorite);
-        for (const cache of lists.values()) for (const page of cache.pages.values())
-          for (const entry of page.data.entries) if (entry.id === input.id) entry.favorite = data.favorite;
+        for (const cache of lists.values()) for (const batch of cache.batches.values())
+          for (const entry of batch.entries) if (entry.id === input.id) entry.favorite = data.favorite;
         const entry = details.get(input.id)?.data;
         if (entry) entry.favorite = data.favorite;
         const recording = recordings.get(input.id);

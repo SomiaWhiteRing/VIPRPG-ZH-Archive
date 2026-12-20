@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
-import { getNetplayReplay, listNetplayReplays, readNetplayReplay, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
+import { getNetplayReplay, listNetplayReplays, readNetplayReplay, REPLAY_SUMMARY_PAGES, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
 import { getCurrentWorkNetplaySlots, getWorkNetplayBindings } from "@/app/.server/db/netplay-spaces";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { readJsonObject } from "@/app/.server/http/request";
@@ -75,7 +75,8 @@ export async function readNetplayReplayResponse(
   if (operation === "list") {
     if (typeof page !== "number" || !Number.isInteger(page) || page < 0 || page > 100000) return new Response(null, { status: 400 });
     if (scope !== undefined && scope !== "mine" && scope !== "all") return new Response(null, { status: 400 });
-    if (pageCount !== undefined && pageCount !== 1 && pageCount !== 3) return new Response(null, { status: 400 });
+    if (pageCount !== undefined && pageCount !== 1 && pageCount !== 3 && pageCount !== REPLAY_SUMMARY_PAGES)
+      return new Response(null, { status: 400 });
     if (snapshot !== undefined && (typeof snapshot !== "number" || !Number.isSafeInteger(snapshot) || snapshot < 0)) {
       return new Response(null, { status: 400 });
     }
