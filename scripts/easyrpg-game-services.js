@@ -4,7 +4,11 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
   // At four frames per repeat the game advances up to 15 pages per second.
-  const batchPages = 15, pageSize = 5;
+  const batchPages = 15, pageSize = 5, maxLead = 10, maxPrefetch = 4;
+  const batchStart = page => Math.floor(page / batchPages) * batchPages;
+  // Keep a slow response useful for the next few turns, then halve its weight every 8s.
+  let latency = 0, sampledAt = 0;
+  const recentLatency = now => latency * 0.5 ** ((now - sampledAt) / 8000);
   let accountId, listSequence = 0;
   const groupKey = input => input.favorites ? "favorites" : input.scope ?? "legacy";
   const clear = () => {
@@ -46,14 +50,29 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
   }
   async function list(input, prefetch = false) {
     const group = groupKey(input);
-    if (!lists.has(group)) lists.set(group, { batches: new Map(), selected: input.page, id: ++listSequence });
+    if (!lists.has(group)) lists.set(group, {
+      batches: new Map(), loading: new Map(), selected: input.page, id: ++listSequence,
+      shownAt: 0, pageMs: 0, lead: 2,
+    });
     const cache = lists.get(group);
-    const batchStart = page => Math.floor(page / batchPages) * batchPages;
     const page = input.page;
-    if (!prefetch) cache.selected = page;
+    const now = Date.now();
+    if (!prefetch) {
+      // Time spent waiting for the previous page isn't a slower key repeat.
+      if (Math.abs(page - cache.selected) === 1 && cache.shownAt) cache.pageMs = now - cache.shownAt;
+      cache.selected = page;
+    }
     const batch = first => cache.batches.get(first) ?? once(`list:${group}:${cache.id}:${first}`, async () => {
-      const data = await fetchReplay({ ...input, operation: "list", page: first, pageCount: batchPages,
-        snapshot: cache.snapshot, priority: prefetch ? "low" : "auto" });
+      cache.loading.set(first, now);
+      const data = await fetchReplay({
+        ...input, operation: "list", page: first, pageCount: batchPages,
+        snapshot: cache.snapshot, priority: prefetch ? "low" : "auto",
+      }).finally(() => {
+        cache.loading.delete(first);
+        const end = Date.now();
+        latency = Math.max(recentLatency(end), end - now);
+        sampledAt = end;
+      });
       if (data.error) return data;
       if (cache.invalid) return { error: "unavailable" };
       cache.snapshot = data.snapshot;
@@ -62,23 +81,32 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       cache.batches.set(first, { entries: data.entries, pages: data.pages, at });
       const current = batchStart(cache.selected);
       for (const start of cache.batches.keys()) {
-        if (Math.abs(start - current) > 2 * batchPages) cache.batches.delete(start);
+        if (Math.abs(start - current) > Math.max(2, cache.lead) * batchPages) cache.batches.delete(start);
       }
       return data;
     });
     if (prefetch) {
-      // The game hints in three-page steps. Only extend the lead once browsing starts.
+      // Include slow requests still in flight. Leave a second of slack for jitter.
       const current = batchStart(cache.selected);
       const visible = cache.batches.get(current);
       if (!visible) return {};
+      const wait = Math.max(recentLatency(now), now - Math.min(now, ...cache.loading.values()));
+      const batchMs = Math.max(1000, cache.pageMs * batchPages);
+      cache.lead = cache.selected === 0 ? 1 : Math.min(maxLead, Math.ceil((wait + 1000) / batchMs));
       const step = Math.sign(page - cache.selected) * batchPages;
-      const targets = cache.selected === 0 ? [current + step] : [current + step, current + 2 * step];
-      const results = await Promise.all(targets.filter(start => start >= 0 && start < visible.pages).map(batch));
+      const requests = [];
+      for (let i = 1; i <= cache.lead && cache.loading.size < maxPrefetch; i++) {
+        const start = current + i * step;
+        if (start < 0 || start >= visible.pages) break;
+        if (!cache.batches.has(start) && !cache.loading.has(start)) requests.push(batch(start));
+      }
+      const results = await Promise.all(requests);
       return results.find(result => result.error) ?? {};
     }
     const first = batchStart(page);
     const result = await batch(first);
     if (result.error) return result;
+    if (page === cache.selected) cache.shownAt = Date.now();
     const offset = (page - first) * pageSize;
     return { entries: result.entries.slice(offset, offset + pageSize), pages: result.pages, more: page + 1 < result.pages };
   }

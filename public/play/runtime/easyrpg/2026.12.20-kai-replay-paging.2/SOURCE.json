@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/SomiaWhiteRing/EasyRPG-Player-Kai",
   "revision": "6fdf325729747c9e5d3a0331151e419f0db2c668",
-  "version": "2026.12.20-kai-replay-paging.1",
+  "version": "2026.12.20-kai-replay-paging.2",
   "build": "kai-web-emsdk-5.0.5-6fdf32572974",
   "artifact": "EasyRPG-Player-Kai-nightly-web.zip",
   "archiveSha256": "347120d5b576e2f74d1189e6a052a9aa2c2c6384e14a61f958ef509634ea43ce",
@@ -125,8 +125,8 @@
       "sha256": "75c54aae7ef6ad652f684f9dd3b71e4dcef86ccebd88cf441ceed7f5eec037c5"
     },
     "game-services.js": {
-      "size": 8752,
-      "sha256": "6651643f1a5d219b73407d6ad855f623ae04033ee120662a3d82bc803fee2ac2"
+      "size": 10017,
+      "sha256": "7ea1deab5b4ea5039119177e4d95f8e7b03b82efb2e6cc865a746ea70601cd92"
     },
     "easyrpg-player.wasm.br": {
       "size": 4081279,
