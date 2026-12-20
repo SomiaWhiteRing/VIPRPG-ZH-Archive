@@ -3,6 +3,8 @@ import type { NativePlayerResources } from "@/lib/browser/android-local";
 const configRoot = "/home/web_user/.config";
 export const playerConfigDirectory = `${configRoot}/EasyRPG/Player`;
 const configPath = `${playerConfigDirectory}/config.ini`;
+// The engine rewrites config.ini on exit. Keep the one-time reset beside it.
+const screenshotResetPath = `${playerConfigDirectory}/automatic-screenshots-reset-v1`;
 
 /** Use the engine's global config on Web and APK, independently of the game. */
 export async function preparePlayerConfig(signal: AbortSignal, native?: NativePlayerResources): Promise<void> {
@@ -45,13 +47,17 @@ export async function preparePlayerConfig(signal: AbortSignal, native?: NativePl
           if (!directory.result) store.add({ timestamp: new Date(), mode: 0o40777 }, path);
         };
       }
+      const resetMarker = store.getKey(screenshotResetPath);
       const request = store.get(configPath);
       request.onsuccess = () => {
         const previous = request.result;
         const text = previous ? new TextDecoder().decode(previous.contents) : "";
-        const configured = configurePlayerSettings(text);
+        const resetScreenshots = resetMarker.result === undefined;
+        const configured = configurePlayerSettings(text, resetScreenshots);
         if (!previous || configured !== text)
           store.put({ timestamp: new Date(), mode: 0o100666, contents: new TextEncoder().encode(configured) }, configPath);
+        if (resetScreenshots)
+          store.add({ timestamp: new Date(), mode: 0o100666, contents: new Uint8Array() }, screenshotResetPath);
       };
       tx.oncomplete = () => { signal.removeEventListener("abort", abort); resolve(); };
       tx.onabort = tx.onerror = () => {
@@ -64,17 +70,19 @@ export async function preparePlayerConfig(signal: AbortSignal, native?: NativePl
   }
 }
 
-function configurePlayerSettings(text: string): string {
+function configurePlayerSettings(text: string, resetScreenshots = false): string {
   const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/);
   let start = lines.findIndex(line => /^\s*\[Player\]\s*$/i.test(line));
   if (start < 0) { lines.push("[Player]"); start = lines.length - 1; }
   let end = start + 1;
   while (end < lines.length && !/^\s*\[/.test(lines[end])) end++;
   // Exit persistence is required by the host, rather than the engine's opt-in default.
-  for (const [key, value] of [["SettingsAutosave", "1"], ["ExtraForceTestPlay", "0"]]) {
+  const settings = [["SettingsAutosave", "1"], ["ExtraForceTestPlay", "0"]];
+  if (resetScreenshots) settings.push(["AutomaticScreenshots", "0"]);
+  for (const [key, value] of settings) {
     const entry = lines.findIndex((line, index) => index > start && index < end && new RegExp(`^\\s*${key}\\s*=`, "i").test(line));
     if (entry < 0) { lines.splice(end++, 0, `${key}=${value}`); }
-    else if (key === "SettingsAutosave") lines[entry] = `${key}=${value}`;
+    else if (key !== "ExtraForceTestPlay") lines[entry] = `${key}=${value}`;
   }
   return lines.join("\n");
 }
