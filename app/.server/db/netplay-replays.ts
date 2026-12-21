@@ -67,14 +67,18 @@ const versionPages = new Map<string, { generation: number; snapshot: number; ser
 export async function listNetplayReplays(
   runtime: AppRuntime, userId: number | null, space: number | null, page: number, favorites: boolean, scope: "mine" | "all",
   language: string, pageCount = 1, snapshot: number | null = null, ruleset?: string, relatedSpaces: number[] | null = null,
-  workId: number | null = null, fighters?: number[],
+  workId: number | null = null, fighters?: number[], bySeat = false,
 ) {
   const pageSize = fighters ? 4 : REPLAY_PAGE_SIZE;
   const firstFighter = "json_extract(m.start_json,'$.fighters[0]')";
   const secondFighter = "json_extract(m.start_json,'$.fighters[1]')";
-  const matchup = fighters?.length === 2
-    ? `AND ((${firstFighter}=?10 AND ${secondFighter}=?11) OR (${firstFighter}=?11 AND ${secondFighter}=?10))`
-    : fighters?.length ? `AND ?10 IN (${firstFighter},${secondFighter})` : "";
+  // Match the viewerSeat projection, including when the viewer occupied seat 2.
+  const matchup = bySeat
+    ? `AND (?10=0 OR (CASE WHEN a.user_id=?1 THEN ${firstFighter} ELSE ${secondFighter} END)=?10)
+       AND (?11=0 OR (CASE WHEN a.user_id=?1 THEN ${secondFighter} ELSE ${firstFighter} END)=?11)`
+    : fighters?.length === 2
+      ? `AND ((${firstFighter}=?10 AND ${secondFighter}=?11) OR (${firstFighter}=?11 AND ${secondFighter}=?10))`
+      : fighters?.length ? `AND ?10 IN (${firstFighter},${secondFighter})` : "";
   // The list and detail screens need the matchup, not the RNG state or recovery variables.
   const summary = pageCount === REPLAY_SUMMARY_PAGES;
   const startColumn = summary

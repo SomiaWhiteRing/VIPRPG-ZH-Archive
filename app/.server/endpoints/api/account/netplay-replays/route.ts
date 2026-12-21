@@ -94,15 +94,22 @@ export async function readNetplayReplayResponse(
     }
     if (accountId === null && (favorites === true || scope === "mine")) return new Response(null, { status: 401 });
     let fighters: number[] | undefined;
+    let bySeat = false;
     let version = ruleset;
     if (input.filter !== undefined) {
       const filter = input.filter;
       if (!filter || typeof filter !== "object" || scope === undefined ||
-          !("fighters" in filter) || !Array.isArray(filter.fighters) || filter.fighters.length > 2 ||
-          !filter.fighters.every(id => Number.isInteger(id) && id >= 1 && id <= 19 && id !== 16)) {
+          !("fighters" in filter) || !Array.isArray(filter.fighters) || filter.fighters.length > 2) {
         return new Response(null, { status: 400 });
       }
-      fighters = [...filter.fighters].sort((a, b) => a - b);
+      if ("bySeat" in filter) {
+        if (filter.bySeat !== true || scope !== "mine" || favorites === true || filter.fighters.length !== 2)
+          return new Response(null, { status: 400 });
+        bySeat = true;
+      }
+      if (!filter.fighters.every(id => Number.isInteger(id) && id >= (bySeat ? 0 : 1) && id <= 19 && id !== 16))
+        return new Response(null, { status: 400 });
+      fighters = bySeat ? filter.fighters : [...filter.fighters].sort((a, b) => a - b);
       if ("version" in filter) {
         if (typeof filter.version !== "string" || !keys.includes(filter.version) || (ruleset && ruleset !== filter.version)) {
           return new Response(null, { status: 400 });
@@ -113,7 +120,7 @@ export async function readNetplayReplayResponse(
     // Older games retain their administrator/member defaults; guests browse the shared space.
     const listScope = scope ?? (administrator || accountId === null ? "all" : "mine");
     return json({ ...await listNetplayReplays(runtime, accountId, space, page, favorites === true, listScope,
-      row.language, pageCount ?? 1, snapshot ?? null, version, relatedSpaces, scopedWork, fighters),
+      row.language, pageCount ?? 1, snapshot ?? null, version, relatedSpaces, scopedWork, fighters, bySeat),
       accountId });
   }
   if (operation === "favorite" && accountId === null) return new Response(null, { status: 401 });
