@@ -4,7 +4,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
   const favoriteChanges = new Map();
   const lifetime = 60_000, frameBudget = 8 * 1024 * 1024;
   // At four frames per repeat the game advances up to 15 pages per second.
-  const batchPages = 15, pageSize = 5, maxLead = 10, maxPrefetch = 4;
+  const batchPages = 15, defaultPageSize = 5, maxLead = 10, maxPrefetch = 4;
   const batchStart = page => Math.floor(page / batchPages) * batchPages;
   // Keep a slow response useful for the next few turns, then halve its weight every 8s.
   let latency = 0, sampledAt = 0;
@@ -46,11 +46,20 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
     if (previous && previous.revision !== entry.revision) recordings.delete(entry.id);
     details.delete(entry.id);
     details.set(entry.id, { data: entry, at });
-    while (details.size > 3 * batchPages * pageSize) details.delete(details.keys().next().value);
+    while (details.size > 3 * batchPages * defaultPageSize) details.delete(details.keys().next().value);
   }
   async function list(input, prefetch = false) {
-    const group = groupKey(input);
+    const pageSize = input.filter ? 4 : defaultPageSize;
+    const group = input.filter ? "filter" : groupKey(input);
+    const criteria = input.filter && JSON.stringify([groupKey(input), input.filter.fighters, input.filter.version]);
+    const previous = lists.get(group);
+    if (previous && previous.criteria !== criteria) {
+      if (prefetch) return {};
+      previous.invalid = true;
+      lists.delete(group);
+    }
     if (!lists.has(group)) lists.set(group, {
+      criteria, favorites: input.favorites,
       batches: new Map(), loading: new Map(), selected: input.page, id: ++listSequence,
       shownAt: 0, pageMs: 0, lead: 2,
     });
@@ -78,7 +87,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       cache.snapshot = data.snapshot;
       const at = Date.now();
       data.entries.forEach(entry => remember(entry, at));
-      cache.batches.set(first, { entries: data.entries, pages: data.pages, at });
+      cache.batches.set(first, { entries: data.entries, pages: data.pages, total: data.total, at });
       const current = batchStart(cache.selected);
       for (const start of cache.batches.keys()) {
         if (Math.abs(start - current) > Math.max(2, cache.lead) * batchPages) cache.batches.delete(start);
@@ -108,7 +117,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
     if (result.error) return result;
     if (page === cache.selected) cache.shownAt = Date.now();
     const offset = (page - first) * pageSize;
-    return { entries: result.entries.slice(offset, offset + pageSize), pages: result.pages, more: page + 1 < result.pages };
+    return { entries: result.entries.slice(offset, offset + pageSize), pages: result.pages, total: result.total, more: page + 1 < result.pages };
   }
   async function detail(id) {
     const cached = details.get(id)?.data;
@@ -180,9 +189,10 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
         if (entry) entry.favorite = data.favorite;
         const recording = recordings.get(input.id);
         if (recording) recording.favorite = data.favorite;
-        const favorites = lists.get("favorites");
-        if (favorites) favorites.invalid = true;
-        lists.delete("favorites");
+        for (const [group, cache] of lists) if (cache.favorites) {
+          cache.invalid = true;
+          lists.delete(group);
+        }
       }
     } else data = { error: "unavailable" };
     const players = data.players ?? (data.entries ?? []).flatMap(entry => entry.players);

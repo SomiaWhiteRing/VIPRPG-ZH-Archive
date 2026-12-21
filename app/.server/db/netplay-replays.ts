@@ -63,8 +63,14 @@ function replaySummary(row: ReplayRow, language: string) {
 export async function listNetplayReplays(
   runtime: AppRuntime, userId: number | null, space: number | null, page: number, favorites: boolean, scope: "mine" | "all",
   language: string, pageCount = 1, snapshot: number | null = null, ruleset?: string, relatedSpaces: number[] | null = null,
-  workId: number | null = null,
+  workId: number | null = null, fighters?: number[],
 ) {
+  const pageSize = fighters ? 4 : REPLAY_PAGE_SIZE;
+  const firstFighter = "json_extract(m.start_json,'$.fighters[0]')";
+  const secondFighter = "json_extract(m.start_json,'$.fighters[1]')";
+  const matchup = fighters?.length === 2
+    ? `AND ((${firstFighter}=?10 AND ${secondFighter}=?11) OR (${firstFighter}=?11 AND ${secondFighter}=?10))`
+    : fighters?.length ? `AND ?10 IN (${firstFighter},${secondFighter})` : "";
   // The list and detail screens need the matchup, not the RNG state or recovery variables.
   const summary = pageCount === REPLAY_SUMMARY_PAGES;
   const startColumn = summary
@@ -76,7 +82,7 @@ export async function listNetplayReplays(
       ? "JOIN (SELECT DISTINCT match_id FROM netplay_match_seats WHERE user_id=?1) mine ON mine.match_id=m.match_id"
       : "";
   const snapshotSql = "COALESCE(?3,(SELECT MAX(serial) FROM netplay_replay_catalog))";
-  const key = JSON.stringify([space, relatedSpaces, workId, ruleset, favorites, scope, favorites || scope === "mine" ? userId : null]);
+  const key = JSON.stringify([space, relatedSpaces, workId, ruleset, favorites, scope, favorites || scope === "mine" ? userId : null, ...(fighters ?? [])]);
   const { results } = await runtime.db.prepare(`WITH
     clock AS MATERIALIZED (SELECT replay_revision AS generation,${snapshotSql} AS snapshot FROM public_document_revision WHERE id=1),
     cached AS MATERIALIZED (SELECT total FROM netplay_replay_page_counts n,clock
@@ -93,6 +99,7 @@ export async function listNetplayReplays(
       ${relatedSpaces !== null ? recordedMatch : ""}
       WHERE m.serial<=(SELECT snapshot FROM clock) AND ${availableReplay}
         ${ruleset ? `AND (${recordedRuleset})=?8` : ""}
+        ${matchup}
         AND (?2 IS NULL AND ?7 IS NULL OR a.work_id IN editions OR b.work_id IN editions)
     ),
     page AS MATERIALIZED (
@@ -103,7 +110,7 @@ export async function listNetplayReplays(
     FROM page CROSS JOIN clock JOIN netplay_replay_catalog m ON m.match_id=page.id
     ${replaySeats} ${replayViewerJoins}
     ORDER BY page.started_at DESC,page.id DESC`)
-    .bind(userId, space, snapshot, REPLAY_PAGE_SIZE * pageCount, page * REPLAY_PAGE_SIZE, JSON.stringify(relatedSpaces), workId, ruleset ?? null, key)
+    .bind(userId, space, snapshot, pageSize * pageCount, page * pageSize, JSON.stringify(relatedSpaces), workId, ruleset ?? null, key, ...(fighters ?? []))
     .all<ReplayRow & { total: number; snapshot: number; generation: number; reused: number }>();
   const first = results[0];
   if (first && !first.reused) {
@@ -113,7 +120,8 @@ export async function listNetplayReplays(
       WHERE (excluded.generation,excluded.snapshot) >= (netplay_replay_page_counts.generation,netplay_replay_page_counts.snapshot)`)
       .bind(key, first.generation, first.snapshot, first.total).run().catch(error => console.error("Replay count store failed", error)));
   }
-  const pages = Math.ceil((results[0]?.total ?? 0) / REPLAY_PAGE_SIZE);
+  const total = results[0]?.total ?? 0;
+  const pages = Math.ceil(total / pageSize);
   const entries = await Promise.all(results.map(async row => {
     const entry = replaySummary(row, language);
     // For old rows without a start, the game already requests detail on selection.
@@ -126,7 +134,7 @@ export async function listNetplayReplays(
     }
     return entry;
   }));
-  return { entries: entries.filter(Boolean), more: page + 1 < pages, pages, snapshot: results[0]?.snapshot ?? snapshot ?? 0 };
+  return { entries: entries.filter(Boolean), more: page + 1 < pages, pages, ...(fighters ? { total } : {}), snapshot: results[0]?.snapshot ?? snapshot ?? 0 };
 }
 
 export async function getNetplayReplay(runtime: AppRuntime, userId: number | null, space: number | null, id: string, language: string, ruleset?: string, relatedSpaces: number[] | null = null, workId: number | null = null) {

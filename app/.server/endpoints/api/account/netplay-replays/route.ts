@@ -81,10 +81,27 @@ export async function readNetplayReplayResponse(
       return new Response(null, { status: 400 });
     }
     if (accountId === null && (favorites === true || scope === "mine")) return new Response(null, { status: 401 });
+    let fighters: number[] | undefined;
+    let version = ruleset;
+    if (input.filter !== undefined) {
+      const filter = input.filter;
+      if (!filter || typeof filter !== "object" || scope === undefined ||
+          !("fighters" in filter) || !Array.isArray(filter.fighters) || filter.fighters.length > 2 ||
+          !filter.fighters.every(id => Number.isInteger(id) && id >= 1 && id <= 19 && id !== 16)) {
+        return new Response(null, { status: 400 });
+      }
+      fighters = filter.fighters;
+      if ("version" in filter) {
+        if (typeof filter.version !== "string" || !keys.includes(filter.version) || (ruleset && ruleset !== filter.version)) {
+          return new Response(null, { status: 400 });
+        }
+        version = filter.version;
+      }
+    }
     // Older games retain their administrator/member defaults; guests browse the shared space.
     const listScope = scope ?? (administrator || accountId === null ? "all" : "mine");
     return json({ ...await listNetplayReplays(runtime, accountId, space, page, favorites === true, listScope,
-      row.language, pageCount ?? 1, snapshot ?? null, ruleset, relatedSpaces, scopedWork),
+      row.language, pageCount ?? 1, snapshot ?? null, version, relatedSpaces, scopedWork, fighters),
       accountId });
   }
   if (operation === "favorite" && accountId === null) return new Response(null, { status: 401 });
