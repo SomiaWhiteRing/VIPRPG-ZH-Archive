@@ -34,6 +34,7 @@ export default function AccountLayout() {
               {user ? (
                 <div className="mb-3 flex min-w-0 items-center gap-3 px-2">
                   <UserAvatar
+                    userId={user.id}
                     avatarBlobSha256={user.avatarBlobSha256}
                     displayName={user.displayName}
                     size={36}

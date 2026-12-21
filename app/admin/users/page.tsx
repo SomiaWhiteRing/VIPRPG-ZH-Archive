@@ -167,7 +167,7 @@ export default function AdminUsersPage() {
                     <tr className={expanded ? "admin-users-selected-row" : undefined}>
                       <td>
                         <div className="flex items-center gap-3">
-                          <UserAvatar avatarBlobSha256={user.avatarBlobSha256} displayName={user.displayName} size={36} className="rounded-lg" />
+                          <UserAvatar userId={user.id} avatarBlobSha256={user.avatarBlobSha256} displayName={user.displayName} size={36} className="rounded-lg" />
                           <div className="min-w-0">
                             <Link className="admin-cell-title" to={"/users/" + user.id}>{user.displayName}</Link>
                             <span className="mt-0.5 block font-mono text-xs text-muted">#{user.id}</span>

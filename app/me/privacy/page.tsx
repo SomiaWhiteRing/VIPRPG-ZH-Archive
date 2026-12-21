@@ -81,7 +81,7 @@ export default function PrivacyPage() {
           <ul className="divide-y divide-border border-y border-border">
             {blockList.map(peer => (
               <li key={peer.id} className="flex items-center gap-3 py-3">
-                <UserAvatar avatarBlobSha256={peer.avatarBlobSha256} displayName={peer.displayName} size={36} />
+                <UserAvatar userId={peer.id} avatarBlobSha256={peer.avatarBlobSha256} displayName={peer.displayName} size={36} />
                 <div className="min-w-0 flex-1">
                   <LocaleLink to={`/users/${peer.id}`} className="break-words font-semibold underline-offset-2 hover:underline">
                     {peer.displayName}

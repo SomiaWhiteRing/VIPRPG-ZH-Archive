@@ -48,6 +48,7 @@ export default function PublicUserLayout() {
       <div className="grid min-w-0 grid-cols-1 gap-6">
         <header className="flex items-start gap-4">
           <UserAvatar
+            userId={user.id}
             avatarBlobSha256={user.avatarBlobSha256}
             className="size-20"
             displayName={user.displayName}

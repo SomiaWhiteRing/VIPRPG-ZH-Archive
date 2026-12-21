@@ -122,7 +122,7 @@ export default function RakuenPage() {
                     className="block size-8 shrink-0"
                   >
                     {item.kind === "topic" ? (
-                      <UserAvatar avatarBlobSha256={item.avatarBlobSha256} displayName={item.imageName} size={48} />
+                      <UserAvatar userId={item.authorId} avatarBlobSha256={item.avatarBlobSha256} displayName={item.imageName} size={48} />
                     ) : item.kind === "work" ? (
                       <span className="relative block size-8 overflow-hidden rounded-md border border-border bg-muted/10">
                         <WorkThumbnail

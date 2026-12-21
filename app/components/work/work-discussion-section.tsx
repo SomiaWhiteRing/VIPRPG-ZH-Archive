@@ -85,7 +85,7 @@ export function WorkDiscussionSection({ workId, currentUserId, canPin, commentCo
               {collections.items.map((entry) => (
                 <li className="flex min-w-0 items-start gap-3.5" key={entry.userId}>
                   <Link className="shrink-0" to={`/users/${entry.userId}`}>
-                    <UserAvatar avatarBlobSha256={entry.avatarBlobSha256} displayName={entry.displayName} size={48} />
+                    <UserAvatar userId={entry.userId} avatarBlobSha256={entry.avatarBlobSha256} displayName={entry.displayName} size={48} />
                   </Link>
                   <div className="min-w-0 flex-1">
                     <div className="border-b border-border pb-1">

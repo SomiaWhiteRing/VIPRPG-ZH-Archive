@@ -59,6 +59,7 @@ export default function MePage() {
       >
         <div className="flex items-center gap-4">
           <UserAvatar
+            userId={user.id}
             avatarBlobSha256={user.avatarBlobSha256}
             className="size-16"
             displayName={user.displayName}

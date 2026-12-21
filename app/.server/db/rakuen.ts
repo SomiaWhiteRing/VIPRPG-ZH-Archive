@@ -39,6 +39,7 @@ type Row = CharacterPortraitRow & {
   activeAt: string;
   coverBlobSha256: string | null;
   avatarBlobSha256: string | null;
+  authorId: number | null;
   imageName: string;
 };
 
@@ -85,6 +86,7 @@ export async function listRakuenPages(
       CASE WHEN page.kind='topic' THEN
         CASE WHEN u.status='active' THEN u.avatar_blob_sha256 END
         ELSE cr.avatar_blob_sha256 END AS avatarBlobSha256,
+      CASE WHEN u.status='active' THEN u.id END AS authorId,
       CASE WHEN u.status='deleted' THEN '账户已注销'
         ELSE COALESCE(u.display_name,page.title) END AS imageName,
       ${CHARACTER_PORTRAIT_COLUMNS}
@@ -116,6 +118,7 @@ export async function listRakuenPages(
         activeAt: row.activeAt,
         coverBlobSha256: row.coverBlobSha256,
         avatarBlobSha256: row.avatarBlobSha256,
+        authorId: row.authorId,
         imageName: row.imageName,
         portrait: mapCharacterPortrait(row),
         tags: row.kind === "topic" ? tags.get(row.id) ?? [] : [],

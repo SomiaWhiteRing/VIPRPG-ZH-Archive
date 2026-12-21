@@ -39,7 +39,7 @@ export default function InboxTargetPage() {
       <PageHeader compact title={t("header.inbox")} />
       <div ref={contentRef} className="min-w-0 wrap-anywhere py-6">
         {item.friendNotification ? <div className="flex min-w-0 items-center gap-3">
-          <UserAvatar displayName={item.friendNotification.actorName} avatarBlobSha256={item.friendNotification.actorAvatar} size={40} className="size-10 shrink-0" />
+          <UserAvatar displayName={item.friendNotification.actorName} userId={Number(item.friendNotification.actorHref?.split("/").pop()) || undefined} avatarBlobSha256={item.friendNotification.actorAvatar} size={40} className="size-10 shrink-0" />
           <p className="min-w-0 wrap-anywhere">
             {item.friendNotification.actorHref ? <Link to={item.friendNotification.actorHref} className="text-primary hover:underline">{item.friendNotification.actorName}</Link> : <span className="text-primary">{item.friendNotification.actorName}</span>}
             {item.friendNotification.actionKey ? t(item.friendNotification.actionKey) : item.friendNotification.action}

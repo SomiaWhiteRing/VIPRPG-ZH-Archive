@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export const ForumReplyLayoutContext = createContext<{
-  author: Pick<NonNullable<ForumViewer>, "name" | "avatar"> | null;
+  author: Pick<NonNullable<ForumViewer>, "id" | "name" | "avatar"> | null;
   fullscreen: boolean;
   setFullscreen: (value: boolean) => void;
   setMobileEmojiOpen: (value: boolean) => void;
@@ -289,6 +289,7 @@ export function ForumReplyBar({
                 <div data-forum-reply-author className="shrink-0">
                   <UserAvatar
                     displayName={viewer.name}
+                    userId={viewer.id}
                     avatarBlobSha256={viewer.avatar}
                     className="size-8 sm:size-10"
                   />

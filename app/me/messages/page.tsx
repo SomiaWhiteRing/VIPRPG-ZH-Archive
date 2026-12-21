@@ -45,7 +45,7 @@ export default function MessagesPage() {
     {conversations.length ? <ul className="mt-4 divide-y divide-border">
       {conversations.map(conversation => <li key={conversation.peer.id}>
         <Link to={`/me/messages/${conversation.peer.id}`} prefetch="none" className="flex min-w-0 items-center gap-3 rounded-md px-2 py-4 hover:bg-muted/10 focus-visible:outline-2 focus-visible:outline-primary">
-          <UserAvatar avatarBlobSha256={conversation.peer.avatarBlobSha256} displayName={conversation.peer.displayName} size={40} />
+          <UserAvatar userId={conversation.peer.id} avatarBlobSha256={conversation.peer.avatarBlobSha256} displayName={conversation.peer.displayName} size={40} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2"><strong className="truncate text-sm">{conversation.peer.displayName}</strong>{!conversation.peer.receiveMessages ? <span className="shrink-0 text-sm text-muted">{t("messages.blocked")}</span> : null}</div>

@@ -444,6 +444,7 @@ function UserMenu({
           >
             <span className="relative inline-flex size-6 shrink-0">
               <UserAvatar
+                userId={session.id}
                 avatarBlobSha256={session.avatarBlobSha256}
                 className="size-6"
                 displayName={session.displayName}

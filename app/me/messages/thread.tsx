@@ -199,7 +199,7 @@ export function MessageThread({ viewerId, initial, interactionRestrictions }: {
     : "flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3"}>
         <div className="flex min-w-0 items-center gap-2">
           <Link className="flex min-w-0 items-center gap-3 text-sm font-semibold" to={`/users/${peerId}`}>
-            <UserAvatar avatarBlobSha256={page.peer.avatarBlobSha256} displayName={page.peer.displayName} size={32} /><span className="truncate">{page.peer.displayName}</span>
+            <UserAvatar userId={page.peer.id} avatarBlobSha256={page.peer.avatarBlobSha256} displayName={page.peer.displayName} size={32} /><span className="truncate">{page.peer.displayName}</span>
           </Link>
           {!page.peer.receiveMessages ? <span className="shrink-0 text-sm text-muted">{t("messages.blocked")}</span> : null}
         </div>

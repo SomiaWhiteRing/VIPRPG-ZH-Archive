@@ -1328,6 +1328,7 @@ function ForumFloorView({
           <>
             <UserAvatar
               displayName={post.author.name}
+              userId={post.author.id}
               avatarBlobSha256={post.author.avatar}
               className="size-8 md:mb-2 md:size-10"
             />

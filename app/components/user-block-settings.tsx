@@ -111,7 +111,7 @@ export function UserBlockDialog({ peer, initial, interactionRestrictions, onClos
     <Dialog.Portal><Dialog.Overlay />
       <Dialog.Content aria-describedby={undefined} className="left-1/2 top-1/2 grid max-h-[85dvh] w-[min(26rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-lg p-5">
         <Dialog.Title>{t("messages.blockSettings")}</Dialog.Title>
-        <div className="flex min-w-0 items-center gap-3"><UserAvatar avatarBlobSha256={peer.avatarBlobSha256} displayName={peer.displayName} size={32} /><span className="truncate font-semibold">{peer.displayName}</span></div>
+        <div className="flex min-w-0 items-center gap-3"><UserAvatar userId={peer.id} avatarBlobSha256={peer.avatarBlobSha256} displayName={peer.displayName} size={32} /><span className="truncate font-semibold">{peer.displayName}</span></div>
         <form className="grid gap-4" onSubmit={event => { event.preventDefault(); if (!busy) void save(); }}>
           {interactionRestrictions === null ? blockOptions : <Tabs value={tab} onValueChange={setTab}>
             <TabsList aria-label={t("messages.blockSettings")}>

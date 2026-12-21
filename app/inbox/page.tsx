@@ -148,6 +148,7 @@ function InboxRow({
         {avatar ? (
           <UserAvatar
             displayName={avatar.actorName}
+            userId={Number(avatar.actorHref?.split("/").pop()) || undefined}
             avatarBlobSha256={avatar.actorAvatar}
             size={36}
             className="size-9"

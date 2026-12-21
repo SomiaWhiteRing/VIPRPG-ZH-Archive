@@ -18,7 +18,7 @@ export function TimelinePageContent({ values, basePath }: { values: TimelinePage
       sidebar={<aside aria-label={t("timeline.settings.sidebar")} className="grid min-w-0 gap-6">
         {viewer ? <AccountSection title={t("timeline.settings.myProfile")} href={`/users/${viewer.id}`} divided={false} linkText={t("timeline.settings.open")}>
           <Link to={`/users/${viewer.id}`} className="flex min-w-0 items-center gap-3 hover:text-primary">
-            <UserAvatar avatarBlobSha256={viewer.avatarBlobSha256} displayName={viewer.displayName} size={48} className="size-12 shrink-0" />
+            <UserAvatar userId={viewer.id} avatarBlobSha256={viewer.avatarBlobSha256} displayName={viewer.displayName} size={48} className="size-12 shrink-0" />
             <span className="min-w-0 wrap-anywhere text-sm font-semibold">{viewer.displayName}</span>
           </Link>
         </AccountSection> : null}

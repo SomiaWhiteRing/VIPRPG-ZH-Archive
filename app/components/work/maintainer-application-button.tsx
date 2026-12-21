@@ -32,7 +32,7 @@ export function MaintainerApplicationButton({ workId, initialApplication }: { wo
         content: <ul aria-label={t("work.maintainer.recipients")} className="grid min-w-0 grid-cols-1 max-h-60 gap-3 overflow-y-auto">
           {preview.application.recipients.map((person) => <li key={person.id} className="flex min-w-0 items-center gap-2">
             <Link to={`/users/${person.id}`} className="flex min-w-0 items-center gap-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary">
-              <UserAvatar displayName={person.displayName} avatarBlobSha256={person.avatarBlobSha256} size={32} className="size-8 shrink-0" />
+              <UserAvatar displayName={person.displayName} userId={person.id} avatarBlobSha256={person.avatarBlobSha256} size={32} className="size-8 shrink-0" />
               <span className="min-w-0 wrap-anywhere">{person.displayName}</span>
             </Link>
           </li>)}

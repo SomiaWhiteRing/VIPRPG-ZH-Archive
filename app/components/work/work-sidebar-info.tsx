@@ -58,6 +58,7 @@ export function WorkSidebarInfo({
               to={`/users/${person.id}`}
             >
               <UserAvatar
+                userId={person.id}
                 avatarBlobSha256={person.avatarBlobSha256}
                 className="size-[1em]"
                 displayName={person.displayName}

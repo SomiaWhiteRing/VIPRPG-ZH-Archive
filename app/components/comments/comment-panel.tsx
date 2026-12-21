@@ -441,6 +441,7 @@ function CommentCard({
           to={`/users/${currentComment.author.id}`}
         >
           <UserAvatar
+            userId={currentComment.author.id}
             avatarBlobSha256={currentComment.author.avatarBlobSha256}
             className="size-9.5"
             displayName={currentComment.author.displayName}

@@ -382,7 +382,7 @@ export function ForumEditor({
             <div className="flex items-center gap-2 text-xs text-muted md:hidden">
               {!topic && replyLayout?.author ? (
                 <>
-                  <UserAvatar displayName={replyLayout.author.name} avatarBlobSha256={replyLayout.author.avatar} className="size-6" size={24} />
+                  <UserAvatar displayName={replyLayout.author.name} userId={replyLayout.author.id} avatarBlobSha256={replyLayout.author.avatar} className="size-6" size={24} />
                   <span>{draft.target ? context : t("forum.editor.replyTopic")}</span>
                 </>
               ) : null}
