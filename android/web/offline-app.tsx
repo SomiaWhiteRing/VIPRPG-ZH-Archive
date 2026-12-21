@@ -163,8 +163,9 @@ function OfflineGame({ installation, onClose }: { installation: WebPlayInstallat
         { cache: "no-store", redirect: "error", signal: netplayLookup.signal },
       ).then(data => {
         const acceptedUrl = (value: unknown) => {
-          if (typeof value !== "string" || !URL.canParse(value)) return;
-          const endpoint = new URL(value);
+          if (typeof value !== "string") return;
+          let endpoint: URL;
+          try { endpoint = new URL(value); } catch { return; }
           if (endpoint.origin === window.location.origin || endpoint.protocol === "https:") return endpoint.href;
         };
         const spaces = data.netplaySpaces;
@@ -188,6 +189,7 @@ function OfflineGame({ installation, onClose }: { installation: WebPlayInstallat
       engineFamily: installation.engineFamily!,
       easyRpg: installation.easyRpg,
       playKey: installation.playKey,
+      gameServices: "game-services.js",
       netplayLookup: netplayLookupResult,
     }, () => {}, () => {}, () => { playerRef.current = null; onClose(); }, image => {
       void captureRef.current(async () => image).then(result => setFeedback(result ?? null));

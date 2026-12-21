@@ -27,6 +27,7 @@ import { Progress } from "@/app/components/ui/progress";
 import { Rm2kButton } from "@/app/components/ui/rm2k-button";
 import { useDocumentNavigationGuard, useRouterNavigationGuard } from "@/app/components/ui/use-navigation-guard";
 import { createPlayerSession } from "./web-play-player";
+import gyokuroServicesUrl from "../../../scripts/easyrpg-game-services.js?url&no-inline";
 import type { PlayerLogLevel, PlayerSession } from "./web-play-player";
 import { WebPlaySurface } from "./web-play-surface";
 import { WebPlayControlsHelp } from "./web-play-controls-help";
@@ -700,6 +701,7 @@ export function WebPlayClient({
       const launch = latest ?? metadata;
       const player = createPlayerSession(playerHostRef.current, {
         ...launch, title: workTitle(locale, launch),
+        gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
         runtimeAssetBasePath: navigator.serviceWorker?.controller ? launch.runtimeBasePath : launch.runtimeAssetBasePath,
       }, addLog, () => {
         if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);

@@ -20,7 +20,6 @@ import { readGameRetentionDays } from "./web-play-retention";
 import { notifyGameResourcesChanged } from "./web-play-events";
 import { createPlayerButtons, type PlayerButton } from "./web-play-keyboard-keys";
 export type { PlayerButton } from "./web-play-keyboard-keys";
-import gyokuroServicesUrl from "../../../scripts/easyrpg-game-services.js?url&no-inline";
 import playerStyles from "../player.css?inline";
 
 type PlayerWindow = Window & {
@@ -60,7 +59,7 @@ export type PlayerScreenshot = {
 
 type PlayerMetadata = Pick<WebPlayMetadata,
   "title" | "workId" | "archiveVersionId" | "manifestSha256" | "webPlayRevision" | "equivalentManifests" | "playKey" | "runtimeAssetBasePath" | "engineFamily" | "easyRpg"
-> & WebPlayNetplay & { runtimeBasePath?: string; netplayLookup?: Promise<WebPlayNetplay | undefined> };
+> & WebPlayNetplay & { runtimeBasePath?: string; gameServices: string; netplayLookup?: Promise<WebPlayNetplay | undefined> };
 
 /** EasyRPG owns document-wide input, audio and timers. Destroy that document on exit. */
 export function createPlayerSession(
@@ -256,16 +255,16 @@ export function createPlayerSession(
       runtimeCreation = playerWindow.createEasyRpgPlayer({
         packages: mounted,
         ...(netplay.netplaySpaces ? {
-          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          gameServices: metadata.gameServices,
           netplaySpaces: netplay.netplaySpaces,
           recordingMaps,
         } : rulesIni && netplay.gyokuroLegacyEndpoint ? {
-          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          gameServices: metadata.gameServices,
           netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": netplay.gyokuroLegacyEndpoint },
           recordingMaps,
         } : {}),
         ...(legacyIndex && netplay.gyokuroLegacyEndpoint ? {
-          gameServices: new URL(gyokuroServicesUrl, window.location.href).href,
+          gameServices: metadata.gameServices,
           onEvent: async (event: { type: string }) => {
             if (event.type !== "gyokuro-switch" || switching || lifetime.signal.aborted) return;
             switching = true;

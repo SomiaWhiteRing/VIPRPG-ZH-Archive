@@ -40,6 +40,8 @@ Player 存在 App 私有目录，与作品和存档分开。相同文件直接�
 
 网站在原版 Player 文件旁附带 `native-storage.js`。Player 通过存储接口接入原生游戏文件和存档，Android 清单与网站一起发布。先部署支持该清单的网站，再发支持自动下载的 APK。此后兼容的 Player 更新随网站部署。
 
+玉露弹的回放服务由 Worker 从本次启动选定的 Player 目录加载 `game-services.js`。更新回放服务时将脚本导入新版运行包，随网站部署后由 App 的 Player 更新流程下发。
+
 后台下载与真实游戏读档使用 MuMu 技术验收；构建通过不能替代不同 Android 系统/WebView、SD 卡和音视频的设备验收。Android 15 对 dataSync 前台服务有系统时限，用户强行停止应用也会终止后台任务；下次打开通过任务日志恢复。
 
 原生安装的版本信息、ZIP 下载、续传和封面请求均在同源地址校验后，按请求 URL 从 WebView CookieManager 读取当前 Cookie，沿用 App 内网页登录态以访问受限作品；不将 Cookie 写入任务日志，且不自动跟随重定向。
