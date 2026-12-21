@@ -9,7 +9,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
   // Keep a slow response useful for the next few turns, then halve its weight every 8s.
   let latency = 0, sampledAt = 0;
   const recentLatency = now => latency * 0.5 ** ((now - sampledAt) / 8000);
-  let accountId, listSequence = 0;
+  let accountId, activeFilter, listSequence = 0;
   const groupKey = input => input.favorites ? "favorites" : input.scope ?? "legacy";
   const clear = () => {
     for (const cache of lists.values()) cache.invalid = true;
@@ -49,23 +49,48 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
     while (details.size > 3 * batchPages * defaultPageSize) details.delete(details.keys().next().value);
   }
   async function list(input, prefetch = false) {
-    const pageSize = input.filter ? 4 : defaultPageSize;
-    const group = input.filter ? "filter" : groupKey(input);
-    const criteria = input.filter && JSON.stringify([groupKey(input), input.filter.fighters, input.filter.version]);
-    const previous = lists.get(group);
-    if (previous && previous.criteria !== criteria) {
-      if (prefetch) return {};
-      previous.invalid = true;
-      lists.delete(group);
+    const filter = input.filter;
+    const pageSize = filter ? 4 : defaultPageSize;
+    const group = filter ? JSON.stringify([groupKey(input), filter.fighters, filter.version]) : groupKey(input);
+    const now = Date.now();
+    if (filter && !prefetch && activeFilter !== group) {
+      // Keep only the first batch of each inactive filter, in most-recent order.
+      const previous = lists.get(activeFilter);
+      if (previous) {
+        for (const start of previous.batches.keys()) if (start !== 0) previous.batches.delete(start);
+      }
+      activeFilter = group;
+      const saved = lists.get(group);
+      if (saved) {
+        lists.delete(group);
+        const first = saved.batches.get(0);
+        if (first && now - first.at < lifetime) lists.set(group, saved);
+        else saved.invalid = true;
+      }
+      const searches = [...lists.keys()].filter(key => lists.get(key).filtered);
+      if (!lists.has(group) && searches.length >= 6) {
+        lists.get(searches[0]).invalid = true;
+        lists.delete(searches[0]);
+      }
     }
+    if (prefetch && (!lists.has(group) || (filter && activeFilter !== group))) return {};
     if (!lists.has(group)) lists.set(group, {
-      criteria, favorites: input.favorites,
+      filtered: !!filter, favorites: input.favorites,
       batches: new Map(), loading: new Map(), selected: input.page, id: ++listSequence,
       shownAt: 0, pageMs: 0, lead: 2,
     });
     const cache = lists.get(group);
     const page = input.page;
-    const now = Date.now();
+    // The first 60 unfiltered results are already in the 75-entry recent batch.
+    if (filter && !filter.fighters.length && !filter.version && page === 0 && !cache.batches.size) {
+      const recent = lists.get(groupKey(input));
+      const first = recent?.batches.get(0);
+      if (first?.total != null && now - first.at < lifetime) {
+        cache.snapshot = recent.snapshot;
+        cache.batches.set(0, { ...first, entries: first.entries.slice(0, batchPages * pageSize),
+          pages: Math.ceil(first.total / pageSize) });
+      }
+    }
     if (!prefetch) {
       // Time spent waiting for the previous page isn't a slower key repeat.
       if (Math.abs(page - cache.selected) === 1 && cache.shownAt) cache.pageMs = now - cache.shownAt;
@@ -88,6 +113,7 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       if (data.entries.length) cache.snapshot = data.snapshot;
       const at = Date.now();
       data.entries.forEach(entry => remember(entry, at));
+      if (filter && activeFilter !== group && first !== 0) return data;
       cache.batches.set(first, { entries: data.entries, pages: data.pages, total: data.total, at });
       const current = batchStart(cache.selected);
       for (const start of cache.batches.keys()) {
@@ -96,6 +122,9 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       return data;
     });
     if (prefetch) {
+      // The filter bar sends a hint immediately, even when the player is
+      // still choosing conditions. Start reading ahead once they browse.
+      if (filter && cache.selected === 0) return {};
       // Include slow requests still in flight. Leave a second of slack for jitter.
       const current = batchStart(cache.selected);
       const visible = cache.batches.get(current);

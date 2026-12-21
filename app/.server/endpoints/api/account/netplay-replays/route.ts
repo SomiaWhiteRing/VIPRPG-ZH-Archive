@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
 import { getNetplayReplay, listNetplayReplays, readNetplayReplay, REPLAY_SUMMARY_PAGES, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
-import { getCurrentWorkNetplaySlots, getWorkNetplayBindings } from "@/app/.server/db/netplay-spaces";
+import { loadNetplayArchiveConfig } from "@/app/.server/db/netplay-spaces";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { readJsonObject } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -34,14 +34,26 @@ export async function readNetplayReplayResponse(
   const { workId, operation, page, pageCount, snapshot, favorites, scope, id, favorite } = input;
   if (typeof workId !== "number" || !Number.isSafeInteger(workId) || workId < 1) return new Response(null, { status: 400 });
   const access = workReadCondition(user);
-  const row = await runtime.db.prepare(`SELECT w.netplay_space_id,w.language FROM works w
+  // Read access, the active archive and its slot bindings in one round trip.
+  const row = await runtime.db.prepare(`SELECT w.netplay_space_id,w.language,
+    a.manifest_sha256,a.netplay_service,c.config_json,
+    (SELECT json_group_array(json_object('slot_key',b.slot_key,'id',s.id,'external_endpoint',s.external_endpoint))
+      FROM work_netplay_slot_bindings b JOIN netplay_spaces s ON s.id=b.space_id WHERE b.work_id=w.id) AS bindings
+    FROM works w
+    LEFT JOIN archive_versions a ON a.work_id=w.id AND a.is_current=1 AND a.purged_at IS NULL
+    LEFT JOIN verified_web_configs c ON c.manifest_sha256=a.manifest_sha256
     WHERE w.id=? AND ${access.sql}`)
-    .bind(workId, ...access.binds).first<{ netplay_space_id: number | null; language: string }>();
+    .bind(workId, ...access.binds).first<{
+      netplay_space_id: number | null; language: string; manifest_sha256: string | null;
+      netplay_service: number | null; config_json: string | null; bindings: string;
+    }>();
   if (!row) return new Response(null, { status: 404 });
   const unscoped = administrator && scope === undefined;
-  const slots = await getCurrentWorkNetplaySlots(runtime, workId);
-  const keys = slots?.map(slot => slot.key) ?? [];
-  const bindings = keys.length ? (await getWorkNetplayBindings(runtime, workId)).filter(binding => keys.includes(binding.slot_key)) : [];
+  const config = row.manifest_sha256 && row.netplay_service !== null
+    ? await loadNetplayArchiveConfig(runtime, row.manifest_sha256, row.config_json) : undefined;
+  const keys = config?.netplaySlots?.map(slot => slot.key) ?? [];
+  const slots = JSON.parse(row.bindings) as { slot_key: string; id: number; external_endpoint: string | null }[];
+  const bindings = slots.filter(binding => keys.includes(binding.slot_key));
   if (operation === "available" && input.includeOnline === true) {
     const relay = runtime.origin === productionNetplaySiteOrigin ? productionNetplayHongKongOrigin : stagingNetplayHongKongOrigin;
     const counts = await requestJsonValue<Record<string, number>>(new URL("/online", relay), {
@@ -90,7 +102,7 @@ export async function readNetplayReplayResponse(
           !filter.fighters.every(id => Number.isInteger(id) && id >= 1 && id <= 19 && id !== 16)) {
         return new Response(null, { status: 400 });
       }
-      fighters = filter.fighters;
+      fighters = [...filter.fighters].sort((a, b) => a - b);
       if ("version" in filter) {
         if (typeof filter.version !== "string" || !keys.includes(filter.version) || (ruleset && ruleset !== filter.version)) {
           return new Response(null, { status: 400 });
