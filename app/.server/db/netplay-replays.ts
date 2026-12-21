@@ -81,6 +81,13 @@ export async function listNetplayReplays(
     : scope === "mine"
       ? "JOIN (SELECT DISTINCT match_id FROM netplay_match_seats WHERE user_id=?1) mine ON mine.match_id=m.match_id"
       : "";
+  // A date-only scan inside the version join can rescan the entire catalog per match.
+  // Seek the version first, then look up each matchup in the covering statistics index.
+  const byVersion = ruleset && scope === "all" && !favorites;
+  const catalog = byVersion
+    ? `netplay_matches recorded INDEXED BY replay_stats_by_ruleset
+       CROSS JOIN netplay_replay_catalog m INDEXED BY replay_stats_by_match ON m.match_id=recorded.id`
+    : `netplay_replay_catalog m ${selection ? "" : "INDEXED BY netplay_replay_catalog_by_date"}`;
   const snapshotSql = "COALESCE(?3,(SELECT MAX(serial) FROM netplay_replay_catalog))";
   const key = JSON.stringify([space, relatedSpaces, workId, ruleset, favorites, scope, favorites || scope === "mine" ? userId : null, ...(fighters ?? [])]);
   const { results } = await runtime.db.prepare(`WITH
@@ -92,11 +99,11 @@ export async function listNetplayReplays(
       UNION SELECT work_id FROM work_netplay_slot_bindings WHERE space_id=?2 OR space_id IN (SELECT value FROM json_each(?6))
       UNION SELECT ?7
     ),
-    eligible AS NOT MATERIALIZED (
+    eligible AS ${byVersion ? "MATERIALIZED" : "NOT MATERIALIZED"} (
       SELECT m.match_id AS id,m.started_at,${relatedSpaces !== null ? recordedRuleset : "NULL"} AS ruleset
-      FROM netplay_replay_catalog m ${!favorites && scope === "all" ? "INDEXED BY netplay_replay_catalog_by_date" : ""}
+      FROM ${catalog}
       ${replaySeats} ${selection}
-      ${relatedSpaces !== null ? recordedMatch : ""}
+      ${!byVersion && relatedSpaces !== null ? recordedMatch : ""}
       WHERE m.serial<=(SELECT snapshot FROM clock) AND ${availableReplay}
         ${ruleset ? `AND (${recordedRuleset})=?8` : ""}
         ${matchup}
