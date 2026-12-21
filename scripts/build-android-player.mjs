@@ -73,8 +73,22 @@ export async function buildAndroidPlayer(assets, origin) {
       .map(({ name, size, sha256, parts }) => [name, { size, sha256, parts }]));
     await writeFile(join(directory, `web-${runtime.version}.json`),
       JSON.stringify({ version: runtime.version, files: webFiles }));
+    // APKs through 0.4.16 pass their own fixed five-row replay service URL.
+    // Keep the browser entry intact and bind Android to this Player's service.
+    const host = await readFile(join(scratch, "index.js"));
+    const androidHost = Buffer.concat([host, Buffer.from(`
+{
+  const create = window.createEasyRpgPlayer;
+  window.createEasyRpgPlayer = options => create(options.gameServices
+    ? { ...options, gameServices: "game-services.js" } : options);
+}
+`)]);
+    const index = files.find(file => file.name === "index.js");
+    Object.assign(index, { size: androidHost.length, sha256: sha256(androidHost),
+      parts: await writeParts(partsDir, gzipSync(androidHost)) });
     const currentParts = new Set(files.flatMap(file =>
       [...file.parts, ...(file.patch?.parts ?? [])].map(part => part.sha256 + ".bin")));
+    for (const part of webFiles["index.js"].parts) currentParts.add(part.sha256 + ".bin");
     for (const name of await readdir(partsDir)) {
       if (/^[0-9a-f]{64}\.bin$/.test(name) && !currentParts.has(name)) await rm(join(partsDir, name));
     }
