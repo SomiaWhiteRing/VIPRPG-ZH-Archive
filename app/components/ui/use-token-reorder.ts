@@ -122,11 +122,12 @@ export function useTokenReorder<T>(
       "data-token-sortable": !disabled,
       onPointerDown(event) {
         if (disabled || event.button !== 0 || !event.isPrimary || !container.current) return;
+        const chip = event.currentTarget;
         const target = event.target;
-        if (!(target instanceof Element)) return;
+        // Portaled menus bubble through React but are outside the draggable row.
+        if (!(target instanceof Element) || !chip.contains(target)) return;
         const control = target.closest<HTMLElement>("button, a, input, select, textarea, [role=button]");
         if (control && !control.hasAttribute("data-token-drag-handle")) return;
-        const chip = event.currentTarget;
         event.preventDefault();
         chip.querySelector<HTMLElement>("[data-token-drag-handle]")?.focus({ preventScroll: true });
         (control ?? chip).setPointerCapture(event.pointerId);
