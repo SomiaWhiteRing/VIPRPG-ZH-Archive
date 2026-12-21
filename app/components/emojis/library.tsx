@@ -779,58 +779,60 @@ export function EmojiLibrary({
                 <div className="flex items-center gap-3">
                   <FaceEmojiImage emoji={preview} size={96} />
                   <div className="grid min-w-0 flex-1 gap-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {(!hasSelection || multiSelect === "source") && (
+                    <div className="flex items-start gap-1">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 [&>button]:gap-1.5 [&>button]:px-2">
+                        {(!hasSelection || multiSelect === "source") && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={preview.flipped ? "default" : "outline"}
+                            aria-pressed={!!preview.flipped}
+                            disabled={busy || !ready || !preview.available}
+                            onClick={() => setFlip((current) => !current)}
+                          >
+                            {t("emoji.library.flip")}
+                          </Button>
+                        )}
                         <Button
                           type="button"
                           size="sm"
-                          variant={preview.flipped ? "default" : "outline"}
-                          aria-pressed={!!preview.flipped}
-                          disabled={busy || !ready || !preview.available}
-                          onClick={() => setFlip((current) => !current)}
+                          variant={isRemoval ? "outline" : "default"}
+                          disabled={
+                            busy ||
+                            savingOrder ||
+                            !ready ||
+                            (hasSelection
+                              ? !isRemoval && !canAddSelection
+                              : !isRemoval && (!preview.available || !hasAddition([preview], groupId)))
+                          }
+                          onClick={() => void changeCollection()}
                         >
-                          {t("emoji.library.flip")}
+                          {isRemoval ? (
+                            <Trash2 aria-hidden />
+                          ) : (
+                            <Plus aria-hidden />
+                          )}
+                          {isRemoval
+                            ? admin
+                              ? t("emoji.library.removeDefault")
+                              : t("emoji.library.removeLibrary")
+                            : admin
+                              ? t("emoji.library.addDefault")
+                              : t("emoji.library.addMine")}
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isRemoval ? "outline" : "default"}
-                        disabled={
-                          busy ||
-                          savingOrder ||
-                          !ready ||
-                          (hasSelection
-                            ? !isRemoval && !canAddSelection
-                            : !isRemoval && (!preview.available || !hasAddition([preview], groupId)))
-                        }
-                        onClick={() => void changeCollection()}
-                      >
-                        {isRemoval ? (
-                          <Trash2 aria-hidden />
-                        ) : (
-                          <Plus aria-hidden />
-                        )}
-                        {isRemoval
-                          ? admin
-                            ? t("emoji.library.removeDefault")
-                            : t("emoji.library.removeLibrary")
-                          : admin
-                            ? t("emoji.library.addDefault")
-                            : t("emoji.library.addMine")}
-                      </Button>
-                      {!admin && isRemoval ? <Button type="button" size="sm" variant="outline" disabled={busy || savingOrder || !ready} onClick={() => {
-                        const favorites = (hasSelection ? selected : [preview]).flatMap((emoji) => {
-                          const favorite = mineByCell.get(emojiCellKey(emoji));
-                          return favorite ? [favorite] : [];
-                        });
-                        if (favorites.length) setEditingGroups(favorites);
-                      }}><FolderCog aria-hidden />{t("emoji.group.edit")}</Button> : null}
+                        {!admin && isRemoval ? <Button type="button" size="sm" variant="outline" disabled={busy || savingOrder || !ready} onClick={() => {
+                          const favorites = (hasSelection ? selected : [preview]).flatMap((emoji) => {
+                            const favorite = mineByCell.get(emojiCellKey(emoji));
+                            return favorite ? [favorite] : [];
+                          });
+                          if (favorites.length) setEditingGroups(favorites);
+                        }}><FolderCog aria-hidden />{t("emoji.group.edit")}</Button> : null}
+                      </div>
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="ml-auto shrink-0"
+                        className="size-9 shrink-0"
                         aria-label={t("emoji.library.closePreview")}
                         onClick={() => {
                           setSelected([]);
