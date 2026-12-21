@@ -335,7 +335,13 @@ async function run(): Promise<void> {
     await verifyPermissionHistory(browser, origin);
   }
   stage("recover a real browser upload");
-  context = await browser.newContext({ locale: "zh-CN" });
+  // This fixture has no Kai release and checks an unchanged ZIP file list.
+  context = await browser.newContext({
+    locale: "zh-CN",
+    storageState: { cookies: [], origins: [
+      { origin, localStorage: [{ name: "viprpg.upload.shared-player.v1", value: "false" }] },
+    ] },
+  });
   if (reportPath) await context.addInitScript(() => {
     const OriginalWorker = window.Worker;
     const phases: Array<{ phase: string; ms: number }> = [];
