@@ -3,6 +3,30 @@
 @import "./shared.css";
 @source "../lib";
 
+.forum-mask:has(blockquote, code, details, hr, table, ul, img:not([data-face-emoji] img)) {
+  display: flow-root;
+}
+
+/* Keep text selectable without exposing embedded controls before reveal. */
+.forum-mask-hidden {
+  user-select: text;
+  -webkit-user-select: text;
+  & > span, & > span * {
+    color: transparent;
+    background: transparent;
+    border-color: transparent;
+    text-shadow: none;
+    text-decoration-color: transparent;
+  }
+  & ::selection {
+    color: white;
+    background: #09665e;
+  }
+  & > span :is(img, svg, a, button, summary, [tabindex]) {
+    visibility: hidden;
+  }
+}
+
 html[lang="ja"] {
   --font-sans: "Inter", "Noto Sans JP", "Hiragino Sans", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans SC", system-ui, sans-serif;
 }

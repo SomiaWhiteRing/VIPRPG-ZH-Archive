@@ -2,7 +2,7 @@ import { useMessages } from "@/lib/i18n/react";
 import { LocaleLink } from "@/app/components/ui/locale-link";
 import { EmojiPicker } from "@/app/components/emojis/picker";
 import { bodyLength, forumBodyLength } from "@/lib/face-emojis";
-import { ALargeSmall, AtSign, Bold, Brackets, ChevronDown, Code2, CodeXml, Dice5, Eye, ImagePlus, ListCollapse, Maximize2, Minimize2, Pencil, Quote, Strikethrough } from "lucide-react";
+import { ALargeSmall, AtSign, Bold, Brackets, ChevronDown, Code2, CodeXml, Dice5, Eye, EyeOff, ImagePlus, ListCollapse, Maximize2, Minimize2, Pencil, Quote, Strikethrough } from "lucide-react";
 import { ForumElementEditor } from "./element-editor";
 import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FORUM_BBCODES } from "@/lib/forum-bbcode";
@@ -37,6 +37,7 @@ const bbcodeIcons = {
   quote: Quote,
   code: CodeXml,
   collapse: ListCollapse,
+  mask: EyeOff,
   dice: Dice5,
 };
 
@@ -432,7 +433,7 @@ export function ForumEditor({
                 onChange={(body, images) => onChange({ body, images })}
               />
               {bbcodeOpen && !inline ? (
-                <div id={bbcodeId} role="group" aria-label={t("forum.editor.bbcode")} className="flex shrink-0 items-center overflow-x-auto rounded-b-md border border-t-0 border-border bg-muted/5 p-1">
+                <div id={bbcodeId} role="group" aria-label={t("forum.editor.bbcode")} className="flex min-w-0 shrink-0 items-center overflow-x-auto rounded-b-md border border-t-0 border-border bg-muted/5 p-1 [&>button]:min-w-7 [&>button]:shrink">
                   {FORUM_BBCODES.map((code, index) => {
                     const opening = `[${code.tag}${"parameter" in code ? `=${code.parameter}` : ""}]`;
                     const sample = "sample" in code ? code.sample : "";

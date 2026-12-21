@@ -166,6 +166,27 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   parts.push(text.slice(cursor));
   return <>{parts}</>;
 }
+function ForumMask({ children }: { children: ReactNode }) {
+  const t = useMessages();
+  const [open, setOpen] = useState(false);
+  if (open) return <span className="forum-mask rounded-sm box-decoration-clone bg-muted/15">{children}</span>;
+  return (
+    <span
+      className="forum-mask forum-mask-hidden cursor-pointer rounded-sm box-decoration-clone bg-foreground focus-within:outline-2 focus-within:outline-primary"
+      onClick={(event) => {
+        event.preventDefault();
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) return;
+        setOpen(true);
+      }}
+    >
+      {/* A focusable text wrapper prevents dragging from the first character in Chromium. */}
+      <Button type="button" variant="ghost" className="sr-only min-h-0 p-0" aria-label={t("forum.bbcode.reveal")} onClick={() => setOpen(true)} />
+      <span aria-hidden="true">{children}</span>
+    </span>
+  );
+}
+
 export function ForumBody({
   body,
   emojis,
@@ -217,6 +238,7 @@ export function ForumBody({
         : node.children;
       const children = renderNodes(visibleChildren, literal || node.type === "code");
       switch (node.type) {
+        case "mask": return <ForumMask key={index}>{children}</ForumMask>;
         case "b": return <strong key={index}>{children}</strong>;
         case "i": return <em key={index}>{children}</em>;
         case "u": return <u key={index}>{children}</u>;

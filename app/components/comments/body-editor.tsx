@@ -607,7 +607,9 @@ export function BodyEditor({
     },
     wrapText: (opening, closing, sample = "", sampleSelectionStart = 0) => {
       if (!editor || editor.isDestroyed || busy || pending.current) return;
-      const { from, to } = editor.state.selection;
+      // Select All can include the single paragraph's opening and closing tokens.
+      const from = Math.max(1, editor.state.selection.from);
+      const to = Math.min(editor.state.doc.content.size - 1, editor.state.selection.to);
       const prefix = opening + (from === to ? sample : "");
       // Insert around the existing slice so images, mentions and emoji nodes
       // retain their identity; both tags form one undo step.

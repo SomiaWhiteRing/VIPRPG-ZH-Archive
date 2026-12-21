@@ -9,6 +9,7 @@ export const FORUM_BBCODES = [
   { tag: "quote", label: "引用" },
   { tag: "code", label: "代码" },
   { tag: "collapse", label: "折叠" },
+  { tag: "mask", label: "遮罩" },
   { tag: "dice", label: "骰子", sample: "d100", sampleSelectionStart: 1 },
 ] as const;
 export type ForumBBCodeTag = (typeof FORUM_BBCODES)[number]["tag"] | "i" | "u" | "s" | "spoiler" | "url" | "list" | "item" | "hr" | "table" | "tr" | "td" | "th";
@@ -17,7 +18,7 @@ export type ForumBBCodeNode =
   | { type: "image"; index: number }
   | { type: ForumBBCodeTag; parameter?: string; children: ForumBBCodeNode[] };
 
-const bbcodeTag = /\[(\/?)(b|i|u|del|s|size|quote|code|collapse|spoiler|dice|url|list|hr|table|tr|td|th|\*)(?:=([^\]\r\n]{1,120}))?\]/;
+const bbcodeTag = /\[(\/?)(b|i|u|del|s|size|quote|code|collapse|spoiler|mask|dice|url|list|hr|table|tr|td|th|\*)(?:=([^\]\r\n]{1,120}))?\]/;
 const bbcodeTagOnly = new RegExp(`^${bbcodeTag.source}$`, "i");
 
 function validTable(children: ForumBBCodeNode[]) {

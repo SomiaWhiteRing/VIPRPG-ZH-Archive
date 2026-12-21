@@ -3581,6 +3581,8 @@ export const en = {
   "forum.bbcode.quote": "Quote",
   "forum.bbcode.code": "Code",
   "forum.bbcode.collapse": "Collapsible section",
+  "forum.bbcode.mask": "Mask",
+  "forum.bbcode.reveal": "Reveal masked content",
   "forum.bbcode.expandContent": "Expand hidden content",
   "forum.bbcode.dice": "Dice",
   "forum.bbcode.example": "{label}: {sample}",

@@ -3581,6 +3581,8 @@ export const ja = {
   "forum.bbcode.quote": "引用",
   "forum.bbcode.code": "コード",
   "forum.bbcode.collapse": "折りたたみ",
+  "forum.bbcode.mask": "目隠し",
+  "forum.bbcode.reveal": "隠した内容を表示",
   "forum.bbcode.expandContent": "折りたたまれた内容を表示",
   "forum.bbcode.dice": "ダイス",
   "forum.bbcode.example": "{label}：{sample}",

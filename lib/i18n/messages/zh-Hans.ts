@@ -3581,6 +3581,8 @@ export const zh = {
   "forum.bbcode.quote": "引用",
   "forum.bbcode.code": "代码",
   "forum.bbcode.collapse": "折叠",
+  "forum.bbcode.mask": "遮罩",
+  "forum.bbcode.reveal": "显示遮罩内容",
   "forum.bbcode.expandContent": "展开折叠内容",
   "forum.bbcode.dice": "骰子",
   "forum.bbcode.example": "{label}：{sample}",
