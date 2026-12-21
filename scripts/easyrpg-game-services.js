@@ -84,7 +84,8 @@ const createReplayService = (workId, ruleset, { endpoint = "/api/account/netplay
       });
       if (data.error) return data;
       if (cache.invalid) return { error: "unavailable" };
-      cache.snapshot = data.snapshot;
+      // Removing the last favorite of a batch can leave no row to supply a snapshot.
+      if (data.entries.length) cache.snapshot = data.snapshot;
       const at = Date.now();
       data.entries.forEach(entry => remember(entry, at));
       cache.batches.set(first, { entries: data.entries, pages: data.pages, total: data.total, at });
