@@ -620,7 +620,9 @@ function validateArchiveSourceManifest(manifest: ArchiveSourceManifest): void {
     !isRecord(sharedPlayer) || typeof sharedPlayer.path !== "string" ||
     !isSharedPlayerPath(sharedPlayer.path) || !isNonNegativeInteger(sharedPlayer.size) ||
     manifest.files.some((file) => isSharedPlayerPath(file.path)) ||
-    manifest.archiveVersion.excludedFileCount < 1 ||
+    (sharedPlayer.added === undefined
+      ? manifest.archiveVersion.excludedFileCount < 1
+      : sharedPlayer.added !== true || sharedPlayer.path !== "Player.exe" || sharedPlayer.size !== 0) ||
     manifest.archiveVersion.excludedSize < sharedPlayer.size
   )) throw new Error("共享播放器替换记录与归档不一致");
   validateResourceCleanupReport(manifest.archiveVersion.resourceCleanup);
@@ -628,7 +630,7 @@ function validateArchiveSourceManifest(manifest: ArchiveSourceManifest): void {
   const keptPaths = new Set(manifest.files.map((file) => file.path.normalize("NFC").toLowerCase()));
   if (removedResources.some((file) => keptPaths.has(file.path.normalize("NFC").toLowerCase())) ||
       removedResources.some((file) => sharedPlayer && isSharedPlayerPath(file.path)) ||
-      removedResources.length + (sharedPlayer ? 1 : 0) > manifest.archiveVersion.excludedFileCount ||
+      removedResources.length + (sharedPlayer && !sharedPlayer.added ? 1 : 0) > manifest.archiveVersion.excludedFileCount ||
       removedResources.reduce((sum, file) => sum + file.size, sharedPlayer?.size ?? 0) > manifest.archiveVersion.excludedSize) {
     throw new Error("素材排除清单与归档统计不一致");
   }

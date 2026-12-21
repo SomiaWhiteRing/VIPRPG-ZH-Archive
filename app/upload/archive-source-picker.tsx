@@ -326,7 +326,7 @@ function UploadDetectionLog({ task }: { task: BrowserUploadTaskSnapshot | null }
   const t = useMessages();
   const headingId = useId();
   const missing = task?.stats.missingResources;
-  const sharedPlayer = task?.stats.sharedPlayer;
+  const sharedPlayer = task?.stats.sharedPlayer?.added ? null : task?.stats.sharedPlayer;
   const restoredRtpFiles = task?.stats.restoredRtpFiles ?? [];
   const summary = !missing ? t("upload.picker.noResult")
     : missing.missing.length ? t("upload.picker.missingCount", { count: missing.missing.length })

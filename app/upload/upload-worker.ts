@@ -211,7 +211,7 @@ async function startSource(
     task = setPhase(task, "hashing", 0, null);
     runtime.task = task = emitTask(task, true);
 
-    if (message.useSharedPlayer && sourceFiles.some((file) => isSharedPlayerPath(file.path))) {
+    if (message.useSharedPlayer) {
       const selection = await jsonFetch<{ status: string; artifact?: { format: string } }>(
         "/api/tools/easyrpg-kai/updates/stable/windows-x64", { method: "GET" },
       );
@@ -833,7 +833,9 @@ async function scanAndHash(
   const players = useSharedPlayer ? sourceFiles.filter((file) => isSharedPlayerPath(file.path)) : [];
   if (players.length > 1) throw new UiFeedbackError("upload.worker.duplicatePlayer");
   const player = players[0];
-  task = { ...task, stats: { ...task.stats, sharedPlayer: player ? { path: player.path, size: player.size } : null } };
+  task = { ...task, stats: { ...task.stats, sharedPlayer: player
+    ? { path: player.path, size: player.size }
+    : useSharedPlayer ? { path: "Player.exe", size: 0, added: true } : null } };
   let includedFiles: IncludedFile[] = [];
   const coreFiles: IncludedFile[] = [];
   const blobObjects = new Map<string, BlobObject>();
