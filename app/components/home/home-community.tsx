@@ -14,7 +14,7 @@ const directoryLinks = [
   { href: "/catalogs", label: "home.collections" },
 ] as const;
 
-export function HomeCommunity({ topics, className, banner }: { topics: HomeForumTopic[]; className?: string; banner?: ReactNode }) {
+export function HomeCommunity({ topics, className, banner, showKohaku }: { topics: HomeForumTopic[]; className?: string; banner?: ReactNode; showKohaku?: boolean }) {
   const t = useMessages();
   return (
     <aside
@@ -22,6 +22,22 @@ export function HomeCommunity({ topics, className, banner }: { topics: HomeForum
       id="community"
       aria-labelledby="community-heading"
     >
+      {showKohaku && (
+        <a
+          className="mx-auto mb-5 block max-w-[400px] rounded-md"
+          href="https://viprpg-kohaku-2026.viprpguploader.workers.dev/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <img
+            className="block h-auto w-full rounded-md"
+            src="/assets/kohaku-2026.png"
+            width={1100}
+            height={220}
+            alt="VIPRPG紅白2026 (2026.11.29 — 2027.2.21)"
+          />
+        </a>
+      )}
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <h2 className="min-w-0 wrap-anywhere text-xl font-bold tracking-tight" id="community-heading">
           {t("home.community")}

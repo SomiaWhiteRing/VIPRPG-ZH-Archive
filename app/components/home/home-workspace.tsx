@@ -48,7 +48,7 @@ export function HomeContent({ recentWorks, recentOriginalWorks, recommendedWorks
             <HomeWorkGrid works={recentWorks} prioritizeImages titleAs="h2" />
           </div>
         </section>}
-        sidebar={<HomeCommunity topics={topics} banner={banner} />}
+        sidebar={<HomeCommunity topics={topics} banner={banner} showKohaku />}
       />
 
       <section
