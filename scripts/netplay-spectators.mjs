@@ -199,7 +199,7 @@ export class SpectatorRoom {
       seat: seat ? seats.indexOf(seat) + 1 : 0, modern: this.enabled, switched,
       phase: this.phase, stage: this.stage, format: this.format, count: this.viewers.size,
       players: seats.map(s => s.identity), ready: seats.map(s => !!s.prepared),
-      wins: seat ? seats.map(s => this.wins.get(s.member?.key) ?? 0) : undefined};
+      wins: seats.map(s => this.wins.get(s.member?.key) ?? 0)};
   }
 
   sync(switched = false) {
@@ -275,6 +275,15 @@ export class SpectatorRoom {
     this.crowd();
   }
 
+  // A seat is usable before route negotiation ends. Keep preparation
+  // reversible until both players and the input transport are ready.
+  selectIfReady() {
+    if (this.phase !== "waiting" || !this.room.route || this.room.route === "pending" ||
+        this.room.seats.size !== 2 || ![...this.room.seats].every(s => s.prepared)) return false;
+    this.phase = "select";
+    return true;
+  }
+
   command(seat, text, bench) {
     if (!seat.member || !this.enabled || this.phase !== "waiting" || text.length > 256) return;
     const data = parseMessage(text);
@@ -293,7 +302,7 @@ export class SpectatorRoom {
       this.format = data.format;
     }
     seat.prepared = data.ready;
-    if (seats.length === 2 && seats.every(s => s.prepared)) this.phase = "select";
+    this.selectIfReady();
     this.sync();
   }
 

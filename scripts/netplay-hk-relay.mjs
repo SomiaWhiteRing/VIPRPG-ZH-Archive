@@ -227,6 +227,7 @@ function selectRoute(room, route, reason, choice) {
     else send(seat.socket, connected ? "rtc:webrtc" : "rtc:websocket");
     if (reason !== "faster_direct_after_match") send(seat.socket, String(3 + index));
   }
+  if (room.watch.selectIfReady()) room.watch.sync();
 }
 
 function canResumeControl(room) {

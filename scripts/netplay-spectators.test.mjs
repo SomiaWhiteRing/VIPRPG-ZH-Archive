@@ -95,7 +95,8 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   const waiting = await c.take("state");
   assert.equal(waiting.seat, 0);
   assert.equal(waiting.players.length, 1);
-  assert(!("wins" in waiting) && !("code" in waiting));
+  assert.deepEqual(waiting.wins, [0]);
+  assert(!("code" in waiting));
   host.watch({op:"bench", pair:waiting.pair});
   assert.equal((await host.take("state")).seat, 1);
 
@@ -136,6 +137,9 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   host.finish(end);
   guest.finish(end);
   assert.deepEqual((await c.take("end")).terminal, [2, 2, 0]);
+  const score = await c.take("state", m => m.wins[0] === 1);
+  assert.deepEqual(score.wins, [1,0]);
+  assert(!("code" in score));
   const resumed = await dir(4);
   resumed.watch({...watch, op:"resume", match, next:3});
   assert.deepEqual((await resumed.take("end")).terminal, [2,2,0]);
@@ -144,6 +148,7 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   host.finish(end); // Retries must not count as a second win.
   host.watch({op: "bench", pair});
   const newHost = await guest.take("state", m => m.switched && m.seat === 1);
+  assert.deepEqual((await c.take("state", m => m.pair === newHost.pair && m.seat === 0)).wins, [0]);
   assert.deepEqual(newHost.wins, [0]);
   assert.equal(newHost.format, 5);
   assert.equal(newHost.stage, 4);
@@ -151,6 +156,7 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   const back = await returning.take("state");
   assert.equal(back.seat, 2);
   assert.deepEqual(back.wins, [0,1]);
+  assert.deepEqual((await c.take("state", m => m.pair === back.pair)).wins, [0,1]);
   assert.deepEqual(back.ready, [false,false]);
   assert.deepEqual(back.instance, instance);
   returning.watch({op:"bench", pair:back.pair});
@@ -209,4 +215,45 @@ test("观战校验分歧只中止观战，原对局仍按选手终局裁定", { 
     assert.equal(result.phase, "waiting");
     assert.equal(p.ws.readyState, WebSocket.OPEN);
   }
+});
+
+test("观众上场立即按选手操作，选线期间能取消准备，线路就绪后才选人", {timeout: 15000}, async t => {
+  const connect = await startRelay(t);
+  const member = async n => {
+    const directory = await connect("direct/rooms?watch=1");
+    const key = String(n).padStart(24, "0");
+    directory.watch({op: "bind", key});
+    await directory.take("hello");
+    return {directory, async play() {
+    const seat = await connect("direct/61?roomAccess=1&finishSync=1&rtc=1&rtcResume=1&diagnostics=1");
+      seat.ws.send("room:join:" + JSON.stringify({watch:key}));
+      return seat;
+    }};
+  };
+  const first = await member(1), second = await member(2);
+  const host = await first.play();
+  const {instance} = await host.take("state");
+  second.directory.watch({op:"join", id:61, instance});
+  await second.directory.take("state", m => m.seat === 0);
+  const guest = await second.play();
+  const assigned = await guest.take("state", m => m.seat === 2);
+  assert.equal(assigned.count, 0);
+  assert.equal(assigned.players.length, 2);
+  const setup = {op:"setup", pair:assigned.pair, stage:1, format:2, ready:true};
+  host.watch(setup);
+  guest.watch(setup);
+  const early = await guest.take("state", m => m.ready.every(Boolean));
+  assert.equal(early.phase, "waiting");
+  guest.watch({...setup, ready:false});
+  await guest.take("state", m => m.ready[0] && !m.ready[1]);
+  guest.watch(setup);
+  await guest.take("state", m => m.ready.every(Boolean));
+  assert(!guest.messages.includes("4"));
+  for (const peer of [host,guest]) {
+    const start = peer.messages.find(m => typeof m === "string" && m.startsWith("rtc:start:"));
+    const round = JSON.parse(start.slice(10)).negotiationStartedAt;
+    peer.ws.send("rtc:round:" + round + ":ready");
+  }
+  await guest.take("4");
+  for (const peer of [host,guest]) await peer.take("state", m => m.phase === "select");
 });
