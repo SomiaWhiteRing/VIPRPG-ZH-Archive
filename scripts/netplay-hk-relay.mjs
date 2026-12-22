@@ -9,6 +9,7 @@ import { parseIceStats } from "./netplay-ice-stats.mjs";
 import { createMatchRecording } from "./netplay-recording.mjs";
 import { createMatchFinish } from "./netplay-finish.mjs";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netplay-room-password.mjs";
+import { seatMember, SpectatorRoom, watchDirectoryClient } from "./netplay-spectators.mjs";
 
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
 const origin = process.env.NETPLAY_SITE_ORIGIN ?? "https://staging.viprpg.org";
@@ -76,6 +77,7 @@ function route(request) {
   const recording = url.searchParams.get("recording");
   return {
     directory: target === "rooms",
+    spectate: url.searchParams.get("watch") === "1",
     roomId: Number(target),
     mode: url.searchParams.get("mode"),
     roomAccess: url.searchParams.get("roomAccess") === "1",
@@ -106,7 +108,8 @@ function isStale(room) {
 
 function listRooms({ rooms }) {
   return [...rooms].filter(([, room]) => !isStale(room))
-    .map(([id, room]) => ({ id, players: [...room.seats].map(seat => seat.identity), locked: room.password.enabled }));
+    .map(([id, room]) => ({ id, players: [...room.seats].map(seat => seat.identity), locked: room.password.enabled,
+      ...(room.watch.enabled && { watch: room.watch.instance }) }));
 }
 
 function send(socket, data) {
@@ -157,7 +160,9 @@ function updateToyIdentity(text, pool, identity, account) {
   return true;
 }
 
-function watchDirectory(socket, { pool, identity, account }) {
+function watchDirectory(socket, target) {
+  const { pool, identity, account } = target;
+  const watch = target.spectate && watchDirectoryClient(socket, target, isStale);
   const { directory } = pool;
   directory.set(socket, identity);
   // Browsers answer control frames even when the game isn't polling the lobby.
@@ -171,6 +176,8 @@ function watchDirectory(socket, { pool, identity, account }) {
     }
   }, heartbeatIntervalMs);
   socket.on("message", (data, binary) => {
+    if (watch && (binary || data.toString("utf8", 0, 6) === "watch:"))
+      return watch(binary ? data : data.toString(), binary);
     if (binary) return;
     const message = data.toString();
     if (message === "directory:ping") send(socket, "directory:pong");
@@ -312,6 +319,7 @@ function rtcFailed(room, reporter) {
   }
   // A data-channel error identifies a failed path, not which player left.
   resetRoomRoute(room);
+  room.watch.pairChanged();
   room.route = "hong_kong_websocket";
   for (const seat of room.seats) {
     seat.resumeToken = undefined;
@@ -331,7 +339,6 @@ function leave(room, seat, reason, closeCode) {
   clearTimeout(seat.hide);
   clearTimeout(seat.expire);
   room.seats.delete(seat);
-  seat.socket?.close(1000);
   resetRoomRoute(room);
   const remaining = room.seats.values().next().value;
   if (remaining?.socket) {
@@ -343,6 +350,9 @@ function leave(room, seat, reason, closeCode) {
     room.seats.clear();
     room.pool.rooms.delete(room.id);
   }
+  if (remaining && !remaining.socket) room.watch.remove(remaining, false);
+  room.watch.remove(seat, reason === "spectate");
+  seat.socket?.close(1000);
   console.log(JSON.stringify({ event: "netplay_departure", archiveVersionId: room.pool.id, roomId: room.id,
     route: turnPort ? "hong_kong_turn_udp" : route, turnPort, reason, closeCode,
     remaining: remaining?.socket ? room.seats.size : 0, forwarded: room.forwarded, heartbeat, input }));
@@ -385,6 +395,10 @@ function assistInputs(room, receiver, retry = false) {
 }
 
 function receiveText(room, seat, data) {
+  if (data.startsWith("watch:")) {
+    room.watch.command(seat, data, () => leave(room, seat, "spectate"));
+    return;
+  }
   if (data.startsWith("room:finish:")) {
     const peers = [...room.seats];
     if (peers.every(peer => peer.finishSync)) room.finish.receive(seat, peers, data);
@@ -684,15 +698,21 @@ function attachRoomSocket(socket, room, seat) {
   });
 }
 
-function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync }) {
+function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, inputProtocol, platform, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync, member }) {
   const room = pool.rooms.get(roomId) ?? { id: roomId, pool, seats: new Set(), forwarded: 0,
-    password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text), (match, phase) => recheckDirect(room, match, phase)) };
-  const seat = { identity, account, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
+    password: createRoomPassword(), record: createMatchRecording(), finish: createMatchFinish((peer, text) => send(peer.socket, text), (match, phase, decision) => {
+      if (phase === "start") room.watch.start(match);
+      else room.watch.finish(match, decision);
+      if (phase !== "abort") recheckDirect(room, match, phase);
+    }) };
+  room.watch ??= new SpectatorRoom(room);
+  const seat = { identity, account, member, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
   pool.rooms.set(roomId, room);
   attachRoomSocket(socket, room, seat);
   sendRoomSettings(room);
+  room.watch.add(seat);
   if (room.seats.size === 1) {
     send(socket, "2");
   } else {
@@ -841,7 +861,8 @@ function joinError(target, code) {
   const room = target.pool.rooms.get(target.roomId);
   if (target.mode === "join" && (!room || isStale(room))) return "closed";
   if (room && (room.seats.size === 2 || target.mode === "create" || isStale(room))) return "full";
-  if (room?.password.enabled && code !== room.password.code) return code === null ? "password_required" : "password_incorrect";
+  if (room?.password.enabled && code !== room.password.code && !room.watch.viewers.has(target.member))
+    return code === null ? "password_required" : "password_incorrect";
 }
 
 server.on("upgrade", (request, socket, head) => {
@@ -869,7 +890,7 @@ server.on("upgrade", (request, socket, head) => {
     socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     return;
   }
-  const handler = target.pool.mode === "relay" && !target.diagnostics && !target.account?.toy ? wss : rtcWss;
+  const handler = target.pool.mode === "relay" && !target.diagnostics && !target.account?.toy && !target.spectate ? wss : rtcWss;
   handler.handleUpgrade(request, socket, head, client => {
     client.on("error", () => client.terminate());
     if (target.directory) watchDirectory(client, target);
@@ -878,6 +899,7 @@ server.on("upgrade", (request, socket, head) => {
       const previous = resume.socket;
       clearInterval(resume.ping);
       attachRoomSocket(client, room, resume);
+      if (resume.member) send(client, "watch:" + JSON.stringify(room.watch.state(resume)));
       previous?.terminate();
       sendRoomSettings(room);
       if (resume.routeRecheck) sendRoute(resume, { type: "resumed", ...room.activeSelection });
@@ -893,6 +915,7 @@ server.on("upgrade", (request, socket, head) => {
         clearTimeout(timer);
         const entry = !binary && parseJoinPassword(data.toString());
         if (!entry) return client.close(1008);
+        target.member = seatMember(target, entry.watch);
         const error = joinError(target, entry.code);
         if (error) {
           send(client, "room:rejected:" + error);

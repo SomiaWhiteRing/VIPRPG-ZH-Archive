@@ -15,12 +15,13 @@ export function parseRoomPassword(text) {
   return { enabled: value.enabled, code: value.code };
 }
 
-/** @returns {{ code: string | null } | undefined} */
+/** @returns {{ code: string | null; watch?: string } | undefined} */
 export function parseJoinPassword(text) {
   if (typeof text !== "string" || text.length > 64 || !text.startsWith("room:join:")) return;
   let value;
   try { value = JSON.parse(text.slice(10)); } catch { return; }
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
-  if (value.code === undefined || value.code === null) return { code: null };
-  if (typeof value.code === "string" && /^\d{4}$/.test(value.code)) return { code: value.code };
+  const code = value.code ?? null;
+  if (code !== null && (typeof code !== "string" || !/^\d{4}$/.test(code))) return;
+  return typeof value.watch === "string" ? { code, watch: value.watch } : { code };
 }

@@ -71,7 +71,7 @@ export function createMatchFinish(send, onBoundary) {
         }
       }
       if (active.decision) {
-        if (active.decision.status === 1) onBoundary?.(match, "end");
+        onBoundary?.(match, active.decision.status === 1 ? "end" : "abort", active.decision);
         for (const peer of active.seats) message(peer, active.decision);
       }
     },

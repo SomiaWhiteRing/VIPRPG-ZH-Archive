@@ -1,0 +1,404 @@
+// The relay owns the two seats and the terminal decision. Directory clients
+// only consume a confirmed input prefix; they never join route selection.
+import { randomUUID } from "node:crypto";
+
+const maxFrames = 216001; // same inclusive upper bound as the replay reader
+const keyPattern = /^[0-9a-f]{24}$/;
+const send = (socket, message) => {
+  if (socket?.readyState === 1) socket.send("watch:" + JSON.stringify(message));
+};
+
+function parseMessage(text) {
+  try { return JSON.parse(text.slice(6)); } catch { return null; }
+}
+
+function readStart(start, match) {
+  if (!start || start.seed !== match || !Number.isInteger(start.map) ||
+      ![1, 6, 7, 8, 9, 11, 12, 13, 14, 15, 19].includes(start.map) ||
+      !Array.isArray(start.fighters) || start.fighters.length !== 2 ||
+      !start.fighters.every(n => Number.isInteger(n) && n >= 1 && n <= 19 && n !== 16) ||
+      ![1, 2, 3].includes(start.rounds) || !Number.isInteger(start.maniacSeed) ||
+      typeof start.rng !== "string" || start.rng.length > 8192) return;
+  // Kai Web serializes the 624 words of its standard random engine. An
+  // incomplete state would leave prepare_local with no playable timeline.
+  const words = start.rng.split(" ");
+  if (words.length !== 624 || words.some(word => !/^\d{1,10}$/.test(word) || Number(word) > 0xffffffff)) return;
+  return {seed: match, map: start.map, fighters: start.fighters, rounds: start.rounds,
+    maniacSeed: start.maniacSeed, rng: start.rng, blind: start.blind === true};
+}
+
+// A player sends one byte per frame. A viewer receives the same two bytes
+// (including the round signal bit) as a stored replay. Both directions use
+// [match, first, check count, checks at multiples of 60, ...inputs], LE.
+class Feed {
+  constructor(match, seats, audience) {
+    this.match = match;
+    this.seats = seats;
+    this.players = seats.map(s => ({...s.identity}));
+    this.audience = audience;
+    this.tracks = seats.map(() => ({next: 0, checks: []}));
+    this.next = 0;
+    for (const client of audience) {
+      client.next = 0;
+      client.started = false;
+    }
+    if (audience.size) this.request();
+  }
+
+  request(only) {
+    if (this.finished) return;
+    this.publishing = true;
+    for (const [index, seat] of this.seats.entries()) {
+      if (only && seat.member !== only) continue;
+      const track = this.tracks[index];
+      send(seat.member.socket, {op: "publish", match: this.match, first: track.next, header: !!track.start});
+    }
+  }
+
+  subscribe(client, resume) {
+    clearTimeout(this.idle);
+    if (this.finished && !this.completed) return;
+    client.next = resume?.match === this.match && Number.isInteger(resume.next) &&
+      resume.next >= 0 && resume.next <= this.next ? resume.next : 0;
+    client.started = client.next > 0;
+    if (!this.publishing && !this.finished) this.request();
+    this.deliver(client);
+    if (this.finished) send(client.socket, {op: "end", match: this.match, terminal: this.terminal});
+  }
+
+  unsubscribe() {
+    if (this.audience.size || this.finished) return;
+    this.idle = setTimeout(() => this.pause(), 1000);
+  }
+
+  pause() {
+    if (!this.publishing) return;
+    this.publishing = false;
+    for (const seat of this.seats) send(seat.member.socket, {op: "publish"});
+  }
+
+  header(seat, message) {
+    if (this.finished || message.match !== this.match) return;
+    const track = this.tracks[this.seats.indexOf(seat)];
+    if (!track || track.start) return;
+    track.start = readStart(message.start, this.match);
+    if (!track.start) return this.close();
+    if (this.tracks.every(t => t.start)) {
+      const [first, second] = this.tracks;
+      if (JSON.stringify(first.start) !== JSON.stringify(second.start)) return this.close();
+      this.start = first.start;
+    }
+  }
+
+  inputs(seat, data) {
+    if (!this.publishing || data.length < 13 || data.readUInt32LE(0) !== this.match) return;
+    const track = this.tracks[this.seats.indexOf(seat)];
+    if (!track?.start) return;
+    const first = data.readUInt32LE(4), n = data.readUInt32LE(8);
+    const offset = 12 + n * 4, count = data.length - offset, end = first + count;
+    if (count < 1 || count > 1024 || end > maxFrames ||
+        n !== Math.ceil(end / 60) - Math.ceil(first / 60) || (first === 0 && data[offset] !== 0)) return this.close();
+    if (first !== track.next) return this.request(seat.member);
+    track.inputs ??= Buffer.alloc(maxFrames);
+    data.copy(track.inputs, first, offset);
+    for (let i = 0; i < n; ++i) track.checks[Math.ceil(first / 60) + i] = data.readUInt32LE(12 + i * 4);
+    track.next = end;
+    const [a, b] = this.tracks;
+    const through = Math.min(a.next, b.next, this.terminal ? this.terminal[0] + 1 : maxFrames);
+    if (through <= this.next) return;
+    for (let i = Math.ceil(this.next / 60); i < Math.ceil(through / 60); ++i)
+      if (a.checks[i] !== b.checks[i]) return this.close();
+    this.next = through;
+    for (const client of this.audience) this.deliver(client);
+    if (this.terminal && this.next > this.terminal[0]) this.close(true);
+  }
+
+  deliver(client) {
+    const socket = client.socket;
+    if (!this.start || socket?.readyState !== 1 || client.next >= this.next) return;
+    if (!client.started) {
+      send(socket, {op: "begin", match: this.match, start: this.start, players: this.players});
+      client.started = true;
+    }
+    const [a, b] = this.tracks;
+    while (client.next < this.next) {
+      if (socket.bufferedAmount > 128 * 1024) {
+        // Only the directory subscription reconnects. Never backpressure a seat.
+        socket.close(1013);
+        return;
+      }
+      const first = client.next, end = Math.min(this.next, first + 4096);
+      const start = Math.ceil(first / 60), n = Math.ceil(end / 60) - start;
+      const packet = Buffer.alloc(12 + n * 4 + (end - first) * 2);
+      packet.writeUInt32LE(this.match, 0);
+      packet.writeUInt32LE(first, 4);
+      packet.writeUInt32LE(n, 8);
+      for (let i = 0; i < n; ++i) packet.writeUInt32LE(a.checks[start + i], 12 + i * 4);
+      for (let i = first, j = 12 + n * 4; i < end; ++i) {
+        packet[j++] = a.inputs[i];
+        packet[j++] = b.inputs[i];
+      }
+      socket.send(packet);
+      client.next = end;
+    }
+  }
+
+  finish(decision) {
+    if (this.finished) return;
+    this.terminal = [decision.frame, decision.first, decision.second];
+    if (this.next > decision.frame) this.close(true);
+    else if (!this.audience.size) this.close();
+    else this.deadline = setTimeout(() => this.close(), 10000);
+  }
+
+  close(completed = false) {
+    if (this.finished) return;
+    this.finished = true;
+    this.completed = completed;
+    clearTimeout(this.idle);
+    clearTimeout(this.deadline);
+    this.pause();
+    for (const client of this.audience) {
+      if (client.started) send(client.socket, {op: "end", match: this.match,
+        terminal: completed ? this.terminal : undefined});
+      client.next = 0;
+      client.started = false;
+    }
+    // The last batch and the decision can straddle a directory reconnect.
+    // Retain only a completed match, and only for the reconnect window.
+    if (completed) {
+      setTimeout(() => {
+        this.completed = false;
+        this.tracks = [];
+      }, 15000).unref();
+    } else this.tracks = [];
+  }
+}
+
+// Membership lives longer than a particular pair of seats. A directory
+// connection may observe one room, or publish for its own seat, never both.
+export class SpectatorRoom {
+  constructor(room) {
+    this.room = room;
+    this.instance = randomUUID();
+    this.viewers = new Set();
+    this.wins = new Map();
+    this.stage = 0;
+    this.format = 2;
+    this.pair = 0;
+    this.phase = "waiting";
+  }
+
+  get enabled() {
+    return [...this.room.seats].every(seat => seat.member && seat.finishSync);
+  }
+
+  state(seat = null, switched = false) {
+    const seats = [...this.room.seats];
+    return {op: "state", id: this.room.id, instance: this.instance, pair: this.pair,
+      seat: seat ? seats.indexOf(seat) + 1 : 0, modern: this.enabled, switched,
+      phase: this.phase, stage: this.stage, format: this.format, count: this.viewers.size,
+      players: seats.map(s => s.identity), ready: seats.map(s => !!s.prepared),
+      wins: seat ? seats.map(s => this.wins.get(s.member?.key) ?? 0) : undefined};
+  }
+
+  sync(switched = false) {
+    for (const seat of this.room.seats)
+      if (seat.member) send(seat.socket, this.state(seat, switched));
+    const snapshot = this.state();
+    for (const client of this.viewers) send(client.socket, snapshot);
+  }
+
+  crowd() {
+    for (const seat of this.room.seats) {
+      if (seat.member) send(seat.member.socket, {op: "crowd", instance: this.instance, count: this.viewers.size});
+    }
+  }
+
+  pairChanged(switched = false) {
+    this.feed?.close();
+    this.feed = undefined;
+    this.phase = "waiting";
+    ++this.pair;
+    for (const seat of this.room.seats) seat.prepared = false;
+    this.sync(switched);
+  }
+
+  add(seat) {
+    if (seat.member) {
+      // The admission socket and the directory can finish connecting in
+      // either order. Register a new membership only after admission.
+      seat.member.pool.members.set(seat.member.key, seat.member);
+      this.viewers.delete(seat.member);
+      seat.member.room = this;
+      seat.member.seat = seat;
+    }
+    this.pairChanged();
+  }
+
+  remove(seat, switched) {
+    const client = seat.member;
+    if (client) {
+      client.seat = undefined;
+      if (switched) this.viewers.add(client);
+      else client.room = undefined;
+      release(client);
+    }
+    this.pairChanged(switched);
+    if (switched) send(seat.socket, this.state(null, true));
+    if (!this.room.seats.size) {
+      for (const watcher of this.viewers) {
+        send(watcher.socket, {op: "closed"});
+        watcher.room = undefined;
+      }
+      this.viewers.clear();
+    }
+  }
+
+  watch(client, resume) {
+    client.room = this;
+    this.viewers.add(client);
+    client.next = 0;
+    client.started = false;
+    send(client.socket, this.state());
+    this.crowd();
+    if (resume?.match && (resume.match !== this.feed?.match || this.feed.finished && !this.feed.completed))
+      send(client.socket, {op: "end", match: resume.match});
+    if (this.phase === "battle" || (resume?.match && resume.match === this.feed?.match))
+      this.feed?.subscribe(client, resume);
+  }
+
+  exit(client) {
+    if (!this.viewers.delete(client)) return;
+    client.room = undefined;
+    this.feed?.unsubscribe();
+    this.crowd();
+  }
+
+  command(seat, text, bench) {
+    if (!seat.member || !this.enabled || this.phase !== "waiting" || text.length > 256) return;
+    const data = parseMessage(text);
+    if (data?.pair !== this.pair) return;
+    const seats = [...this.room.seats];
+    if (data.op === "bench") {
+      if (!seat.prepared && seats.length === 2 && seat.member.socket && seats.every(s => s.socket)) bench();
+      else send(seat.socket, this.state(seat));
+      return;
+    }
+    if (data.op !== "setup" || typeof data.ready !== "boolean") return;
+    if (seats[0] === seat && !seat.prepared) {
+      if (!Number.isInteger(data.stage) || data.stage < 0 || data.stage > 11 ||
+          !Number.isInteger(data.format) || data.format < 1 || data.format > 6) return;
+      this.stage = data.stage;
+      this.format = data.format;
+    }
+    seat.prepared = data.ready;
+    if (seats.length === 2 && seats.every(s => s.prepared)) this.phase = "select";
+    this.sync();
+  }
+
+  start(match) {
+    if (!this.enabled) return;
+    this.feed?.close();
+    this.phase = "battle";
+    this.feed = new Feed(match, [...this.room.seats], this.viewers);
+    this.sync();
+  }
+
+  finish(match, decision) {
+    const feed = this.feed;
+    // Mixed pairs may use the finish protocol without a spectator feed.
+    // Keep the participating member's win when the legacy opponent leaves.
+    if (decision.status === 1 && decision.first !== decision.second) {
+      const seats = feed?.seats ?? [...this.room.seats];
+      const winner = seats[decision.first > decision.second ? 0 : 1].member;
+      if (winner) this.wins.set(winner.key, (this.wins.get(winner.key) ?? 0) + 1);
+    }
+    if (feed?.match !== match || this.phase !== "battle") return;
+    if (decision.status === 1) feed.finish(decision);
+    else feed.close();
+    for (const seat of this.room.seats) seat.prepared = false;
+    this.phase = "waiting";
+    this.sync();
+  }
+}
+
+function release(client) {
+  if (!client.socket && !client.seat && !client.timeout) client.pool.members.delete(client.key);
+}
+
+export function seatMember(target, key) {
+  if (!keyPattern.test(key ?? "")) return;
+  const {pool, account} = target;
+  pool.members ??= new Map();
+  const client = pool.members.get(key) ?? {key, pool, account};
+  if (client.seat || client.account?.userId !== account?.userId) return;
+  if (client.room && client.room.room.id !== target.roomId) return;
+  return client;
+}
+
+export function watchDirectoryClient(socket, target, stale) {
+  const {pool} = target;
+  pool.members ??= new Map();
+  let client;
+  socket.on("close", () => {
+    if (client?.socket !== socket) return;
+    client.socket = undefined;
+    if (client.room && !client.seat) {
+      client.previous = client.room.instance;
+      client.room.exit(client);
+      client.timeout = setTimeout(() => {
+        client.timeout = undefined;
+        release(client);
+      }, 15000);
+    }
+    release(client);
+  });
+  return (payload, binary) => {
+    if (binary) {
+      if (client?.socket === socket && client.seat) client.room.feed?.inputs(client.seat, payload);
+      return;
+    }
+    const data = parseMessage(payload);
+    if (!client && data?.op === "bind" && typeof data.key === "string" && keyPattern.test(data.key)) {
+      const account = target.account;
+      client = pool.members.get(data.key) ?? {key: data.key, pool, account};
+      if (client.account?.userId !== account?.userId) { client = undefined; return; }
+      client.account = account;
+      clearTimeout(client.timeout);
+      client.timeout = undefined;
+      pool.members.set(data.key, client);
+      client.socket = socket;
+      send(socket, {op: "hello"});
+      if (client.seat) {
+        client.room.crowd();
+        if (client.room.viewers.size) client.room.feed?.request(client);
+      }
+      return;
+    }
+    if (!client || client.socket !== socket || !data) return;
+    if (client.seat) {
+      if (data.op === "head") client.room.feed?.header(client.seat, data);
+      return;
+    }
+    if (data.op === "exit") {
+      client.room?.exit(client);
+      client.previous = undefined;
+      send(socket, {op: "closed"});
+      return;
+    }
+    if (data.op !== "join" && data.op !== "resume") return;
+    const room = pool.rooms.get(data.id);
+    const reject = reason => send(socket, {op: "rejected", reason});
+    if (!room || stale(room) || room.watch.instance !== data.instance) return reject("closed");
+    const resume = data.op === "resume" && (client.previous === data.instance || client.room === room.watch);
+    if (!resume) {
+      if (!room.watch.enabled) return reject("closed");
+      if (room.password.enabled && data.code !== room.password.code)
+        return reject(data.code ? "password_incorrect" : "password_required");
+    }
+    if (client.room && client.room !== room.watch) client.room.exit(client);
+    client.previous = undefined;
+    room.watch.watch(client, resume ? data : null);
+  };
+}

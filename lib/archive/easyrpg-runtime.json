@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.21-kai-replay-search.1",
-  "revision": "6fdf325729747c9e5d3a0331151e419f0db2c668",
-  "build": "kai-web-emsdk-5.0.5-6fdf32572974",
+  "version": "2026.12.22-kai-spectate.1",
+  "revision": "6075e546aee9d7de9815fbcb4d7e400c40d64eef",
+  "build": "kai-web-emsdk-5.0.5-6075e546aee9",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "347120d5b576e2f74d1189e6a052a9aa2c2c6384e14a61f958ef509634ea43ce",
+  "archiveSha256": "483610e2289cc32fafd3465fbe54eeea3971ed62490c85647accef72eee28372",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {

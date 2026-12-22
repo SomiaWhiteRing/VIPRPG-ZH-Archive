@@ -924,6 +924,232 @@ function createGameServices(path, workId, runtimeBase, switchSpace) {
   };
 }
 
+// Spectators use the directory, never the input transport or its ACKs.
+// Each player keeps one byte per local frame until the next match. Even
+// on direct RTC the confirmed prefix can be published on first demand.
+function createNetplayWatch(directory, control, exitSeat) {
+  let key;
+  let enabled = false, available = false, room, dirty = false, rejected;
+  let history, request, timer, stream, update;
+  const send = (socket, message) => {
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send('watch:' + JSON.stringify(message));
+    return true;
+  };
+  const stop = () => {
+    clearTimeout(timer);
+    request = timer = undefined;
+  };
+  function flush() {
+    timer = undefined;
+    const socket = directory();
+    if (!available || !history?.start || request?.match !== history.match) return;
+    const {match, inputs, checks, through} = history;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    if (socket.bufferedAmount > 4096) {
+      timer = setTimeout(flush, 100);
+      return;
+    }
+    if (!request.header) {
+      send(socket, {op: 'head', match, start: history.start});
+      request.header = true;
+    }
+    const first = request.first;
+    const end = Math.min(through + 1, first + 1024);
+    if (end <= first) return;
+    // Prefix the input bytes with the first frame and any 60-frame digests.
+    const from = Math.ceil(first / 60);
+    const n = Math.ceil(end / 60) - from;
+    const bytes = new Uint8Array(12 + n * 4 + end - first);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, match, true);
+    view.setUint32(4, first, true);
+    view.setUint32(8, n, true);
+    for (let i = 0; i < n; ++i) view.setUint32(12 + i * 4, checks[from + i], true);
+    bytes.set(inputs.subarray(first, end), 12 + n * 4);
+    socket.send(bytes);
+    request.first = end;
+    if (end <= through) timer = setTimeout(flush, 40);
+  }
+  function publish() {
+    if (request && timer === undefined) timer = setTimeout(flush, 0);
+  }
+  function fail() {
+    if (stream) {
+      update = {match: stream.match, aborted: true};
+      stream = undefined;
+      dirty = true;
+    }
+  }
+  function readInputs(data) {
+    if (!stream || data.byteLength < 12) return;
+    const view = new DataView(data);
+    if (view.getUint32(0, true) !== stream.match) return;
+    const first = view.getUint32(4, true), n = view.getUint32(8, true);
+    const offset = 12 + n * 4, count = (data.byteLength - offset) / 2;
+    if (!Number.isInteger(count) || count <= 0 || first + count > 216001 ||
+        n !== Math.ceil((first + count) / 60) - Math.ceil(first / 60)) return fail();
+    if (first > stream.next) return fail();
+    for (let i = 0; i < n; ++i)
+      stream.checks[Math.ceil(first / 60) + i] = view.getUint32(12 + i * 4, true);
+    if (stream.next >= first + count) return;
+    update ??= {match: stream.match};
+    update.frames ??= [];
+    for (let i = stream.next - first; i < count; ++i)
+      update.frames.push(view.getUint16(offset + i * 2, true));
+    stream.next = first + count;
+    dirty = true;
+  }
+  function receive(data) {
+    if (data instanceof ArrayBuffer) {
+      readInputs(data);
+      return true;
+    }
+    if (typeof data !== 'string' || !data.startsWith('watch:')) return false;
+    let message;
+    try { message = JSON.parse(data.slice(6)); } catch { return true; }
+    switch (message?.op) {
+      case 'hello':
+        available = true;
+        if (room?.seat === 0) send(directory(), {op:'resume', id:room.id, instance:room.instance,
+          match:stream?.match, next:stream?.next});
+        break;
+      case 'state':
+        if (message.seat === 0 && room?.seat > 0) {
+          exitSeat();
+          stop();
+          history = undefined;
+        }
+        if (message.seat) stream = update = undefined;
+        room = message;
+        dirty = true;
+        break;
+      case 'crowd':
+        if (room && room.instance === message.instance && room.seat) {
+          room.count = message.count;
+          dirty = true;
+        }
+        break;
+      case 'closed':
+      case 'rejected':
+        if (!room?.seat) {
+          room = stream = update = undefined;
+          rejected = message.reason;
+          dirty = true;
+        }
+        break;
+      case 'publish':
+        stop();
+        if (message.match && Number.isInteger(message.first) && message.first >= 0) {
+          request = message;
+          publish();
+        }
+        break;
+      case 'begin':
+        if (room?.seat === 0 && stream?.match !== message.match) {
+          stream = {match:message.match, next:0, checks:[]};
+          update = {match:message.match, start:message.start, players:message.players};
+          dirty = true;
+        }
+        break;
+      case 'end':
+        if (stream && stream.match === message.match) {
+          if (!message.terminal) fail();
+          else {
+            update ??= {match:stream.match};
+            update.terminal = message.terminal;
+            dirty = true;
+          }
+        }
+        break;
+    }
+    return true;
+  }
+  function bind() {
+    if (enabled) send(directory(), {op:'bind', key});
+  }
+  function clear() {
+    stop();
+    history = stream = update = rejected = room = undefined;
+    dirty = true;
+  }
+  function watch(command) {
+    if (!command) {
+      if (!dirty) return;
+      const change = {room:room ?? null, rejected, stream:update};
+      dirty = false;
+      update = rejected = undefined;
+      return change;
+    }
+    switch (command.op) {
+      case 'enable':
+        if (!enabled) {
+          enabled = true;
+          key = crypto.randomUUID().replaceAll('-', '').slice(0, 24);
+          bind();
+        }
+        break;
+      case 'join':
+        if (!available || !send(directory(), command)) {
+          rejected = 'closed';
+          dirty = true;
+        }
+        break;
+      case 'exit':
+        send(directory(), {op:'exit'});
+        clear();
+        break;
+      case 'played':
+        if (stream?.match === command.match) stream = update = undefined;
+        break;
+      case 'setup':
+      case 'bench':
+        if (room?.seat && (command.op !== 'bench' || available))
+          send(control(), {...command, pair:room.pair});
+        break;
+    }
+  }
+  return {
+    get enabled() { return enabled; },
+    get key() { return enabled ? key : undefined; },
+    get watching() { return room?.seat === 0; },
+    get publishing() { return room?.seat > 0 && room.modern; },
+    watch, bind, receive, clear,
+    offline() {
+      available = false;
+      stop();
+      dirty = true;
+      if (room?.seat) {
+        room.count = 0;
+      }
+    },
+    open(match) {
+      history = {match, inputs:new Uint8Array(216001), checks:[], sent:0, through:-1};
+      if (request && request.match !== match) stop();
+    },
+    start(match, start) {
+      if (history?.match !== match) return;
+      history.start = start;
+      publish();
+    },
+    local(match, frame, input) {
+      if (history?.match !== match || frame !== history.sent + 1 || frame >= history.inputs.length) return;
+      history.inputs[frame] = input;
+      history.sent = frame;
+    },
+    progress(match, frame, terminal = false) {
+      if (history?.match !== match) return;
+      history.through = Math.min(frame, history.sent);
+      if (request && (terminal || history.through + 1 - request.first >= 12)) publish();
+    },
+    check(frame, digest) { if (history) history.checks[frame / 60] = digest; },
+    verify(frame, digest) {
+      const expected = stream?.checks[frame / 60];
+      if (expected !== undefined && expected !== digest) fail();
+    },
+  };
+}
+
 function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   if (!endpoint) return;
   const archive = new URL(endpoint).searchParams.get('archive');
@@ -940,7 +1166,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   let rtcPort, rtcRound, rtcSelected = false, directRescue = false, routeSelection, recheck, inputTransport, peerMatch, pendingReady;
   let legacyRelayOnly = false;
   const directoryTimeout = 5000;
-  let subscription, directoryDeadline = 0, nextProbe = 0, retry = 0;
+  let subscription, directoryDeadline = 0, nextProbe = 0, retry = 0, watchRetry;
   let fallback = false, nextPoll = 0, poll;
   let rooms, identity, roomSettings, online = -1;
   let probe = 0, probeSent = 0, latency = -1;
@@ -955,6 +1181,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   let diagnosticsAccepted = false, rtcStats = {}, rtcStatsAt = 0;
   const client = new URL(runtimeBase).pathname.split('/').filter(Boolean).at(-1) || 'unknown';
   let recordingEnabled = false, recording;
+  const audience = createNetplayWatch(() => subscription, () => socket, () => close('spectate'));
   const recordingsAwaitingGrant = new Map();
   const recordEvent = event => {
     if (!recording || recording.ended) return;
@@ -1069,6 +1296,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   };
   const endDirectory = connection => {
     if (subscription !== connection) return;
+    audience.offline();
     subscription = undefined;
     if (!fallback) {
       rooms = '';
@@ -1077,14 +1305,23 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     fallback = true;
     retry = performance.now() + 2000;
     connection.close();
+    // The room map polls rooms(), but neither the battle nor the local
+    // input driver does. A lost directory must not reset a working RTC pair.
+    if (audience.enabled) watchRetry = setTimeout(() => {
+      if (!subscription) subscribe();
+    }, 2000);
   };
   const subscribe = () => {
+    clearTimeout(watchRetry);
+    if (audience.enabled) directory.searchParams.set('watch', '1');
     const connection = subscription = new WebSocket(directory);
+    connection.binaryType = 'arraybuffer';
+    connection.onopen = () => { if (subscription === connection) audience.bind(); };
     directoryDeadline = performance.now() + directoryTimeout;
     nextProbe = 0;
     connection.onerror = connection.onclose = () => endDirectory(connection);
     connection.onmessage = ({data}) => {
-      if (subscription !== connection || typeof data !== 'string') return;
+      if (subscription !== connection || audience.receive(data) || typeof data !== 'string') return;
       if (data === 'directory:pong') {
         if (nextProbe) {
           directoryDeadline = 0;
@@ -1102,6 +1339,9 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     };
   };
   const stopDirectory = () => {
+    clearTimeout(watchRetry);
+    audience.offline();
+    audience.clear();
     const previous = subscription;
     subscription = undefined;
     poll?.abort();
@@ -1148,6 +1388,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     rtcStatsAt = 0;
   };
   const close = (reason = 'local_leave') => {
+    if (reason !== 'spectate' && !audience.watching) audience.clear();
     // Send on the existing ordered control socket before closing RTC or the socket.
     // This is diagnostic evidence, not an acknowledgement or a new leave handshake.
     if (diagnosticsAccepted && socket?.readyState === WebSocket.OPEN)
@@ -1179,6 +1420,10 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     const direct = rtcSelected && (values.length > 1 || resumeToken);
     if (values.length === 3) {
       [sentMatch, sentFrame] = values;
+      if (audience.publishing) {
+        if (sentFrame === -1) audience.open(sentMatch);
+        else audience.local(sentMatch, sentFrame, values[2]);
+      }
       if (sentFrame === -1) {
         clearTimeout(finishTimer);
         finish = finishCapable ? {
@@ -1217,9 +1462,14 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   return {
     close,
     send,
+    watch: audience.watch,
+    watching: () => audience.watching,
+    watchEnabled: () => audience.enabled,
+    watchCheckpoint: audience.verify,
     peerBufferedFrames: () => inputTransport?.peerBufferedFrames() ?? 0,
     progress(match, frame, confirmed, received, waiting, pending, ready, replay) {
       if (routeEnded) return true;
+      audience.progress(match, confirmed);
       diagnostics.progress(match, frame, confirmed, received, waiting, pending, ready, replay);
       if (finish?.match !== match) return false;
       if (finish.status < 0) return true;
@@ -1251,10 +1501,12 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
         finishRecord(reason);
       }
     },
-    recording: () => recordingEnabled,
+    recording: () => recordingEnabled || audience.publishing,
     recordStart(match, seed, map, first, second, rounds, maniacSeed, rng, blind) {
+      const start = {seed, map: recordingMaps?.[map] ?? map, fighters: [first, second], rounds, maniacSeed, rng, blind};
+      audience.start(match, start);
       if (recording?.match !== match || recording.started) return;
-      recording.events.unshift(['start', {client, seed, map: recordingMaps?.[map] ?? map, fighters: [first, second], rounds, maniacSeed, rng, blind}]);
+      recording.events.unshift(['start', {client, ...start}]);
       recording.started = true;
       recordingsAwaitingGrant.set(match, recording);
       let requestedAt = -Infinity;
@@ -1267,9 +1519,11 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       netplayRecordingOutbox.start(recording);
     },
     recordCheckpoint(frame, digest) {
+      audience.check(frame, digest);
       recordEvent(['checkpoint', frame, digest]);
     },
     recordTerminal(frame, first, second) {
+      audience.progress(sentMatch, frame, true);
       if (finish?.enabled && finish.mode !== 'legacy' && !finish.status && first >= 0 && second >= 0) {
         const inputs = [];
         for (let index = frame; index > 0 && inputs.length < 192 && finish.history.has(index); index--) {
@@ -1395,6 +1649,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       const ended = (result = 0) => {
         const inRoom = state >= 2;
         close('transport_ended');
+        if (audience.watching) return;
         state = -1;
         joinResult = result;
         if (inRoom || (result && result !== 4 && result !== 5)) refreshDirectory();
@@ -1477,6 +1732,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       };
       const receiveRoomMessage = ({data, target: connection}) => {
         if (socket !== connection) return;
+        if (typeof data === 'string' && audience.receive(data)) return;
         if (data === 'room:finish:1') {
           finishCapable = true;
           return;
@@ -1713,10 +1969,10 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
           url.searchParams.delete('mode');
           url.searchParams.set('resume', resumeToken);
         }
-        const connection = socket = new WebSocket(url);
+      const connection = socket = new WebSocket(url);
         connection.binaryType = 'arraybuffer';
         connection.onopen = () => {
-          if (socket === connection && !resumeToken) connection.send('room:join:' + JSON.stringify({code: password}));
+          if (socket === connection && !resumeToken) connection.send('room:join:' + JSON.stringify({code: password, watch: audience.key}));
         };
         connection.onmessage = receiveRoomMessage;
         connection.onclose = connection.onerror = () => reconnect(connection);
@@ -1967,6 +2223,7 @@ self.onmessage = async ({data}) => {
         if (!Object.hasOwn(data.netplaySpaces ?? {}, space) || !engine?.netplay || engine.netplay.state() > 0) return false;
         const next = createNetplay(data.netplaySpaces[space], data.netplayRtc, data.runtimeBase, data.recordingMaps);
         if (!next) return false;
+        if (engine.netplay.watchEnabled()) next.watch({op: 'enable'});
         engine.netplay.stopDirectory();
         engine.netplay.close();
         engine.netplay = next;
