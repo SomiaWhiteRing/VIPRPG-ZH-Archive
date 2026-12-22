@@ -180,8 +180,10 @@ class Feed {
 // Membership lives longer than a particular pair of seats. A directory
 // connection may observe one room, or publish for its own seat, never both.
 export class SpectatorRoom {
-  constructor(room) {
+  constructor(room, refreshAudience) {
     this.room = room;
+    this.refreshAudience = refreshAudience;
+    this.admission = Symbol();
     this.instance = randomUUID();
     this.viewers = new Set();
     this.wins = new Map();
@@ -215,6 +217,27 @@ export class SpectatorRoom {
     for (const seat of this.room.seats) {
       if (seat.member) send(seat.member.socket, {op: "crowd", instance: this.instance, count: this.viewers.size});
     }
+  }
+
+  audienceChanged() {
+    this.crowd();
+    const snapshot = this.state();
+    for (const viewer of this.viewers) send(viewer.socket, snapshot);
+    this.refreshAudience(this.room.pool);
+  }
+
+  lock() {
+    // Invalidate disconnected viewers' resume grants without changing the
+    // room identity, player connections, or the room's win records.
+    this.admission = Symbol();
+    if (!this.viewers.size) return;
+    for (const viewer of this.viewers) {
+      viewer.room = undefined;
+      send(viewer.socket, {op: "closed"});
+    }
+    this.viewers.clear();
+    this.feed?.unsubscribe(false);
+    this.crowd();
   }
 
   pairChanged(switched = false) {
@@ -262,8 +285,7 @@ export class SpectatorRoom {
     this.viewers.add(client);
     client.next = 0;
     client.started = false;
-    send(client.socket, this.state());
-    this.crowd();
+    this.audienceChanged();
     if (resume?.match && (resume.match !== this.feed?.match || this.feed.finished && !this.feed.completed))
       send(client.socket, {op: "end", match: resume.match});
     if (this.phase === "battle" || (resume?.match && resume.match === this.feed?.match))
@@ -274,7 +296,7 @@ export class SpectatorRoom {
     if (!this.viewers.delete(client)) return;
     client.room = undefined;
     this.feed?.unsubscribe(disconnected);
-    this.crowd();
+    this.audienceChanged();
   }
 
   // A seat is usable before route negotiation ends. Keep preparation
@@ -356,7 +378,7 @@ export function watchDirectoryClient(socket, target, stale) {
     if (client?.socket !== socket) return;
     client.socket = undefined;
     if (client.room && !client.seat) {
-      client.previous = client.room.instance;
+      client.previous = client.room.admission;
       client.room.exit(client, true);
       client.timeout = setTimeout(() => {
         client.timeout = undefined;
@@ -402,7 +424,7 @@ export function watchDirectoryClient(socket, target, stale) {
     const room = pool.rooms.get(data.id);
     const reject = reason => send(socket, {op: "rejected", reason});
     if (!room || stale(room) || room.watch.instance !== data.instance) return reject("closed");
-    const resume = data.op === "resume" && (client.previous === data.instance || client.room === room.watch);
+    const resume = data.op === "resume" && (client.previous === room.watch.admission || client.room === room.watch);
     if (!resume) {
       if (!room.watch.enabled) return reject("closed");
       if (room.password.enabled && data.code !== room.password.code)

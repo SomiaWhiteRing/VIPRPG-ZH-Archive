@@ -41,7 +41,8 @@ async function startRelay(t) {
     const messages = [];
     ws.on("message", (bytes, binary) => {
       const text = binary ? null : bytes.toString();
-      messages.push(binary ? bytes : text.startsWith("watch:") ? JSON.parse(text.slice(6)) : text);
+      if (text?.startsWith("{")) messages.push({op: "directory", ...JSON.parse(text)});
+      else messages.push(binary ? bytes : text.startsWith("watch:") ? JSON.parse(text.slice(6)) : text);
     });
     await once(ws, "open");
     return {
@@ -229,6 +230,55 @@ test("观战校验分歧只中止观战，原对局仍按选手终局裁定", { 
     assert.equal(result.phase, "waiting");
     assert.equal(p.ws.readyState, WebSocket.OPEN);
   }
+});
+
+test("大厅和观众同步人数，开启密码清退观众并撤销断线重连资格", {timeout: 15000}, async t => {
+  const connect = await startRelay(t);
+  async function member(n) {
+    const d = await connect("rooms?watch=1");
+    d.key = String(n).padStart(24, "0");
+    d.watch({op: "bind", key: d.key});
+    await d.take("hello");
+    return d;
+  }
+  const a = await member(1), b = await member(2), c = await member(3), d = await member(4);
+  const host = await connect("42?mode=create&roomAccess=1&finishSync=1&diagnostics=1");
+  host.ws.send("room:join:" + JSON.stringify({watch: a.key}));
+  const {instance, pair} = await host.take("state");
+  const watch = {op: "join", id: 42, instance};
+  for (const viewer of [b, c, d]) {
+    viewer.watch(watch);
+    await viewer.take("state");
+  }
+  await b.take("state", m => m.count === 3);
+  const closed = once(d.ws, "close");
+  d.ws.close();
+  await closed;
+  await c.take("state", m => m.count === 2);
+  const list = await connect("rooms");
+  const room = (await list.take("directory")).rooms[0];
+  assert.equal(room.count, 2);
+  host.ws.send('room:password:{"enabled":true,"code":"0315"}');
+  await host.take('room:settings:{"enabled":true,"code":"0315"}');
+  await b.take("closed");
+  await c.take("closed");
+  await a.take("crowd", m => m.count === 0);
+  await list.take("directory", m => m.rooms[0]?.locked && m.rooms[0].count === 0);
+  const reconnected = await member(4);
+  for (const viewer of [b, c, reconnected]) {
+    viewer.watch({...watch, op:"resume"});
+    assert.equal((await viewer.take("rejected")).reason, "password_required");
+  }
+  b.watch({...watch, code:"0315"});
+  assert.equal((await b.take("state", m => m.count === 1 && m.pair === pair)).seat, 0);
+  await list.take("directory", m => m.rooms[0]?.count === 1);
+  host.ws.send('room:password:{"enabled":true,"code":"0315"}');
+  await host.take('room:settings:{"enabled":true,"code":"0315"}');
+  c.watch({...watch, code:"0315"});
+  await b.take("state", m => m.count === 2);
+  await list.take("directory", m => m.rooms[0]?.count === 2);
+  assert.equal(host.ws.readyState, WebSocket.OPEN);
+  assert(!b.messages.some(m => m.op === "closed"));
 });
 
 test("观众上场立即按选手操作，选线期间能取消准备，线路就绪后才选人", {timeout: 15000}, async t => {

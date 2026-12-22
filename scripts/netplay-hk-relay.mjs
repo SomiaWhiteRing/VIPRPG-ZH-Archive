@@ -109,7 +109,7 @@ function isStale(room) {
 function listRooms({ rooms }) {
   return [...rooms].filter(([, room]) => !isStale(room))
     .map(([id, room]) => ({ id, players: [...room.seats].map(seat => seat.identity), locked: room.password.enabled,
-      ...(room.watch.enabled && { watch: room.watch.instance }) }));
+      ...(room.watch.enabled && { watch: room.watch.instance, count: room.watch.viewers.size }) }));
 }
 
 function send(socket, data) {
@@ -137,11 +137,19 @@ function turnIceServers(roomId, index, turnPort, startedAt) {
 }
 
 function publishDirectory(pool) {
+  clearTimeout(pool.crowdTimer);
+  pool.crowdTimer = undefined;
   const { directory } = pool;
   const rooms = listRooms(pool);
   for (const [socket, identity] of directory) {
     send(socket, JSON.stringify({ rooms, identity, online: directory.size }));
   }
+}
+
+// Coalesce audience changes on the directory connection. Changes to seats
+// or passwords already publish a fresh directory immediately.
+function refreshAudience(pool) {
+  pool.crowdTimer ??= setTimeout(() => publishDirectory(pool), 250);
 }
 
 // Replace the signed presentation on this connection only. Never change an
@@ -436,6 +444,7 @@ function receiveText(room, seat, data) {
     if ([...room.seats][0] !== seat) return;
     const password = parseRoomPassword(data.slice(14));
     if (!password) return;
+    if (password.enabled && !room.password.enabled) room.watch.lock();
     room.password = password;
     sendRoomSettings(room);
     publishDirectory(room.pool);
@@ -706,7 +715,7 @@ function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, in
       else room.watch.finish(match, decision);
       if (phase !== "abort") recheckDirect(room, match, phase);
     }) };
-  room.watch ??= new SpectatorRoom(room);
+  room.watch ??= new SpectatorRoom(room, refreshAudience);
   const seat = { identity, account, member, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
