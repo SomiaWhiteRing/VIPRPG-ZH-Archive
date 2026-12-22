@@ -12,19 +12,27 @@ function parseMessage(text) {
   try { return JSON.parse(text.slice(6)); } catch { return null; }
 }
 
-function readStart(start, match) {
+function readArena(start, match) {
   if (!start || start.seed !== match || !Number.isInteger(start.map) ||
       ![1, 6, 7, 8, 9, 11, 12, 13, 14, 15, 19].includes(start.map) ||
       !Array.isArray(start.fighters) || start.fighters.length !== 2 ||
       !start.fighters.every(n => Number.isInteger(n) && n >= 1 && n <= 19 && n !== 16) ||
-      ![1, 2, 3].includes(start.rounds) || !Number.isInteger(start.maniacSeed) ||
-      typeof start.rng !== "string" || start.rng.length > 8192) return;
+      ![1, 2, 3].includes(start.rounds)) return;
+  return {seed: match, map: start.map, fighters: start.fighters, rounds: start.rounds};
+}
+
+function validRandomState(start) {
+  if (!Number.isInteger(start.maniacSeed) || typeof start.rng !== "string" || start.rng.length > 8192) return false;
   // Kai Web serializes the 624 words of its standard random engine. An
   // incomplete state would leave prepare_local with no playable timeline.
   const words = start.rng.split(" ");
-  if (words.length !== 624 || words.some(word => !/^\d{1,10}$/.test(word) || Number(word) > 0xffffffff)) return;
-  return {seed: match, map: start.map, fighters: start.fighters, rounds: start.rounds,
-    maniacSeed: start.maniacSeed, rng: start.rng, blind: start.blind === true};
+  return words.length === 624 && words.every(word => /^\d{1,10}$/.test(word) && Number(word) <= 0xffffffff);
+}
+
+function readStart(start, match) {
+  const arena = readArena(start, match);
+  if (!arena || !validRandomState(start)) return;
+  return {...arena, maniacSeed: start.maniacSeed, rng: start.rng, blind: start.blind === true};
 }
 
 // A player sends one byte per frame. A viewer receives the same two bytes
@@ -41,6 +49,7 @@ class Feed {
     for (const client of audience) {
       client.next = 0;
       client.started = false;
+      client.late = false;
     }
     if (audience.size) this.request();
   }
@@ -51,7 +60,7 @@ class Feed {
     for (const [index, seat] of this.seats.entries()) {
       if (only && seat.member !== only) continue;
       const track = this.tracks[index];
-      send(seat.member.socket, {op: "publish", match: this.match, first: track.next, header: !!track.start});
+      send(seat.member.socket, {op: "publish", match: this.match, first: track.next, header: !!track.start, rounds: true});
     }
   }
 
@@ -61,6 +70,7 @@ class Feed {
     client.next = resume?.match === this.match && Number.isInteger(resume.next) &&
       resume.next >= 0 && resume.next <= this.next ? resume.next : 0;
     client.started = client.next > 0;
+    client.late = client.advanced && !resume;
     if (!this.publishing && !this.finished) this.request();
     this.deliver(client);
     if (this.finished) send(client.socket, {op: "end", match: this.match, terminal: this.terminal});
@@ -92,6 +102,19 @@ class Feed {
     }
   }
 
+  round(seat, message) {
+    if (!this.publishing || this.finished || message.match !== this.match || !message.round) return;
+    const track = this.tracks[this.seats.indexOf(seat)];
+    const {frame, first, second, maniacSeed, rng} = message.round;
+    if (!track?.start || !Number.isInteger(frame) || frame <= (track.round?.frame ?? 0) || frame >= maxFrames ||
+        ![first, second].every(n => Number.isInteger(n) && n >= 0 && n < track.start.rounds) ||
+        first + second <= (track.round?.first ?? 0) + (track.round?.second ?? 0) ||
+        !validRandomState(message.round)) return;
+    track.round = {frame, first, second, maniacSeed, rng};
+    const [a, b] = this.tracks;
+    if (a.round && b.round && JSON.stringify(a.round) === JSON.stringify(b.round)) this.anchor = a.round;
+  }
+
   inputs(seat, data) {
     if (!this.publishing || data.length < 13 || data.readUInt32LE(0) !== this.match) return;
     const track = this.tracks[this.seats.indexOf(seat)];
@@ -119,7 +142,12 @@ class Feed {
     const socket = client.socket;
     if (!this.start || socket?.readyState !== 1 || client.next >= this.next) return;
     if (!client.started) {
-      send(socket, {op: "begin", match: this.match, start: this.start, players: this.players});
+      const round = client.late ? this.anchor : undefined;
+      if (round) {
+        if (this.next <= round.frame) return;
+        client.next = round.frame;
+      }
+      send(socket, {op: "begin", match: this.match, start: this.start, players: this.players, round});
       client.started = true;
     }
     const [a, b] = this.tracks;
@@ -305,7 +333,21 @@ export class SpectatorRoom {
     if (this.phase !== "waiting" || !this.room.route || this.room.route === "pending" ||
         this.room.seats.size !== 2 || ![...this.room.seats].every(s => s.prepared)) return false;
     this.phase = "select";
+    for (const seat of this.room.seats) seat.arena = undefined;
     return true;
+  }
+
+  preview(seat, data) {
+    if (this.phase !== "select" || data.pair !== this.pair || seat.arena) return;
+    const seed = data.start?.seed;
+    if (!Number.isInteger(seed) || seed <= 0 || seed > 0x7fffffff) return;
+    seat.arena = readArena(data.start, seed);
+    const [a, b] = this.room.seats;
+    if (!a.arena || !b?.arena || JSON.stringify(a.arena) !== JSON.stringify(b.arena)) return;
+    // Only reveal the final arena once both players have locked in, including blind picks.
+    for (const viewer of this.viewers) {
+      if (viewer.advanced) send(viewer.socket, {op: "preview", instance:this.instance, pair:this.pair, start:a.arena});
+    }
   }
 
   command(seat, text, bench) {
@@ -398,6 +440,7 @@ export function watchDirectoryClient(socket, target, stale) {
       client = pool.members.get(data.key) ?? {key: data.key, pool, account};
       if (client.account?.userId !== account?.userId) { client = undefined; return; }
       client.account = account;
+      client.advanced = data.advanced === true;
       clearTimeout(client.timeout);
       client.timeout = undefined;
       pool.members.set(data.key, client);
@@ -412,6 +455,8 @@ export function watchDirectoryClient(socket, target, stale) {
     if (!client || client.socket !== socket || !data) return;
     if (client.seat) {
       if (data.op === "head") client.room.feed?.header(client.seat, data);
+      if (data.op === "arena") client.room.preview(client.seat, data);
+      if (data.op === "round") client.room.feed?.round(client.seat, data);
       return;
     }
     if (data.op === "exit") {

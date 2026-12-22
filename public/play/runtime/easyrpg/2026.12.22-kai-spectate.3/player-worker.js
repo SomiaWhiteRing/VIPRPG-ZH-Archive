@@ -929,7 +929,7 @@ function createGameServices(path, workId, runtimeBase, switchSpace) {
 // on direct RTC the confirmed prefix can be published on first demand.
 function createNetplayWatch(directory, control, exitSeat) {
   let key;
-  let enabled = false, available = false, room, dirty = false, rejected;
+  let enabled = false, advanced = false, available = false, room, dirty = false, rejected, preview;
   let history, request, timer, stream, update;
   const send = (socket, message) => {
     if (socket?.readyState !== WebSocket.OPEN) return false;
@@ -954,6 +954,10 @@ function createNetplayWatch(directory, control, exitSeat) {
       send(socket, {op: 'head', match, start: history.start});
       request.header = true;
     }
+    if (request.rounds && history.round && request.round !== history.round.frame) {
+      send(socket, {op:'round', match, round:history.round});
+      request.round = history.round.frame;
+    }
     const first = request.first;
     const end = Math.min(through + 1, first + 1024);
     if (end <= first) return;
@@ -976,6 +980,12 @@ function createNetplayWatch(directory, control, exitSeat) {
   }
   function fail() {
     if (stream) {
+      if (stream.round && room?.seat === 0) {
+        // Keep the subscription, but restart from the original confirmed
+        // inputs if the compact round reset did not agree with the players.
+        send(directory(), {op:'resume', id:room.id, instance:room.instance,
+          match:stream.match, next:0, full:true});
+      }
       update = {match: stream.match, aborted: true};
       stream = undefined;
       dirty = true;
@@ -1021,6 +1031,7 @@ function createNetplayWatch(directory, control, exitSeat) {
           history = undefined;
         }
         if (message.seat) stream = update = undefined;
+        if (message.seat || message.pair !== room?.pair || message.phase === 'waiting') preview = undefined;
         room = message;
         dirty = true;
         break;
@@ -1033,7 +1044,7 @@ function createNetplayWatch(directory, control, exitSeat) {
       case 'closed':
       case 'rejected':
         if (!room?.seat) {
-          room = stream = update = undefined;
+          room = stream = update = preview = undefined;
           rejected = message.reason;
           dirty = true;
         }
@@ -1045,10 +1056,18 @@ function createNetplayWatch(directory, control, exitSeat) {
           publish();
         }
         break;
+      case 'preview':
+        if (advanced && room?.seat === 0 && room.phase === 'select' && room.instance === message.instance &&
+            room.pair === message.pair) {
+          preview = message.start;
+          dirty = true;
+        }
+        break;
       case 'begin':
         if (room?.seat === 0 && stream?.match !== message.match) {
-          stream = {match:message.match, next:0, checks:[]};
-          update = {match:message.match, start:message.start, players:message.players};
+          if (preview?.seed !== message.match || message.round) preview = undefined;
+          stream = {match:message.match, next:message.round?.frame ?? 0, checks:[], round:!!message.round};
+          update = {match:message.match, start:message.start, players:message.players, round:message.round};
           dirty = true;
         }
         break;
@@ -1066,17 +1085,17 @@ function createNetplayWatch(directory, control, exitSeat) {
     return true;
   }
   function bind() {
-    if (enabled) send(directory(), {op:'bind', key});
+    if (enabled) send(directory(), {op:'bind', key, advanced});
   }
   function clear() {
     stop();
-    history = stream = update = rejected = room = undefined;
+    history = stream = update = rejected = room = preview = undefined;
     dirty = true;
   }
   function watch(command) {
     if (!command) {
       if (!dirty) return;
-      const change = {room:room ?? null, rejected, stream:update};
+      const change = {room:room ?? null, rejected, stream:update, preview};
       dirty = false;
       update = rejected = undefined;
       return change;
@@ -1084,6 +1103,7 @@ function createNetplayWatch(directory, control, exitSeat) {
     switch (command.op) {
       case 'enable':
         if (!enabled) {
+          advanced = command.advanced === true;
           enabled = true;
           key = crypto.randomUUID().replaceAll('-', '').slice(0, 24);
           bind();
@@ -1099,6 +1119,12 @@ function createNetplayWatch(directory, control, exitSeat) {
         send(directory(), {op:'exit'});
         clear();
         break;
+      case 'arena':
+        if (room?.seat && room.phase === 'select') send(directory(), {...command, pair:room.pair});
+        break;
+      case 'restart':
+        if (stream?.round) fail();
+        break;
       case 'played':
         if (stream?.match === command.match) stream = update = undefined;
         break;
@@ -1111,6 +1137,8 @@ function createNetplayWatch(directory, control, exitSeat) {
   }
   return {
     get enabled() { return enabled; },
+    get advanced() { return advanced; },
+    get skipOpening() { return room?.seat === 0 && !preview; },
     get key() { return enabled ? key : undefined; },
     get watching() { return room?.seat === 0; },
     get publishing() { return room?.seat > 0 && room.modern; },
@@ -1130,6 +1158,11 @@ function createNetplayWatch(directory, control, exitSeat) {
     start(match, start) {
       if (history?.match !== match) return;
       history.start = start;
+      publish();
+    },
+    round(frame, first, second, maniacSeed, rng) {
+      if (!advanced || !history?.start) return;
+      history.round = {frame, first, second, maniacSeed, rng};
       publish();
     },
     local(match, frame, input) {
@@ -1476,7 +1509,9 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     close,
     send,
     watch: audience.watch,
-    watching: () => audience.watching,
+    skipOpening: () => audience.skipOpening,
+    watchRound: audience.round,
+    watchAdvanced: () => audience.advanced,
     watchEnabled: () => audience.enabled,
     watchCheckpoint: audience.verify,
     peerBufferedFrames: () => inputTransport?.peerBufferedFrames() ?? 0,
@@ -2232,7 +2267,7 @@ self.onmessage = async ({data}) => {
         if (!Object.hasOwn(data.netplaySpaces ?? {}, space) || !engine?.netplay || engine.netplay.state() > 0) return false;
         const next = createNetplay(data.netplaySpaces[space], data.netplayRtc, data.runtimeBase, data.recordingMaps);
         if (!next) return false;
-        if (engine.netplay.watchEnabled()) next.watch({op: 'enable'});
+        if (engine.netplay.watchEnabled()) next.watch({op: 'enable', advanced:engine.netplay.watchAdvanced()});
         engine.netplay.stopDirectory();
         engine.netplay.close();
         engine.netplay = next;

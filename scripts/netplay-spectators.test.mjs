@@ -186,6 +186,70 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   await resumed.take("closed");
 });
 
+test("双方锁定后才预载开场，新观众从共同的小局起点追赶且能退回完整输入", async t => {
+  const connect = await startRelay(t);
+  async function member(n, advanced = true) {
+    const client = await connect("rooms?watch=1");
+    client.key = String(n).padStart(24, "0");
+    client.watch({op:"bind", key: client.key, advanced});
+    await client.take("hello");
+    return client;
+  }
+  const a = await member(1), b = await member(2), early = await member(3);
+  const seats = [];
+  for (const client of [a, b]) {
+    const seat = await connect("17?mode=" + (client === a ? "create" : "join") + "&roomAccess=1&finishSync=1");
+    seat.ws.send("room:join:" + JSON.stringify({watch: client.key}));
+    seats.push(seat);
+  }
+  const {instance, pair} = await seats[0].take("state", m => m.players.length === 2);
+  const join = {op:"join", id:17, instance};
+  early.watch(join);
+  await early.take("state");
+  for (const seat of seats) seat.watch({op:"setup", pair, stage:1, format:6, ready:true});
+  await early.take("state", m => m.phase === "select");
+  const match = 902, arena = {seed:match, map:6, fighters:[1,2], rounds:3};
+  a.watch({op:"arena", pair, start:arena});
+  a.ws.send("directory:ping");
+  await a.take("directory:pong");
+  assert(!early.messages.some(m => m.op === "preview"));
+  b.watch({op:"arena", pair, start:arena});
+  assert.deepEqual((await early.take("preview")).start, arena);
+  for (const seat of seats) seat.finish({type:"start", match, enabled:true});
+  const rng = Array(624).fill(8).join(" ");
+  for (const client of [a,b]) {
+    await client.take("publish");
+    client.watch({op:"head", match, start:{...arena, maniacSeed:9, rng}});
+    client.ws.send(input(match, [0,1,2]));
+  }
+  assert.equal((await early.take("begin")).round, undefined);
+  await early.take("frames");
+  const round = {frame:4, first:1, second:0, maniacSeed:11, rng};
+  for (const client of [a,b]) {
+    client.watch({op:"round", match, round});
+    const packet = Buffer.alloc(15);
+    packet.writeUInt32LE(match);
+    packet.writeUInt32LE(3,4);
+    packet.set([128, 5, 9],12);
+    client.ws.send(packet);
+  }
+  assert.equal((await early.take("frames")).readUInt32LE(4),3);
+  const late = await member(4);
+  late.watch(join);
+  assert.deepEqual((await late.take("begin")).round, round);
+  const suffix = await late.take("frames");
+  assert.equal(suffix.readUInt32LE(4),4);
+  assert.deepEqual([...suffix.subarray(12)],[5,5,9,9]);
+  late.watch({...join, op:"resume", match, next:0, full:true});
+  assert.equal((await late.take("begin")).round,undefined);
+  assert.equal((await late.take("frames")).readUInt32LE(4),0);
+  const legacy = await member(5,false);
+  legacy.watch(join);
+  assert.equal((await legacy.take("begin")).round,undefined);
+  assert.equal((await legacy.take("frames")).readUInt32LE(4),0);
+  assert(!early.messages.some(m=>m.op==="begin"));
+});
+
 test("观战校验分歧只中止观战，原对局仍按选手终局裁定", { timeout: 15000 }, async t => {
   const connect = await startRelay(t);
   const viewers = [], seats = [];

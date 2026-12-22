@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.22-kai-spectate.2",
-  "revision": "d64e012fae58f78a87f0a69f4a12d09b0b0cd471",
-  "build": "kai-web-emsdk-5.0.5-d64e012fae58",
+  "version": "2026.12.22-kai-spectate.3",
+  "revision": "4233d0e21098802a479714067c98c28d77f08352",
+  "build": "kai-web-emsdk-5.0.5-4233d0e21098",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "d1545ee39f2ff1c16de0393743dc565a53f9f4e502c3d2af0b381898df43868d",
+  "archiveSha256": "313485d7063bcf830acd16f49182d2e455d0b5a9c1ef4411aa31ccaf998556cb",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
