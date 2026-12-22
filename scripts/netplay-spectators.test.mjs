@@ -129,10 +129,18 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   d.watch({...watch, code:"0315"});
   assert.deepEqual(await d.take("frames"), frameBytes);
   assert(!b.messages.some(m => m.op === "publish"));
+  c.watch({op:"exit"});
+  await c.take("closed");
   const disconnected = once(d.ws, "close");
   d.ws.close();
   await disconnected;
-  await a.take("crowd", m => m.count === 1);
+  await a.take("crowd", m => m.count === 0);
+  // Longer than the explicit leave grace. A disconnected spectator still
+  // needs the terminal input from each player when it resumes.
+  await delay(1150);
+  assert(!a.messages.some(m => m.op === "publish"));
+  c.watch({...watch, code:"0315"});
+  assert.deepEqual(await c.take("frames"), frameBytes);
   const end = {type:"terminal", match, first:2, second:0, frame:2, inputs:[]};
   host.finish(end);
   guest.finish(end);
@@ -144,6 +152,12 @@ test("香港房间观战、换席和已确认输入", { timeout: 25000 }, async 
   resumed.watch({...watch, op:"resume", match, next:3});
   assert.deepEqual((await resumed.take("end")).terminal, [2,2,0]);
   assert(!resumed.messages.some(Buffer.isBuffer));
+  const expired = await dir(5);
+  expired.watch({...watch, op:"resume", code:"0315", match, next:1});
+  assert.deepEqual(await expired.take("end"), {op:"end", match});
+  assert.equal((await expired.take("state")).phase, "waiting");
+  expired.watch({op:"exit"});
+  await expired.take("closed");
   assert.deepEqual((await host.take("state", m => m.phase === "waiting")).wins, [1,0]);
   host.finish(end); // Retries must not count as a second win.
   host.watch({op: "bench", pair});

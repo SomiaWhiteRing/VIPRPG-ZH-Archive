@@ -1166,7 +1166,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   let rtcPort, rtcRound, rtcSelected = false, directRescue = false, routeSelection, recheck, inputTransport, peerMatch, pendingReady;
   let legacyRelayOnly = false;
   const directoryTimeout = 5000;
-  let subscription, directoryDeadline = 0, nextProbe = 0, retry = 0, watchRetry;
+  let subscription, directoryDeadline = 0, nextProbe = 0, retry = 0, watchRetry, directoryTimer;
   let fallback = false, nextPoll = 0, poll;
   let rooms, identity, roomSettings, online = -1;
   let probe = 0, probeSent = 0, latency = -1;
@@ -1296,6 +1296,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   };
   const endDirectory = connection => {
     if (subscription !== connection) return;
+    clearInterval(directoryTimer);
     audience.offline();
     subscription = undefined;
     if (!fallback) {
@@ -1303,32 +1304,43 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       online = -1;
     }
     fallback = true;
-    retry = performance.now() + 2000;
+    const delay = audience.watching || audience.publishing ? 500 : 2000;
+    retry = performance.now() + delay;
     connection.close();
     // The room map polls rooms(), but neither the battle nor the local
     // input driver does. A lost directory must not reset a working RTC pair.
     if (audience.enabled) watchRetry = setTimeout(() => {
       if (!subscription) subscribe();
-    }, 2000);
+    }, delay);
+  };
+  // Neither a battle nor a spectator playback calls rooms(). Check for
+  // half-open directory sockets even when the browser emits no close event.
+  // Never tear down the control socket or the data channel on this timeout.
+  const probeDirectory = now => {
+    if (subscription && directoryDeadline && now >= directoryDeadline) endDirectory(subscription);
+    if (subscription?.readyState === WebSocket.OPEN && !directoryDeadline && now >= nextProbe) {
+      directoryDeadline = now + (audience.watching || audience.publishing ? 3000 : directoryTimeout);
+      subscription.send('directory:ping');
+    }
   };
   const subscribe = () => {
     clearTimeout(watchRetry);
     if (audience.enabled) directory.searchParams.set('watch', '1');
     const connection = subscription = new WebSocket(directory);
+    if (audience.enabled) directoryTimer = setInterval(() => probeDirectory(performance.now()), 500);
     connection.binaryType = 'arraybuffer';
     connection.onopen = () => { if (subscription === connection) audience.bind(); };
     directoryDeadline = performance.now() + directoryTimeout;
     nextProbe = 0;
     connection.onerror = connection.onclose = () => endDirectory(connection);
     connection.onmessage = ({data}) => {
-      if (subscription !== connection || audience.receive(data) || typeof data !== 'string') return;
-      if (data === 'directory:pong') {
-        if (nextProbe) {
-          directoryDeadline = 0;
-          nextProbe = performance.now() + directoryTimeout;
-        }
+      if (subscription !== connection) return;
+      if (audience.receive(data) || data === 'directory:pong') {
+        directoryDeadline = 0;
+        nextProbe = performance.now() + (audience.watching || audience.publishing ? 1500 : directoryTimeout);
         return;
       }
+      if (typeof data !== 'string') return;
       let snapshot;
       try { snapshot = JSON.parse(data); } catch { return; }
       if (!isIdentity(snapshot?.identity) || !updateDirectory(snapshot.rooms, snapshot.identity, snapshot.online)) return;
@@ -1340,6 +1352,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   };
   const stopDirectory = () => {
     clearTimeout(watchRetry);
+    clearInterval(directoryTimer);
     audience.offline();
     audience.clear();
     const previous = subscription;
@@ -1560,11 +1573,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     },
     rooms() {
       const now = performance.now();
-      if (subscription && directoryDeadline && now >= directoryDeadline) endDirectory(subscription);
-      if (subscription?.readyState === WebSocket.OPEN && !directoryDeadline && now >= nextProbe) {
-        directoryDeadline = now + directoryTimeout;
-        subscription.send('directory:ping');
-      }
+      probeDirectory(now);
       if (!subscription && now >= retry) subscribe();
       if (fallback && !poll && now >= nextPoll) {
         const request = poll = new AbortController();

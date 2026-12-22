@@ -66,9 +66,11 @@ class Feed {
     if (this.finished) send(client.socket, {op: "end", match: this.match, terminal: this.terminal});
   }
 
-  unsubscribe() {
+  unsubscribe(disconnected) {
     if (this.audience.size || this.finished) return;
-    this.idle = setTimeout(() => this.pause(), 1000);
+    // Keep collecting the tail through a directory reconnect. Deliberately
+    // leaving the spectator seat still stops uploads after one second.
+    this.idle = setTimeout(() => this.pause(), disconnected ? 15000 : 1000);
   }
 
   pause() {
@@ -147,7 +149,7 @@ class Feed {
     if (this.finished) return;
     this.terminal = [decision.frame, decision.first, decision.second];
     if (this.next > decision.frame) this.close(true);
-    else if (!this.audience.size) this.close();
+    else if (!this.publishing) this.close();
     else this.deadline = setTimeout(() => this.close(), 10000);
   }
 
@@ -268,10 +270,10 @@ export class SpectatorRoom {
       this.feed?.subscribe(client, resume);
   }
 
-  exit(client) {
+  exit(client, disconnected = false) {
     if (!this.viewers.delete(client)) return;
     client.room = undefined;
-    this.feed?.unsubscribe();
+    this.feed?.unsubscribe(disconnected);
     this.crowd();
   }
 
@@ -355,7 +357,7 @@ export function watchDirectoryClient(socket, target, stale) {
     client.socket = undefined;
     if (client.room && !client.seat) {
       client.previous = client.room.instance;
-      client.room.exit(client);
+      client.room.exit(client, true);
       client.timeout = setTimeout(() => {
         client.timeout = undefined;
         release(client);
@@ -381,7 +383,7 @@ export function watchDirectoryClient(socket, target, stale) {
       send(socket, {op: "hello"});
       if (client.seat) {
         client.room.crowd();
-        if (client.room.viewers.size) client.room.feed?.request(client);
+        if (client.room.feed?.publishing) client.room.feed.request(client);
       }
       return;
     }
@@ -405,6 +407,10 @@ export function watchDirectoryClient(socket, target, stale) {
       if (!room.watch.enabled) return reject("closed");
       if (room.password.enabled && data.code !== room.password.code)
         return reject(data.code ? "password_incorrect" : "password_required");
+      // The previous membership expired. Drop its local input driver even
+      // if the unlocked room itself is still open for a fresh subscription.
+      if (data.op === "resume" && Number.isInteger(data.match))
+        send(socket, {op: "end", match: data.match});
     }
     if (client.room && client.room !== room.watch) client.room.exit(client);
     client.previous = undefined;
