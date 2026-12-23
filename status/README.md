@@ -30,6 +30,8 @@
 
 ## 本地与发布
 
+已上线的状态页只更新代码和静态资源时，可在 Deploy Status 选择 `code_only=true`。该方式保留原有域名、路由和定时触发器，仍检查迁移、发布本次上传的确切版本并验证线上服务。首次部署或需要变更触发器时使用默认的完整发布方式，事先确认目标配置与对应权限。版本发布与触发器管理的区别见 [Wrangler 命令说明](https://developers.cloudflare.com/workers/wrangler/commands/workers/)。
+
 状态服务与 Android 一样复用仓库根目录的工具链。在仓库根目录运行 `npm ci`、`npx tsc --noEmit --project status/tsconfig.json`。首次发布前创建独立 D1，把 ID 写入 `status/wrangler.status.jsonc` 的 `database_id`；CI 同样通过 `STATUS_D1_DATABASE_ID` 写入该字段，不在仓库保存真实 ID。本地维护须先核对计划并取得负责人确认；首次初始化时先运行 `npx wrangler d1 migrations apply STATUS_DB --remote --config status/wrangler.status.jsonc`，再运行 `npx wrangler deploy --config status/wrangler.status.jsonc`。域名由 Wrangler 的 Worker Custom Domain 配置创建。
 
 状态服务只使用 Cloudflare API Token、账号 ID 和 D1 ID；密钥由 GitHub Actions 的 `status` environment secrets 持有。所需名称：`CLOUDFLARE_STATUS_DEPLOY_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`、`STATUS_D1_DATABASE_ID`。本地 `.env.local` 中的同名令牌仅供受控终端操作；不要提交或在日志中打印它。

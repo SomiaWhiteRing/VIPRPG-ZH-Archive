@@ -2,6 +2,11 @@ name: Deploy Status
 
 on:
   workflow_dispatch:
+    inputs:
+      code_only:
+        description: 仅发布状态页版本，保留已配置的域名、路由和定时触发器
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,7 +62,19 @@ jobs:
       - name: Detect and apply pending status D1 migrations
         run: npx wrangler d1 migrations apply STATUS_DB --remote --config status/wrangler.status.jsonc
       - name: Deploy status Worker
+        if: ${{ !inputs.code_only }}
         run: npx wrangler deploy --config status/wrangler.status.jsonc
+      - name: Publish status version without updating triggers
+        if: inputs.code_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$(mktemp)"
+          trap 'rm -f -- "$output"' EXIT
+          WRANGLER_OUTPUT_FILE_PATH="$output" npx wrangler versions upload --config status/wrangler.status.jsonc --message "$GITHUB_SHA"
+          version="$(jq -ser 'map(select(.type == "version-upload" and .worker_name == "viprpg-status")) | select(length == 1) | .[0].version_id | select(type == "string" and length > 0)' "$output")"
+          npx wrangler versions deploy "${version}@100%" --yes --config status/wrangler.status.jsonc --message "$GITHUB_SHA"
+          printf 'Status version: %s\n' "$version" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify live service
         run: |
           curl --fail --silent --show-error --max-time 30 https://status.viprpg.org/ > /dev/null
