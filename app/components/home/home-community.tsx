@@ -31,10 +31,10 @@ export function HomeCommunity({ topics, className, banner, showKohaku }: { topic
         >
           <img
             className="block h-auto w-full rounded-md"
-            src="/assets/kohaku-2026.png"
-            width={1100}
-            height={220}
-            alt="VIPRPG紅白2026 (2026.11.29 — 2027.2.21)"
+            src="/assets/kohaku-2026-official.png"
+            width={400}
+            height={80}
+            alt="VIPRPG紅白2026"
           />
         </a>
       )}
