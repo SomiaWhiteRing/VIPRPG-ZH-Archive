@@ -11,6 +11,7 @@ import { UnreadBadge } from "@/app/components/ui/unread-badge";
 import { Button } from "@/app/components/ui/button";
 import { Input } from "@/app/components/ui/input";
 import { Label } from "@/app/components/ui/label";
+import { ChristmasHat } from "@/app/components/ui/christmas-hat";
 import { UserAvatar } from "@/app/components/ui/user-avatar";
 import { getPageSearchScope, searchScopeLabel } from "@/lib/search";
 import { ACCOUNT_SHORTCUTS, type AccountPreferences } from "@/lib/account-preferences";
@@ -258,15 +259,17 @@ export function SiteHeaderNav({ session, loginLink }: Props) {
           className="inline-flex shrink-0 items-center gap-2 font-extrabold tracking-wide"
           to={inAdmin ? (getAdminLandingHref(visibleAdminEntries) ?? "/") : "/"}
         >
-          <img
-            alt=""
-            aria-hidden
-            className="size-8 object-contain [image-rendering:pixelated]"
-            height={32}
-            src="/icon/windI.png"
-            width={32}
-            loading="lazy"
-          />
+          <ChristmasHat placement="logo">
+            <img
+              alt=""
+              aria-hidden
+              className="size-8 object-contain [image-rendering:pixelated]"
+              height={32}
+              src="/icon/windI.png"
+              width={32}
+              loading="lazy"
+            />
+          </ChristmasHat>
           <span className="sr-only min-[360px]:not-sr-only">
             VIPRPG.org
             {inAdmin ? <span className="hidden sm:inline">{" "}{t("header.console")}</span> : null}
