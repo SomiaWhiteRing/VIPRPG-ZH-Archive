@@ -145,33 +145,37 @@ export function publicCreatorFilter(query?: string): { where: string; binds: str
   return { where: where.join(" AND "), binds };
 }
 
+async function creatorProfile(runtime: AppRuntime, id: number, publicOnly: boolean) {
+  const db = getD1(runtime);
+  const [profile, aliases] = await db.batch([
+    db.prepare(`SELECT c.id,c.name,c.avatar_blob_sha256,c.links_json,c.extra_json,c.created_at,c.updated_at,
+        credits.work_credit_count,credits.latest_work_credit_at
+      FROM creators c CROSS JOIN (
+        SELECT COUNT(DISTINCT ws.work_id) AS work_credit_count,
+          MAX(COALESCE(w.original_release_date,w.published_at,w.created_at)) AS latest_work_credit_at
+        FROM work_staff ws CROSS JOIN member_works w ON w.id=ws.work_id
+        WHERE ws.creator_id=?
+      ) credits WHERE c.id=?${publicOnly ? " AND c.public_at IS NOT NULL" : ""}`).bind(id, id),
+    db.prepare("SELECT name FROM creator_aliases WHERE creator_id=? ORDER BY name").bind(id),
+  ]);
+  return {
+    row: profile.results[0] as CreatorRow | undefined,
+    aliases: (aliases.results as { name: string }[]).map(alias => alias.name),
+  };
+}
+
 export async function getPublicCreatorDetail(
   runtime: AppRuntime,
   id: number,
   includeWorkCredits = true,
 ): Promise<PublicCreatorDetail | null> {
-  const database = getD1(runtime);
-  const [creatorResult, aliasesResult] = await database.batch([
-    database
-      .prepare(
-        `${summarySql()} FROM creators c WHERE c.id=? AND c.public_at IS NOT NULL LIMIT 1`,
-      )
-      .bind(id),
-    database
-      .prepare(
-        `SELECT name FROM creator_aliases WHERE creator_id=? ORDER BY name`,
-      )
-      .bind(id),
-  ]);
-  const row = (creatorResult.results?.[0] ?? null) as CreatorRow | null;
+  const { row, aliases } = await creatorProfile(runtime, id, true);
   if (!row) return null;
   runtime.memo.set(`public-target:creator:${row.id}`, true);
   return {
     ...mapSummary(row),
-    aliases: (aliasesResult.results ?? []).map((alias) =>
-      String((alias as { name: string }).name),
-    ),
-    workCredits: includeWorkCredits ? await listCredits(runtime, row.id, false) : [],
+    aliases,
+    workCredits: includeWorkCredits && row.work_credit_count ? await listCredits(runtime, row.id, false) : [],
   };
 }
 
@@ -186,7 +190,7 @@ export async function browsePublicCreatorWorks(
   const total = index?.total ?? creator.workCreditCount;
   const pageSize = limitValue(input.pageSize, 50);
   const page = limitValue(input.page, Math.max(1, Math.ceil(total / pageSize)));
-  const credits = await listCredits(runtime, id, false, { page, pageSize, sort: input.sort ?? "upload", condition: index?.condition });
+  const credits = total ? await listCredits(runtime, id, false, { page, pageSize, sort: input.sort ?? "upload", condition: index?.condition }) : [];
   const grouped = new Map<number, CreatorWorkCredit & { credits: CreatorWorkCredit[] }>();
   for (const credit of credits) {
     const current = grouped.get(credit.workId);
@@ -291,26 +295,11 @@ export async function getCreatorForAdminEdit(
   runtime: AppRuntime,
   id: number,
 ): Promise<AdminCreatorEdit | null> {
-  const database = getD1(runtime);
-  const [creatorResult, aliasesResult] = await database.batch([
-    database
-      .prepare(
-        `${summarySql()},c.created_at,c.updated_at FROM creators c WHERE c.id=? LIMIT 1`,
-      )
-      .bind(id),
-    database
-      .prepare(
-        `SELECT name FROM creator_aliases WHERE creator_id=? ORDER BY name`,
-      )
-      .bind(id),
-  ]);
-  const row = (creatorResult.results?.[0] ?? null) as CreatorRow | null;
+  const { row, aliases } = await creatorProfile(runtime, id, false);
   if (!row || !row.created_at || !row.updated_at) return null;
   return {
     ...mapSummary(row),
-    aliases: (aliasesResult.results ?? []).map((alias) =>
-      String((alias as { name: string }).name),
-    ),
+    aliases,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     extra: parseExtra(row.extra_json),
@@ -442,7 +431,7 @@ async function listCredits(
   pagination?: { page: number; pageSize: number; sort: WorkCreditSort; condition?: CreditCondition },
 ): Promise<CreatorWorkCredit[]> {
   const order = workCreditOrder[pagination?.sort ?? "release"];
-  const status = includeNonPublic ? "1=1" : "w.id IN (SELECT id FROM member_works)";
+  const source = includeNonPublic ? "works" : "member_works";
   const rows = await getD1(runtime)
     .prepare(
       `SELECT w.id AS work_id,w.audience,
@@ -471,15 +460,12 @@ async function listCredits(
           ) AS cover_blob_sha256,
           w.status
        FROM work_staff ws
-       JOIN works w ON w.id = ws.work_id
+       CROSS JOIN ${pagination ? "works" : source} w ON w.id = ws.work_id
        WHERE ws.creator_id = ?
-         AND ${status}
          ${pagination ? `AND w.id IN (
-           SELECT w.id FROM works w
-           WHERE ${status} AND EXISTS (
-             SELECT 1 FROM work_staff staff WHERE staff.work_id=w.id AND staff.creator_id=?
-           )
-           ${pagination.condition?.sql ?? ""}
+           SELECT w.id FROM (SELECT DISTINCT work_id FROM work_staff WHERE creator_id=?) credit
+           CROSS JOIN ${source} w ON w.id=credit.work_id
+           WHERE 1=1${pagination.condition?.sql ?? ""}
            ORDER BY ${order}
            LIMIT ? OFFSET ?
          )` : ""}

@@ -122,8 +122,8 @@ export async function initializeLibrary(
       .prepare(
         `INSERT INTO user_face_emojis(user_id,emoji_id,touched_at,position)
       SELECT ?,d.emoji_id,1,d.position FROM default_face_emojis d
-      JOIN available_face_emojis a ON a.id=d.emoji_id
       WHERE NOT EXISTS(SELECT 1 FROM user_emoji_library_state WHERE user_id=?)
+      AND EXISTS(SELECT 1 FROM available_face_emojis a WHERE a.id=d.emoji_id)
       AND NOT EXISTS(SELECT 1 FROM user_face_emojis mine WHERE mine.user_id=? AND mine.emoji_id=d.emoji_id)`,
       )
       .bind(userId, userId, userId),

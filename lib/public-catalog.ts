@@ -29,6 +29,22 @@ export type PublicCatalog = {
 
 const hotFields = { views: "viewCount", players: "playerCount", comments: "commentCount", favorites: "favoriteCount" } as const;
 
+// Only join projections from the same revision. Never mutate a cached public entry.
+export function mergeMemberCatalog(base: PublicCatalog, delta: PublicCatalog, titleIds?: number[], counts?: CatalogCounts): PublicCatalog {
+  if (!delta.works.length) return base;
+  const order = titleIds && new Map(titleIds.map((id, index) => [id, index]));
+  const works = [...base.works, ...delta.works.filter(work => !counts || counts[work.card.id])];
+  works.sort((a, b) => b.card.id - a.card.id);
+  return {
+    revision: base.revision,
+    works: order ? works.map(work => ({ ...work, titleOrder: order.get(work.card.id)! })) : works,
+    genres: { ...base.genres, ...delta.genres },
+    characters: { ...base.characters, ...delta.characters },
+    characterOriginalNames: { ...base.characterOriginalNames, ...delta.characterOriginalNames },
+    uploaders: { ...base.uploaders, ...delta.uploaders },
+  };
+}
+
 export function catalogMatches(catalog: PublicCatalog, query: LibraryQuery) {
   const { filters } = query;
   const tag = tagNameKey(query.tag);

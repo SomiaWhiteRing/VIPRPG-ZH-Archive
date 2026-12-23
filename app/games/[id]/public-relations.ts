@@ -10,7 +10,10 @@ export function publicRelationLabel(type: string, locale: UiLocale) {
   return relationLabel(type, locale);
 }
 
-export function getPublicRelationCards(work: GameWorkDetail, locale: UiLocale) {
+export function getPublicRelationCards(
+  work: Pick<GameWorkDetail, "id" | "translations" | "parallelTranslations" | "relations">,
+  locale: UiLocale,
+) {
   const relatedTranslations = dedupeTranslations([
     ...work.translations,
     ...work.parallelTranslations,

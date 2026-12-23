@@ -1,5 +1,5 @@
 import { workTitle } from "@/lib/i18n/content-names";
-import { getGameWorkDetail, getPublicGameWorkSummaries } from "@/app/.server/db/game-library";
+import { getGameWorkRelations, getPublicGameWorkSummaries } from "@/app/.server/db/game-library";
 import { throwNotFound } from "@/app/.server/http/page-response";
 import { parsePositiveId } from "@/app/.server/http/request";
 import { runtimeContext } from "@/app/.server/router-context";
@@ -9,7 +9,7 @@ import { getPublicRelationCards } from "../public-relations";
 export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
   const workId = parsePositiveId(args.params.id ?? "", "work id");
-  const work = await getGameWorkDetail(runtime, workId);
+  const work = await getGameWorkRelations(runtime, workId, "readable");
   if (!work) throwNotFound();
 
   const relations = getPublicRelationCards(work, runtime.uiLocale);

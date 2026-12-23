@@ -47,6 +47,7 @@
 
 ## 研究资料与人工笔记
 
+- [数据库查询审计与重构方案](./research/database-query-optimization-2026-12-23.md)及[实施与前后实测](./research/database-query-implementation-2026-12-23.md)（2026-12-23）记录正式库基线、分批改动和隔离对照
 - [资源栏目与工具更新托管开发分析](./research/download-center-development-analysis.md)：设计取舍、包体测量与客户端接入的研究依据；现行功能见资源契约
 - [Kai 与 Windy 包体压缩分析](./research/tool-package-size-analysis.md)：原生库压缩与 RTP 内容去重的测量、实现取舍及已发布包体结果
 - [角色历史游戏分析](./research/character-history-game-analysis.md)：已完成的提取与比较，保留待核实的资料接入候选

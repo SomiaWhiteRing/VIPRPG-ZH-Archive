@@ -40,39 +40,38 @@ export async function getCreditWorkFilters(db: D1Database, subject: CreditSubjec
     const others = { ...filters };
     delete others[key];
     const rest = workCondition(subject, id, others);
-    let joins: string;
-    let value: string;
-    let label: string;
-    let aliases = "''";
-    const whereBinds: (number | string)[] = [];
-    let extra = "1=1";
+    const order = `${membership ? "" : "count DESC,"}label COLLATE NOCASE,value`;
+    const workIds = membership ? ",json_group_array(DISTINCT w.id) AS workIds" : "";
     if (key === "character") {
-      joins = "JOIN work_characters a ON a.work_id=w.id JOIN characters ch ON ch.id=a.character_id";
-      extra = "a.spoiler_level=0";
-      value = "CAST(ch.id AS TEXT)";
-      label = "ch.primary_name";
-      aliases = "COALESCE((SELECT group_concat(name,' ') FROM character_aliases WHERE character_id=ch.id),'') || ' ' || ch.original_name";
-    } else {
-      joins = "JOIN work_staff s ON s.work_id=w.id JOIN creators p ON p.id=s.creator_id";
-      extra = "p.public_at IS NOT NULL";
-      value = key === "job" ? staffJob : "CAST(p.id AS TEXT)";
-      label = key === "job" ? staffJob : "p.name";
-      if (key === "creator") aliases = "(SELECT group_concat(name,' ') FROM creator_aliases WHERE creator_id=p.id)";
-      if (isCharacter) {
-        extra += " AND s.role_key='author'";
-      } else {
-        extra += key === "job" ? " AND s.creator_id=?" : " AND s.creator_id<>?";
-        whereBinds.push(id);
-      }
+      // Evaluate the other filters once per work, then fetch names once per character.
+      // Keep non-matches in the group so a selected option can still show zero.
+      return db.prepare(`${scopeCte}, candidates AS MATERIALIZED (
+          SELECT w.id,(1=1${rest.sql}) AS matched
+          FROM scope CROSS JOIN ${membership ?? "member_works"} w ON w.id=scope.work_id
+        ), totals AS (
+          SELECT a.character_id,COUNT(DISTINCT w.id) FILTER (WHERE w.matched) AS count${workIds}
+          FROM candidates w CROSS JOIN work_characters a ON a.work_id=w.id
+          WHERE a.spoiler_level=0 GROUP BY a.character_id
+        )
+        SELECT CAST(ch.id AS TEXT) AS value,ch.primary_name AS label,ch.original_name AS originalName,
+          COALESCE((SELECT group_concat(name,' ') FROM character_aliases WHERE character_id=ch.id),'') || ' ' || ch.original_name AS aliases,
+          totals.count${membership ? ",totals.workIds" : ""}
+        FROM totals JOIN characters ch ON ch.id=totals.character_id
+        WHERE totals.count>0 OR CAST(ch.id AS TEXT)=? ORDER BY ${order}`)
+        .bind(id, ...rest.binds, filters[key] ?? "");
     }
+    const value = key === "job" ? staffJob : "CAST(p.id AS TEXT)";
+    const label = key === "job" ? staffJob : "p.name";
+    const aliases = key === "creator" ? "(SELECT group_concat(name,' ') FROM creator_aliases WHERE creator_id=p.id)" : "''";
+    const extra = isCharacter ? "s.role_key='author'" : key === "job" ? "s.creator_id=?" : "s.creator_id<>?";
     const matched = rest.sql ? `CASE WHEN 1=1${rest.sql} THEN w.id END` : "w.id";
     return db.prepare(`${scopeCte}
-      SELECT ${value} AS value,${label} AS label,${key === "character" ? "ch.original_name AS originalName," : ""}COALESCE(${aliases},'') AS aliases,COUNT(DISTINCT ${matched}) AS count
-        ${membership ? ",json_group_array(DISTINCT w.id) AS workIds" : ""}
-      FROM scope CROSS JOIN ${membership ?? "member_works"} w ON w.id=scope.work_id ${joins}
-      WHERE ${extra}
-      GROUP BY value HAVING count>0 OR value=? ORDER BY ${membership ? "" : "count DESC,"}label COLLATE NOCASE,value`)
-      .bind(id, ...rest.binds, ...whereBinds, filters[key] ?? "");
+      SELECT ${value} AS value,${label} AS label,COALESCE(${aliases},'') AS aliases,COUNT(DISTINCT ${matched}) AS count${workIds}
+      FROM scope CROSS JOIN ${membership ?? "member_works"} w ON w.id=scope.work_id
+      JOIN work_staff s ON s.work_id=w.id JOIN creators p ON p.id=s.creator_id
+      WHERE p.public_at IS NOT NULL AND ${extra}
+      GROUP BY value HAVING count>0 OR value=? ORDER BY ${order}`)
+      .bind(id, ...rest.binds, ...(isCharacter ? [] : [id]), filters[key] ?? "");
   });
   if (condition.sql) {
     statements.push(

@@ -524,17 +524,21 @@ export async function getWorkRelationEditorCapabilities(
     ? await getD1(runtime)
         .prepare(`SELECT
           EXISTS(SELECT 1 FROM work_uploaders WHERE work_id=w.id AND user_id=?) AS is_uploader,
-          w.id IN (SELECT id FROM public_works) AS is_public
+          (w.status='published' AND w.audience='public') AS is_public
           FROM works w WHERE w.id=?`)
         .bind(actor.id, workId)
         .first<{ is_uploader: number; is_public: number }>()
     : null;
-  const capabilities = getRelationEditorCapabilities(actor, work?.is_uploader === 1);
+  return workRelationCapabilities(actor, work?.is_uploader === 1, work?.is_public === 1);
+}
+
+export function workRelationCapabilities(actor: ArchiveUser | null, isUploader: boolean, isPublic: boolean): RelationEditorCapabilities {
+  const capabilities = getRelationEditorCapabilities(actor, isUploader);
   return {
     ...capabilities,
-    canCreateRelation: capabilities.canCreateRelation && work?.is_public === 1,
-    canCreateTranslation: capabilities.canCreateTranslation && work?.is_public === 1,
-    canUpdate: capabilities.canUpdate && work?.is_public === 1,
+    canCreateRelation: capabilities.canCreateRelation && isPublic,
+    canCreateTranslation: capabilities.canCreateTranslation && isPublic,
+    canUpdate: capabilities.canUpdate && isPublic,
   };
 }
 

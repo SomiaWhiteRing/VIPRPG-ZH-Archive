@@ -17,11 +17,7 @@ export async function getCurrentWorkNetplaySlots(runtime: AppRuntime, workId: nu
   return (await loadNetplayArchiveConfig(runtime, row.manifest_sha256, row.config_json))?.netplaySlots ?? [];
 }
 
-export async function loadNetplayArchiveConfig(runtime: AppRuntime, hash: string, cached?: string | null) {
-  if (cached === undefined) {
-    cached = await runtime.db.prepare("SELECT config_json FROM verified_web_configs WHERE manifest_sha256=?")
-      .bind(hash).first<string>("config_json");
-  }
+export async function loadNetplayArchiveConfig(runtime: AppRuntime, hash: string, cached: string | null) {
   if (cached !== null) {
     const value: unknown = JSON.parse(cached);
     return value ? parseEasyRpgConfig(value) : undefined;
@@ -29,10 +25,15 @@ export async function loadNetplayArchiveConfig(runtime: AppRuntime, hash: string
   return (await loadManifest(getArchiveBucket(runtime), hash)).archiveVersion.easyRpg;
 }
 
+export type NetplayBinding = { slot_key: string; id: number; external_endpoint: string | null };
+
+export const netplayBindingsSql = `(SELECT json_group_array(json_object('slot_key',b.slot_key,'id',ns.id,'external_endpoint',ns.external_endpoint))
+  FROM work_netplay_slot_bindings b JOIN netplay_spaces ns ON ns.id=b.space_id WHERE b.work_id=w.id)`;
+
 export async function getWorkNetplayBindings(runtime: AppRuntime, workId: number) {
   const { results } = await runtime.db.prepare(`SELECT b.slot_key, s.id, s.external_endpoint
     FROM work_netplay_slot_bindings b JOIN netplay_spaces s ON s.id=b.space_id WHERE b.work_id=?`)
-    .bind(workId).all<{ slot_key: string; id: number; external_endpoint: string | null }>();
+    .bind(workId).all<NetplayBinding>();
   return results;
 }
 

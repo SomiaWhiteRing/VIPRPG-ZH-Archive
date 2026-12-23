@@ -38,7 +38,8 @@ export async function readPublicCharacter(
       `SELECT ch.id,ch.primary_name AS primaryName,
     ch.original_name AS originalName,ch.description,${CHARACTER_PORTRAIT_COLUMNS},
     (SELECT COUNT(DISTINCT wc.work_id) FROM work_characters wc
-      WHERE wc.character_id=ch.id AND wc.work_id IN (SELECT id FROM member_works)) AS workCount
+      JOIN member_works visible ON visible.id=wc.work_id
+      WHERE wc.character_id=ch.id) AS workCount
     FROM characters ch ${DEFAULT_CHARACTER_PORTRAIT_JOINS}
       AND ${PUBLIC_CHARACTER_PORTRAIT_CONDITION}
     WHERE ch.id=? LIMIT 1`,
@@ -65,7 +66,7 @@ export async function getPublicCharacterDetail(
   if (!character) return null;
   const db = getD1(runtime);
 
-  const [aliases, sources, categories, memberships, works, faces, materials] =
+  const [aliases, sources, paths, faces, materials, works] =
     await db.batch([
       db
         .prepare(
@@ -77,15 +78,17 @@ export async function getPublicCharacterDetail(
           "SELECT url FROM character_sources WHERE character_id=? ORDER BY sort_order,url",
         )
         .bind(id),
-      db.prepare(
-        "SELECT id,parent_id AS parentId,label,original_name AS originalName FROM character_categories",
-      ),
-      db
-        .prepare(
-          "SELECT category_id AS categoryId FROM character_category_memberships WHERE character_id=? ORDER BY category_id",
+      // Keep direct memberships separate from ancestors shared by several paths.
+      db.prepare(`WITH RECURSIVE direct(id) AS (
+          SELECT category_id FROM character_category_memberships WHERE character_id=?
+        ), lineage(id) AS (
+          SELECT id FROM direct
+          UNION SELECT c.parent_id FROM lineage p JOIN character_categories c ON c.id=p.id
+          WHERE c.parent_id IS NOT NULL
         )
-        .bind(id),
-      characterWorksStatement(db, id, 5, 0),
+        SELECT c.id,c.parent_id AS parentId,c.label,c.original_name AS originalName,
+          c.id IN (SELECT id FROM direct) AS assigned
+        FROM lineage p CROSS JOIN character_categories c ON c.id=p.id ORDER BY c.id`).bind(id),
       db
         .prepare(
           `SELECT 'faceset:' || fs.id AS id,'faceset' AS kind,fs.blob_sha256 AS blobSha256,fs.width_px AS width,fs.height_px AS height
@@ -104,24 +107,20 @@ export async function getPublicCharacterDetail(
       ORDER BY m.kind,binding.sort_order IS NULL,binding.sort_order,m.id`,
         )
         .bind(id),
+      ...(character.workCount ? [characterWorksStatement(db, id, 5, 0)] : []),
     ]);
+  const categories = paths.results as (Pick<CharacterCategory, "id" | "parentId" | "label" | "originalName"> & { assigned: number })[];
   return {
     ...character,
     aliases: aliases.results as CharacterAliasSuggestion[],
     sourceUrls: (sources.results as { url: string }[]).map(
       (source) => source.url,
     ),
-    categories: (memberships.results as { categoryId: string }[]).map(
-      (membership) => ({
-        id: membership.categoryId,
-        path: characterNodePath(
-          categories.results as CharacterCategory[],
-          membership.categoryId,
-          runtime.uiLocale,
-        ),
-      }),
-    ),
-    works: groupCharacterWorks(works.results as CharacterWorkCredit[]),
+    categories: categories.filter(category => category.assigned).map(category => ({
+      id: category.id,
+      path: characterNodePath(categories, category.id, runtime.uiLocale),
+    })),
+    works: groupCharacterWorks((works?.results ?? []) as CharacterWorkCredit[]),
     materials: [...faces.results, ...materials.results] as CharacterMaterial[],
   };
 }
@@ -140,6 +139,7 @@ export async function browsePublicCharacterWorks(
   const page = Number.isFinite(input.page)
     ? Math.max(1, Math.min(Math.max(1, Math.ceil(total / pageSize)), Math.floor(input.page)))
     : 1;
+  if (!total) return { character, items: [], facets, total, page, pageSize };
   const credits = await characterWorksStatement(
     getD1(runtime), id, pageSize, (page - 1) * pageSize, input.sort, condition,
   ).all<CharacterWorkCredit>();
@@ -169,11 +169,9 @@ function characterWorksStatement(
        WHERE wma.work_id=w.id AND wma.role='cover' ORDER BY wma.sort_order LIMIT 1) AS coverBlobSha256
       FROM work_characters wc JOIN works w ON w.id=wc.work_id
       WHERE wc.character_id=? AND w.id IN (
-        SELECT w.id FROM works w
-        WHERE w.id IN (SELECT id FROM member_works) AND EXISTS (
-          SELECT 1 FROM work_characters credit WHERE credit.work_id=w.id AND credit.character_id=?
-        )
-        ${condition?.sql ?? ""}
+        SELECT w.id FROM (SELECT DISTINCT work_id FROM work_characters WHERE character_id=?) credit
+        CROSS JOIN member_works w ON w.id=credit.work_id
+        WHERE 1=1${condition?.sql ?? ""}
         ORDER BY ${order}
         LIMIT ? OFFSET ?
       )

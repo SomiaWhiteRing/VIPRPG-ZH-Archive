@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useRevalidator } from "react-router";
 import { libraryQuery } from "@/lib/library-query";
-import { catalogMatches, catalogPage, catalogUsesCounts, type CatalogCounts, type PublicCatalog } from "@/lib/public-catalog";
+import { catalogMatches, catalogPage, catalogUsesCounts, mergeMemberCatalog, type CatalogCounts, type PublicCatalog } from "@/lib/public-catalog";
 import { readJsonResponse, requestJsonValue, requestResponse } from "@/lib/ui/api-response";
 
 let cached: PublicCatalog | undefined;
@@ -25,15 +25,7 @@ export async function readNavigationCatalog(request: Request, route: "games" | "
     // the private route loader. Never pair public and member fields across revisions.
     if (delta.catalog.revision !== publicData.revision) return null;
     memberCounts = delta.counts;
-    if (delta.catalog.works.length) {
-      const order = new Map(delta.titleIds.map((id, index) => [id, index]));
-      const works = [...publicData.works, ...delta.catalog.works.filter(work => memberCounts[work.card.id])]
-        .map(work => ({ ...work, titleOrder: order.get(work.card.id)! })).sort((a, b) => b.card.id - a.card.id);
-      catalog = { revision: publicData.revision, works, genres: { ...publicData.genres, ...delta.catalog.genres },
-        characters: { ...publicData.characters, ...delta.catalog.characters },
-        characterOriginalNames: { ...publicData.characterOriginalNames, ...delta.catalog.characterOriginalNames },
-        uploaders: { ...publicData.uploaders, ...delta.catalog.uploaders } };
-    }
+    catalog = mergeMemberCatalog(publicData, delta.catalog, delta.titleIds, memberCounts);
   }
   return { catalog, memberCounts, member: response.headers.get("X-Catalog-Member") === "1" };
 }
@@ -46,7 +38,15 @@ export async function loadCatalogNavigation(request: Request, route: "games" | "
   const query = libraryQuery(Object.fromEntries([...new Set(params.keys())].map(name => [name, params.get(name)!])));
   const matches = catalogMatches(catalog, query);
   const ranked = catalogUsesCounts(query.sort);
-  const counts = ranked && matches.length ? { ...await requestJsonValue<CatalogCounts>("/api/catalog/counts", { signal: request.signal }), ...memberCounts } : memberCounts;
+  // Rank all matching entries. Member counts arrived with the private delta.
+  const publicIds = ranked ? matches.map(work => work.card.id).filter(id => !memberCounts[id]) : [];
+  const counts = publicIds.length ? {
+    ...await requestJsonValue<CatalogCounts>(
+      publicIds.length <= 20 ? `/api/catalog/counts?ids=${publicIds.join(",")}` : "/api/catalog/counts",
+      { signal: request.signal },
+    ),
+    ...memberCounts,
+  } : memberCounts;
   const data = catalogPage(catalog, ranked ? matches.filter(work => counts[work.card.id]) : matches, query, counts);
   const fillCountIds = ranked ? [] : data.works.map(work => work.id).filter(id => !memberCounts[id]);
   return { data, fillCountIds };

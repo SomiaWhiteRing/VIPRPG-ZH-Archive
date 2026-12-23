@@ -1,6 +1,8 @@
 import { characterNameSql, workTitleSql } from "./content-names";
 import { timelineStatement } from "@/app/.server/db/timeline";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
+import type { WorkCommunitySummary } from "@/lib/dto/db/work-community";
+import { mapWebPlayArchive, webPlayArchiveStatement, type ArchiveDownloadRecord, type DownloadRow } from "./archive-downloads";
 import { listedWorksSource, workReadCondition } from "@/app/.server/db/work-visibility";
 import { constrainWorkVisibility, legacyWorkVisibilityInput, parseWorkVisibility, workStatusFromLegacyInput, workVisibilityFormInput, type WorkAudience, type WorkVisibilityInput } from "@/lib/work-visibility";
 import { parseWorkGenre } from "@/app/.server/http/work-genre";
@@ -267,7 +269,7 @@ export async function listHomeGameWorks(runtime: AppRuntime) {
     gameWorksListStatement(db, { limit: 4, isOriginal: true, homeOnly: true, workSource }, columns),
     randomGameWorksStatement(db, columns, workSource, draw),
     db.prepare(`WITH picked AS MATERIALIZED (
-        SELECT w.id,${draw} AS draw FROM home_recommendations r JOIN ${workSource} w ON w.id=r.work_id
+        SELECT w.id,${draw} AS draw FROM home_recommendations r CROSS JOIN ${workSource} w ON w.id=r.work_id
         WHERE w.show_on_home=1 ORDER BY draw LIMIT 4
       )
       SELECT ${columns} FROM picked JOIN works w ON w.id=picked.id
@@ -291,17 +293,16 @@ export async function listRandomGameWorks(runtime: AppRuntime): Promise<GameCard
   return hydrateCards(runtime, rows.results);
 }
 
-function randomGameWorksStatement(db: D1Database, columns: string, workSource: Filters["workSource"], draw = "RANDOM()") {
-  const { where, binds } = buildWhere({ homeOnly: true, workSource });
+function randomGameWorksStatement(db: D1Database, columns: string, workSource: NonNullable<Filters["workSource"]>, draw = "RANDOM()") {
   return db.prepare(
     `SELECT ${columns}
      FROM works w
      LEFT JOIN archive_versions av
        ON av.work_id=w.id AND av.status='published' AND av.is_current=1
-     WHERE w.id IN (SELECT w.id FROM works w WHERE ${where} ORDER BY ${draw} LIMIT 4)
+     WHERE w.id IN (SELECT w.id FROM ${workSource} w WHERE w.show_on_home=1 ORDER BY ${draw} LIMIT 4)
      GROUP BY w.id
      ORDER BY ${draw}`,
-  ).bind(...binds);
+  );
 }
 
 
@@ -544,18 +545,26 @@ export async function getGameWorkDetail(
   runtime: AppRuntime,
   id: number,
   purpose: "detail" | "play" = "detail",
-): Promise<GameWorkDetail | null> {
-  const access = workReadCondition(await getCurrentUser(runtime));
+): Promise<{ work: GameWorkDetail; community: WorkCommunitySummary; isUploader: boolean; playRecord: ArchiveDownloadRecord | null } | null> {
+  const user = await getCurrentUser(runtime);
+  const access = workReadCondition(user);
   const row = await getD1(runtime)
     .prepare(
-      `SELECT ${summarySql()}, w.extra_json FROM works w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 WHERE w.id=? AND ${access.sql} GROUP BY w.id LIMIT 1`,
+      `SELECT ${summarySql()}, w.extra_json,
+        ${user ? `EXISTS(SELECT 1 FROM work_uploaders wu WHERE wu.work_id=w.id AND wu.user_id=?) AS is_uploader,
+          EXISTS(SELECT 1 FROM user_work_entries e WHERE e.work_id=w.id AND e.user_id=? AND e.favorited_at IS NOT NULL) AS favorited`
+          : "0 AS is_uploader,0 AS favorited"}
+       FROM works w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1
+       WHERE w.id=? AND ${access.sql} GROUP BY w.id LIMIT 1`,
     )
-    .bind(id, ...access.binds)
-    .first<SummaryRow & { extra_json: string }>();
+    .bind(...(user ? [user.id, user.id] : []), id, ...access.binds)
+    .first<SummaryRow & { extra_json: string; is_uploader: number; favorited: number }>();
   if (!row) return null;
   if (row.status === "published" && row.audience === "public") runtime.memo.set(`public-target:work:${row.id}`, true);
   const [collections, playerSize, counts, plays] = await Promise.all([
-    loadWorkCollections(runtime, row.id, purpose),
+    loadWorkCollections(runtime, row.id, purpose === "play"
+      ? webPlayArchiveStatement(runtime.db, { workId: row.id }, user, true)
+      : undefined),
     sharedPlayerSize(runtime, [row]),
     viewCounts(runtime, "work", [row.id]),
     viewCounts(runtime, "play", [row.id], { [row.id]: row.legacy_player_count }),
@@ -577,37 +586,31 @@ export async function getGameWorkDetail(
     counts[row.id],
     plays[row.id],
   );
-  runtime.memo.set(`work-stats:${row.id}`, {
+  const community = {
     viewCount: summary.viewCount,
     playerCount: summary.playerCount,
     commentCount: summary.commentCount,
     favoriteCount: summary.favoriteCount,
-  });
-  const originalId =
-    collections.translations.find((item) => item.role === "original")?.workId ??
-    (collections.translations.some((item) => item.role === "translation")
-      ? row.id
-      : null);
-  return {
+    favoritedByMe: row.favorited === 1,
+  };
+  const extra = JSON.parse(row.extra_json);
+  const work: GameWorkDetail = {
     ...summary,
     audience: row.audience,
     showOnHome: row.show_on_home === 1,
     maintainers,
-    moreInfo: normalizeWorkMoreInfo(JSON.parse(row.extra_json).moreInfo),
-    referenceDuration: normalizeWorkReferenceDuration(JSON.parse(row.extra_json).referenceDuration) ?? null,
-    usesUnsupportedManiac:
-      row.engine_family === "rpg_maker_2003_maniac" &&
-      JSON.parse(row.extra_json).usesUnsupportedManiac === true,
+    moreInfo: normalizeWorkMoreInfo(extra.moreInfo),
+    referenceDuration: normalizeWorkReferenceDuration(extra.referenceDuration) ?? null,
+    usesUnsupportedManiac: row.engine_family === "rpg_maker_2003_maniac" && extra.usesUnsupportedManiac === true,
     aliases: collections.aliases,
     media: collections.media,
     externalLinks: collections.links,
     archiveVersions: collections.archives,
     relations: collections.relations,
     translations: collections.translations,
-    parallelTranslations: originalId
-      ? await listTranslations(runtime, originalId)
-      : [],
+    parallelTranslations: await parallelTranslations(getD1(runtime), row.id, collections.translations),
   };
+  return { work, community, isUploader: row.is_uploader === 1, playRecord: collections.playRecord };
 }
 type WorkRelationCardRow = {
   id: number;
@@ -654,23 +657,29 @@ function workRelationsStatement(database: D1Database, workId: number) {
     )
     .bind(workId);
 }
-export async function getGameWorkRelations(runtime: AppRuntime, id: number, includeNonPublic = false) {
+type WorkHeader = Pick<GameWorkDetail, "id" | "originalTitle" | "chineseTitle" | "language">;
+const headerColumns = "w.id,w.original_title AS originalTitle,w.chinese_title AS chineseTitle,w.language";
+
+export async function getReadableWorkHeader(runtime: AppRuntime, id: number) {
+  const access = workReadCondition(await getCurrentUser(runtime));
+  return getD1(runtime).prepare(`SELECT ${headerColumns} FROM works w WHERE w.id=? AND ${access.sql}`)
+    .bind(id, ...access.binds).first<WorkHeader>();
+}
+
+export async function getGameWorkRelations(runtime: AppRuntime, id: number, scope: "public" | "all" | "readable" = "public") {
   const db = getD1(runtime);
-  const work = await db.prepare(
-    `SELECT id,original_title AS originalTitle,chinese_title AS chineseTitle,language FROM ${includeNonPublic ? "works" : "public_works"} WHERE id=?`,
-  ).bind(id).first<{ id: number; originalTitle: string; chineseTitle: string | null; language: string }>();
+  const work = scope === "readable"
+    ? await getReadableWorkHeader(runtime, id)
+    : await db.prepare(`SELECT ${headerColumns} FROM ${scope === "all" ? "works" : "public_works"} w WHERE w.id=?`)
+        .bind(id).first<WorkHeader>();
   if (!work) return null;
-  const [relations, translations] = await Promise.all([
-    workRelationsStatement(db, id).all<WorkRelationCardRow>(),
-    listTranslations(runtime, id),
-  ]);
-  const originalId = translations.find((item) => item.role === "original")?.workId
-    ?? (translations.some((item) => item.role === "translation") ? id : null);
+  const [relations, translated] = await db.batch([workRelationsStatement(db, id), translationsStatement(db, id)]);
+  const translations = translationRows(translated);
   return {
     ...work,
-    relations: relations.results.map(mapWorkRelationRow),
+    relations: batchRows<WorkRelationCardRow>(relations).map(mapWorkRelationRow),
     translations,
-    parallelTranslations: originalId === id ? translations : originalId ? await listTranslations(runtime, originalId) : [],
+    parallelTranslations: await parallelTranslations(db, id, translations),
   };
 }
 export async function searchEditableWorksForAdmin(
@@ -741,11 +750,6 @@ export async function getWorkForAdminEdit(
     }>();
   if (!row) return null;
   const collections = await loadWorkCollections(runtime, workId);
-  const originalId =
-    collections.translations.find((item) => item.role === "original")?.workId ??
-    (collections.translations.some((item) => item.role === "translation")
-      ? row.id
-      : null);
   return {
     id: row.id,
     originalTitle: row.original_title,
@@ -775,9 +779,7 @@ export async function getWorkForAdminEdit(
     media: collections.media,
     outgoingRelations: collections.relations,
     translations: collections.translations,
-    parallelTranslations: originalId
-      ? await listTranslations(runtime, originalId)
-      : [],
+    parallelTranslations: await parallelTranslations(getD1(runtime), row.id, collections.translations),
     externalLinks: collections.links,
     currentArchive: row.current_archive_id === null ? null : {
       id: row.current_archive_id,
@@ -2028,6 +2030,7 @@ function groupRowsByWork<TRow extends { work_id: number }, TValue>(
 }
 
 type WorkCollections = {
+  playRecord: ArchiveDownloadRecord | null;
   aliases: string[];
   tags: GameTag[];
   characters: GameCharacter[];
@@ -2039,85 +2042,23 @@ type WorkCollections = {
   translations: GameTranslationRelation[];
 };
 
-async function loadWorkCollections(
-  runtime: AppRuntime,
-  workId: number,
-  purpose: "detail" | "play" = "detail",
-): Promise<WorkCollections> {
-  const database = getD1(runtime);
-  const statements = [
-    database
-      .prepare(`SELECT title FROM work_titles WHERE work_id=? ORDER BY id`)
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT t.name,t.namespace
-         FROM work_tags wt JOIN tags t ON t.name=wt.tag_name
-         WHERE wt.work_id=? ORDER BY wt.sort_order,t.name`,
-      )
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT c.id,c.primary_name,c.original_name,wc.display_name,wc.role_key,wc.spoiler_level,wc.sort_order,wc.notes,
-                ${CHARACTER_PORTRAIT_COLUMNS},override_sheet.blob_sha256 AS override_blob_sha256,
-                override_ref.cell_row AS override_cell_row,override_ref.cell_column AS override_cell_column
-         FROM work_characters wc JOIN characters c ON c.id=wc.character_id
-         ${WORK_CHARACTER_PORTRAIT_JOINS}
-         LEFT JOIN character_portrait_refs override_ref ON override_ref.id=wc.portrait_ref_id
-         LEFT JOIN face_sheets override_sheet ON override_sheet.id=override_ref.face_sheet_id
-          WHERE wc.work_id=? ORDER BY wc.sort_order,wc.id`,
-      )
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT c.id,c.name,ws.display_name,c.links_json,ws.role_key,ws.role_label,ws.notes
-         FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
-         WHERE ws.work_id=? ORDER BY ws.sort_order,c.name`,
-      )
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT ma.blob_sha256,wma.role,ma.title,ma.alt_text,wma.sort_order
-         FROM work_media_assets wma JOIN media_assets ma ON ma.id=wma.media_asset_id
-         WHERE wma.work_id=? ORDER BY (wma.role='cover') DESC,wma.sort_order,wma.media_asset_id`,
-      )
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT id,label,url,link_type FROM work_external_links WHERE work_id=? ORDER BY id`,
-      )
-      .bind(workId),
-    database
-      .prepare(
-        `SELECT av.id,av.manifest_sha256,w.language,av.is_current,av.total_files,av.total_size_bytes,av.source_url,
-                av.uses_shared_player,av.embedded_player_size_bytes,av.web_play_file_count,av.web_play_size_bytes,
-                av.estimated_r2_get_count,av.published_at,av.uploader_id,u.display_name AS uploader_name,
-                u.avatar_blob_sha256 AS uploader_avatar_blob_sha256
-         FROM archive_versions av
-         JOIN works w ON w.id=av.work_id
-         LEFT JOIN users u ON u.id=av.uploader_id
-         WHERE av.work_id=? AND av.status='published' AND av.is_current=1
-         ORDER BY av.id DESC`,
-      )
-      .bind(workId),
-    workRelationsStatement(database, workId),
-    database
-      .prepare(
-        `SELECT tr.id,tr.target_role AS role,tr.created_by_user_id,
-                 w.id AS work_id,COALESCE(w.chinese_title,w.original_title) AS title,
-                 w.original_title,w.chinese_title,w.original_release_date,
-                 w.engine_family,w.language,${RELATED_COVER_SQL}
-          FROM translation_relations tr JOIN works w ON w.id=tr.target_work_id
-          WHERE tr.source_work_id=? AND EXISTS (SELECT 1 FROM public_works pw WHERE pw.id=w.id)
-          ORDER BY CASE tr.target_role WHEN 'original' THEN 0 ELSE 1 END,title,w.id,tr.id`,
-      )
-      .bind(workId),
-  ];
-  // The player sidebar displays aliases, staff and the current archive. Do not load other detail-page collections.
-  const selected = purpose === "play" ? [0, 3, 6] : statements.map((_, index) => index);
-  const batch = await database.batch(selected.map(index => statements[index]));
-  const results = Object.fromEntries(selected.map((index, position) => [index, batch[position]]));
-  const characters = batchRows<
+function workCharactersStatement(database: D1Database, workId: number) {
+  return database
+    .prepare(
+      `SELECT c.id,c.primary_name,c.original_name,wc.display_name,wc.role_key,wc.spoiler_level,wc.sort_order,wc.notes,
+              ${CHARACTER_PORTRAIT_COLUMNS},override_sheet.blob_sha256 AS override_blob_sha256,
+              override_ref.cell_row AS override_cell_row,override_ref.cell_column AS override_cell_column
+       FROM work_characters wc JOIN characters c ON c.id=wc.character_id
+       ${WORK_CHARACTER_PORTRAIT_JOINS}
+       LEFT JOIN character_portrait_refs override_ref ON override_ref.id=wc.portrait_ref_id
+       LEFT JOIN face_sheets override_sheet ON override_sheet.id=override_ref.face_sheet_id
+        WHERE wc.work_id=? ORDER BY wc.sort_order,wc.id`,
+    )
+    .bind(workId);
+}
+
+function workCharacters(result: D1Result | undefined): GameCharacter[] {
+  return batchRows<
     CharacterPortraitRow & {
       id: number;
       primary_name: string;
@@ -2131,7 +2072,7 @@ async function loadWorkCollections(
       sort_order: number | null;
       notes: string | null;
     }
-  >(results[2]).map((row) => ({
+  >(result).map((row) => ({
     id: row.id,
     primaryName: row.primary_name,
     originalName: row.original_name,
@@ -2143,6 +2084,71 @@ async function loadWorkCollections(
     sortOrder: row.sort_order,
     notes: row.notes,
   }));
+}
+
+export async function getGameWorkCharacters(runtime: AppRuntime, id: number) {
+  const work = await getReadableWorkHeader(runtime, id);
+  if (!work) return null;
+  const rows = await workCharactersStatement(getD1(runtime), id).all();
+  return { ...work, characters: workCharacters(rows) };
+}
+
+async function loadWorkCollections(
+  runtime: AppRuntime,
+  workId: number,
+  playArchive?: D1PreparedStatement,
+): Promise<WorkCollections> {
+  const database = getD1(runtime);
+  // The player sidebar only needs aliases, staff and the current archive.
+  const [aliases, staff, archives, tags, characters, media, links, relations, translations] = await database.batch([
+    database
+      .prepare(`SELECT title FROM work_titles WHERE work_id=? ORDER BY id`)
+      .bind(workId),
+    database
+      .prepare(
+        `SELECT c.id,c.name,ws.display_name,c.links_json,ws.role_key,ws.role_label,ws.notes
+         FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
+         WHERE ws.work_id=? ORDER BY ws.sort_order,c.name`,
+      )
+      .bind(workId),
+    playArchive ?? database
+      .prepare(
+        `SELECT av.id,av.manifest_sha256,w.language,av.is_current,av.total_files,av.total_size_bytes,av.source_url,
+                av.uses_shared_player,av.embedded_player_size_bytes,av.web_play_file_count,av.web_play_size_bytes,
+                av.estimated_r2_get_count,av.published_at,av.uploader_id,u.display_name AS uploader_name,
+                u.avatar_blob_sha256 AS uploader_avatar_blob_sha256
+         FROM archive_versions av
+         JOIN works w ON w.id=av.work_id
+         LEFT JOIN users u ON u.id=av.uploader_id
+         WHERE av.work_id=? AND av.status='published' AND av.is_current=1
+         ORDER BY av.id DESC`,
+      )
+      .bind(workId),
+    ...(playArchive ? [] : [
+      database
+        .prepare(
+          `SELECT t.name,t.namespace
+           FROM work_tags wt JOIN tags t ON t.name=wt.tag_name
+           WHERE wt.work_id=? ORDER BY wt.sort_order,t.name`,
+        )
+        .bind(workId),
+      workCharactersStatement(database, workId),
+      database
+        .prepare(
+          `SELECT ma.blob_sha256,wma.role,ma.title,ma.alt_text,wma.sort_order
+           FROM work_media_assets wma JOIN media_assets ma ON ma.id=wma.media_asset_id
+           WHERE wma.work_id=? ORDER BY (wma.role='cover') DESC,wma.sort_order,wma.media_asset_id`,
+        )
+        .bind(workId),
+      database
+        .prepare(
+          `SELECT id,label,url,link_type FROM work_external_links WHERE work_id=? ORDER BY id`,
+        )
+        .bind(workId),
+      workRelationsStatement(database, workId),
+      translationsStatement(database, workId),
+    ]),
+  ]);
   const creators = batchRows<{
     id: number;
     name: string;
@@ -2151,7 +2157,7 @@ async function loadWorkCollections(
     role_key: string;
     role_label: string | null;
     notes: string | null;
-  }>(results[3]).map((row) => ({
+  }>(staff).map((row) => ({
     id: row.id,
     name: row.name,
     displayName: row.display_name,
@@ -2161,9 +2167,10 @@ async function loadWorkCollections(
     notes: row.notes,
   }));
   return {
-    aliases: batchRows<{ title: string }>(results[0]).map((row) => row.title),
-    tags: batchRows<GameTag>(results[1]),
-    characters,
+    playRecord: playArchive ? mapWebPlayArchive((archives.results[0] as DownloadRow | undefined) ?? null) : null,
+    aliases: batchRows<{ title: string }>(aliases).map((row) => row.title),
+    tags: batchRows<GameTag>(tags),
+    characters: workCharacters(characters),
     creators,
     media: batchRows<{
       blob_sha256: string;
@@ -2171,7 +2178,7 @@ async function loadWorkCollections(
       title: string | null;
       alt_text: string | null;
       sort_order: number | null;
-    }>(results[4]).map((row) => ({
+    }>(media).map((row) => ({
       blobSha256: row.blob_sha256,
       role: row.role,
       title: row.title,
@@ -2183,7 +2190,7 @@ async function loadWorkCollections(
       label: string;
       url: string;
       link_type: string;
-    }>(results[5])
+    }>(links)
       .filter((row) => isHttpUrl(row.url))
       .map((row) => ({
         id: row.id,
@@ -2208,7 +2215,7 @@ async function loadWorkCollections(
       uploader_id: number | null;
       uploader_name: string | null;
       uploader_avatar_blob_sha256: string | null;
-    }>(results[6]).map((row) => ({
+    }>(archives).map((row) => ({
       manifestSha256: row.manifest_sha256,
       sourceUrl: row.source_url && isHttpUrl(row.source_url) ? row.source_url : null,
       usesSharedPlayer: row.uses_shared_player === 1,
@@ -2226,32 +2233,8 @@ async function loadWorkCollections(
       uploaderName: row.uploader_name,
       uploaderAvatarBlobSha256: row.uploader_avatar_blob_sha256,
     })),
-    relations: batchRows<WorkRelationCardRow>(results[7]).map(mapWorkRelationRow),
-    translations: batchRows<{
-      id: number;
-      role: "original" | "translation";
-      created_by_user_id: number | null;
-      work_id: number;
-      title: string;
-      original_title: string;
-      chinese_title: string | null;
-      original_release_date: string | null;
-      engine_family: string;
-      language: string;
-      cover_blob_sha256: string | null;
-    }>(results[8]).map((row) => ({
-      id: row.id,
-      role: row.role,
-      workId: row.work_id,
-      title: row.title,
-      originalTitle: row.original_title,
-      chineseTitle: row.chinese_title,
-      originalReleaseDate: row.original_release_date,
-      engineFamily: row.engine_family,
-      language: row.language,
-      createdByUserId: row.created_by_user_id,
-      coverBlobSha256: row.cover_blob_sha256,
-    })),
+    relations: batchRows<WorkRelationCardRow>(relations).map(mapWorkRelationRow),
+    translations: translationRows(translations),
   };
 }
 
@@ -2268,54 +2251,55 @@ const RELATED_COVER_SQL = `(
   LIMIT 1
 ) AS cover_blob_sha256`;
 
-async function listTranslations(
-  runtime: AppRuntime,
-  id: number,
-): Promise<GameTranslationRelation[]> {
-  const rows = await getD1(runtime)
+function translationsStatement(database: D1Database, workId: number) {
+  return database
     .prepare(
-      `SELECT tr.id,
-          tr.target_role AS role,
-          tr.created_by_user_id,
-          w.id AS work_id,
-          COALESCE(w.chinese_title, w.original_title) AS title,
-          w.original_title,w.chinese_title,w.original_release_date,
-          w.engine_family,w.language,
-          ${RELATED_COVER_SQL}
-       FROM translation_relations tr
-       JOIN works w ON w.id = tr.target_work_id
-       WHERE tr.source_work_id = ?
-         AND EXISTS (SELECT 1 FROM public_works pw WHERE pw.id=w.id)
-       ORDER BY CASE tr.target_role WHEN 'original' THEN 0 ELSE 1 END,title,w.id,tr.id`,
+      `SELECT tr.id,tr.target_role AS role,tr.created_by_user_id,
+               w.id AS work_id,COALESCE(w.chinese_title,w.original_title) AS title,
+               w.original_title,w.chinese_title,w.original_release_date,
+               w.engine_family,w.language,${RELATED_COVER_SQL}
+        FROM translation_relations tr JOIN works w ON w.id=tr.target_work_id
+        WHERE tr.source_work_id=? AND EXISTS (SELECT 1 FROM public_works pw WHERE pw.id=w.id)
+        ORDER BY CASE tr.target_role WHEN 'original' THEN 0 ELSE 1 END,title,w.id,tr.id`,
     )
-    .bind(id)
-    .all<{
-      id: number;
-      role: "original" | "translation";
-      created_by_user_id: number | null;
-      work_id: number;
-      title: string;
-      original_title: string;
-      chinese_title: string | null;
-      original_release_date: string | null;
-      engine_family: string;
-      language: string;
-      cover_blob_sha256: string | null;
-    }>();
-  return (rows.results ?? []).map((x) => ({
-    id: x.id,
-    role: x.role,
-    workId: x.work_id,
-    title: x.title,
-    originalTitle: x.original_title,
-    chineseTitle: x.chinese_title,
-    originalReleaseDate: x.original_release_date,
-    engineFamily: x.engine_family,
-    language: x.language,
-    createdByUserId: x.created_by_user_id,
-    coverBlobSha256: x.cover_blob_sha256,
+    .bind(workId);
+}
+
+function translationRows(result: D1Result | undefined): GameTranslationRelation[] {
+  return batchRows<{
+    id: number;
+    role: "original" | "translation";
+    created_by_user_id: number | null;
+    work_id: number;
+    title: string;
+    original_title: string;
+    chinese_title: string | null;
+    original_release_date: string | null;
+    engine_family: string;
+    language: string;
+    cover_blob_sha256: string | null;
+  }>(result).map((row) => ({
+    id: row.id,
+    role: row.role,
+    workId: row.work_id,
+    title: row.title,
+    originalTitle: row.original_title,
+    chineseTitle: row.chinese_title,
+    originalReleaseDate: row.original_release_date,
+    engineFamily: row.engine_family,
+    language: row.language,
+    createdByUserId: row.created_by_user_id,
+    coverBlobSha256: row.cover_blob_sha256,
   }));
 }
+
+async function parallelTranslations(db: D1Database, id: number, translations: GameTranslationRelation[]) {
+  const original = translations.find(item => item.role === "original");
+  if (!original) return translations.some(item => item.role === "translation") ? translations : [];
+  if (original.workId === id) return translations;
+  return translationRows(await translationsStatement(db, original.workId).all());
+}
+
 export function normalizeExternalLinks(
   values: Array<Pick<GameExternalLink, "label" | "url" | "linkType">>,
 ): GameExternalLink[] {

@@ -122,25 +122,28 @@ async function saveResult(db: D1Database, result: CheckResult): Promise<void> {
       latencyMs,
       error,
     ),
-    db.prepare(
-      `UPDATE incidents SET resolved_at = ?
-       WHERE monitor_id = ? AND resolved_at IS NULL
-       AND EXISTS (
-         SELECT 1 FROM monitor_state WHERE monitor_id = ?
-           AND last_checked_at = ? AND last_status = 'operational'
-       )`,
-    ).bind(checkedAt, monitor.id, monitor.id, checkedAt),
-    db.prepare(
-      `INSERT INTO incidents (monitor_id, started_at, summary)
-       SELECT ?, ?, ?
-       WHERE EXISTS (
-         SELECT 1 FROM monitor_state WHERE monitor_id = ?
-           AND last_checked_at = ? AND last_status = 'outage'
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL
-       )`,
-    ).bind(monitor.id, checkedAt, `${monitor.name} 连续两次检查失败`, monitor.id, checkedAt, monitor.id),
+    // Only the matching transition can occur. The timestamp and status checks
+    // still reject stale results and conflicting retries of the same minute.
+    success
+      ? db.prepare(
+          `UPDATE incidents SET resolved_at = ?
+           WHERE monitor_id = ? AND resolved_at IS NULL
+           AND EXISTS (
+             SELECT 1 FROM monitor_state WHERE monitor_id = ?
+               AND last_checked_at = ? AND last_status = 'operational'
+           )`,
+        ).bind(checkedAt, monitor.id, monitor.id, checkedAt)
+      : db.prepare(
+          `INSERT INTO incidents (monitor_id, started_at, summary)
+           SELECT ?, ?, ?
+           WHERE EXISTS (
+             SELECT 1 FROM monitor_state WHERE monitor_id = ?
+               AND last_checked_at = ? AND last_status = 'outage'
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM incidents WHERE monitor_id = ? AND resolved_at IS NULL
+           )`,
+        ).bind(monitor.id, checkedAt, `${monitor.name} 连续两次检查失败`, monitor.id, checkedAt, monitor.id),
   ]);
 }
 
@@ -172,22 +175,18 @@ async function statusData(db: D1Database): Promise<Response> {
   const incidentCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const recentCutoff = new Date(now.getTime() - 60 * 60 * 1000).toISOString();
 
-  const states = await db.prepare(
-    "SELECT monitor_id, last_status, consecutive_failures, last_checked_at, last_success_at, latency_ms, last_error FROM monitor_state",
-  ).all<IncidentState>();
-  const days = await db.prepare(
-    "SELECT monitor_id, day_bjt, checks, successful, latency_sum_ms FROM daily_rollups WHERE day_bjt >= ? ORDER BY day_bjt",
-  ).bind(dayCutoff).all();
-  const incidents = await db.prepare(
-    `SELECT id, monitor_id, started_at, resolved_at, summary FROM incidents
-     WHERE started_at >= ? OR resolved_at >= ? OR resolved_at IS NULL ORDER BY started_at DESC`,
-  ).bind(incidentCutoff, incidentCutoff).all<Incident>();
-  // Apply the display limit after grouping, so a flapping service does not
-  // consume the history with twenty fragments of the same incident.
-  const incidentGroups = groupIncidents(incidents.results, states.results, now.getTime());
-  const recent = await db.prepare(
-    "SELECT monitor_id, checked_at, success, latency_ms FROM check_results WHERE checked_at >= ? ORDER BY checked_at DESC LIMIT 300",
-  ).bind(recentCutoff).all();
+  const [states, days, incidents, recent] = await db.batch([
+    db.prepare("SELECT monitor_id, last_status, consecutive_failures, last_checked_at, last_success_at, latency_ms, last_error FROM monitor_state"),
+    db.prepare("SELECT monitor_id, day_bjt, checks, successful, latency_sum_ms FROM daily_rollups WHERE day_bjt >= ? ORDER BY day_bjt")
+      .bind(dayCutoff),
+    db.prepare(`SELECT id, monitor_id, started_at, resolved_at, summary FROM incidents
+      WHERE started_at >= ? OR resolved_at >= ? OR resolved_at IS NULL ORDER BY started_at DESC`)
+      .bind(incidentCutoff, incidentCutoff),
+    db.prepare("SELECT monitor_id, checked_at, success, latency_ms FROM check_results WHERE checked_at >= ? ORDER BY checked_at DESC LIMIT 300")
+      .bind(recentCutoff),
+  ]);
+  // Apply the display limit after grouping so a flapping service only consumes one slot.
+  const incidentGroups = groupIncidents(incidents.results as Incident[], states.results as IncidentState[], now.getTime());
 
   return json({
     generatedAt: now.toISOString(),

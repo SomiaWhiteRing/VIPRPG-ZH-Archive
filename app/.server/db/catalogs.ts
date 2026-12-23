@@ -493,8 +493,8 @@ const CATALOG_SUMMARY_SELECT = `
     (
       SELECT COUNT(*)
       FROM catalog_items ci
-      JOIN works cw ON cw.id = ci.work_id
-      WHERE ci.catalog_id = c.id AND cw.id IN (SELECT id FROM member_works)
+      CROSS JOIN member_works cw ON cw.id = ci.work_id
+      WHERE ci.catalog_id = c.id
     ) AS item_count,
     c.cover_blob_sha256 AS custom_cover_blob_sha256,
     COALESCE(c.cover_blob_sha256, (
@@ -504,8 +504,8 @@ const CATALOG_SUMMARY_SELECT = `
       WHERE wma.work_id = (
         SELECT first_item.work_id
         FROM catalog_items first_item
-        JOIN works first_work ON first_work.id = first_item.work_id
-        WHERE first_item.catalog_id = c.id AND first_work.id IN (SELECT id FROM public_works)
+        CROSS JOIN public_works first_work ON first_work.id = first_item.work_id
+        WHERE first_item.catalog_id = c.id
         ORDER BY first_item.sort_order ASC, first_item.work_id DESC
         LIMIT 1
       )

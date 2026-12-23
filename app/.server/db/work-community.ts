@@ -37,18 +37,16 @@ import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import type {
   CommentBodySegment,
   CommentDto,
-  CommentPage,
   RootCommentPage,
   CommentReplyPage,
   FaceEmoji,
   UserCommentSummary,
   WorkCollection,
-  WorkCommunitySummary,
 } from "@/lib/dto/db/work-community";
 import { hasPermission } from "@/lib/authz/permissions";
 import { HttpError } from "@/lib/http";
 import { UiHttpError } from "@/lib/i18n/feedback";
-import { recordWorkPlay, viewCounts } from "@/app/.server/views/service";
+import { recordWorkPlay } from "@/app/.server/views/service";
 import { parseFavoriteNote, parseUserTags } from "@/lib/user-tags";
 
 export type { CommentTarget } from "@/lib/comment-target";
@@ -174,52 +172,6 @@ export async function setWorkFavorite(
     throw new UiHttpError(404, "comment.error.workMissing");
 }
 
-export async function getWorkCommunitySummary(
-  runtime: AppRuntime,
-  workId: number,
-  userId: number | null,
-): Promise<WorkCommunitySummary> {
-  // The authorized detail query already supplies these numbers in this request.
-  const known = runtime.memo.get(`work-stats:${workId}`) as Omit<WorkCommunitySummary, "favoritedByMe"> | undefined;
-  if (known) {
-    const favorite = userId === null ? null : await getD1(runtime).prepare(
-      "SELECT 1 FROM user_work_entries WHERE work_id=? AND user_id=? AND favorited_at IS NOT NULL",
-    ).bind(workId, userId).first();
-    return { ...known, favoritedByMe: favorite !== null };
-  }
-  const access = workReadCondition(await getCurrentUser(runtime));
-  const row = await getD1(runtime)
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM user_work_entries WHERE work_id = w.id AND last_played_at IS NOT NULL) AS legacy_player_count,
-         (SELECT COUNT(*) FROM published_comments c WHERE c.work_id=w.id) AS comment_count,
-         (SELECT COUNT(*) FROM user_work_entries e JOIN users u ON u.id=e.user_id
-          WHERE e.work_id=w.id AND e.favorited_at IS NOT NULL AND u.status='active') AS favorite_count,
-         EXISTS(SELECT 1 FROM user_work_entries ue
-          WHERE ue.work_id = w.id AND ue.user_id = ? AND ue.favorited_at IS NOT NULL) AS favorited_by_me
-       FROM works w WHERE w.id = ? AND ${access.sql} LIMIT 1`,
-    )
-    .bind(userId ?? 0, workId, ...access.binds)
-    .first<{
-      legacy_player_count: number;
-      comment_count: number;
-      favorite_count: number;
-      favorited_by_me: number;
-    }>();
-  if (!row) throw new UiHttpError(404, "comment.error.workMissing");
-  const [views, plays] = await Promise.all([
-    viewCounts(runtime, "work", [workId]),
-    viewCounts(runtime, "play", [workId], { [workId]: row.legacy_player_count }),
-  ]);
-  return {
-    viewCount: views[workId],
-    playerCount: plays[workId],
-    commentCount: row.comment_count,
-    favoriteCount: row.favorite_count,
-    favoritedByMe: row.favorited_by_me === 1,
-  };
-}
-
 export async function listWorkCollections(runtime: AppRuntime, workId: number, requestedPage: number, notesOnly = false, includeItems = true) {
   const database = getD1(runtime);
   const access = workReadCondition(await getCurrentUser(runtime));
@@ -248,9 +200,11 @@ export async function canPinWorkComments(
   runtime: AppRuntime,
   workId: number,
   user: ArchiveUser | null,
+  knownUploader?: boolean,
 ): Promise<boolean> {
   if (!user) return false;
   if (hasPermission(user, "comment.manage_any")) return true;
+  if (knownUploader !== undefined) return knownUploader;
   return !!(await getD1(runtime)
     .prepare("SELECT 1 FROM work_uploaders WHERE work_id=? AND user_id=?")
     .bind(workId, user.id)
@@ -305,11 +259,13 @@ export async function listRootComments(
   ];
   const binds: Array<string | number> = [target.id, ...access.binds];
   const database = getD1(runtime);
-  const count = await database.prepare(`SELECT COUNT(*) AS total FROM comments c JOIN users u ON u.id=c.user_id
+  const count = database.prepare(`SELECT COUNT(*) AS total FROM comments c JOIN users u ON u.id=c.user_id
     WHERE ${clauses.join(" AND ")} AND (c.pinned_at IS NULL OR c.status='deleted')`)
-    .bind(...binds).first<{ total: number }>();
-  const total = count?.total ?? 0;
-  const pageNumber = Math.min(requestedPage, Math.max(1, Math.ceil(total / size)));
+    .bind(...binds);
+  // A short first page already contains the exact total. Later pages need
+  // the total first so an out-of-range request can return the last page.
+  const knownTotal = requestedPage === 1 ? undefined : await count.first<number>("total") ?? 0;
+  const pageNumber = knownTotal === undefined ? 1 : Math.min(requestedPage, Math.max(1, Math.ceil(knownTotal / size)));
   if (parsed) {
     clauses.push(`(c.created_at ${comparison} ? OR (c.created_at = ? AND c.id ${comparison} ?))`);
     binds.push(parsed.createdAt, parsed.createdAt, parsed.id);
@@ -337,51 +293,43 @@ export async function listRootComments(
         pinned || parsed ? 0 : (pageNumber - 1) * size,
       );
   const knownPublic = runtime.memo.get(`public-target:${target.kind}:${target.id}`) === true;
-  const targetQuery = commentTargetQuery(target, user);
-  const results = await database.batch([
-    ...(!knownPublic ? [database.prepare(targetQuery.sql).bind(...targetQuery.binds)] : []),
-    rootStatement(false),
-  ]);
-  const rowsResult = results[results.length - 1];
-  if (!knownPublic && !results[0].results?.length)
+  const withPins = !parsed && pageNumber === 1 && target.kind === "work";
+  const statements = [rootStatement(false)];
+  if (withPins) statements.push(rootStatement(true));
+  if (!knownPublic) {
+    const check = commentTargetQuery(target, user);
+    statements.push(database.prepare(check.sql).bind(...check.binds));
+  }
+  const results = await database.batch(statements);
+  if (!knownPublic && !results.at(-1)?.results.length)
     throw new UiHttpError(404, `comment.error.${target.kind}Missing`);
-  const page = await pageFromRows(
-    runtime,
-    (rowsResult.results ?? []) as CommentRow[],
-    size,
-    currentUserId,
-  );
-  if (!parsed && pageNumber === 1 && target.kind === "work") {
-    const pinnedRows = (await rootStatement(true).all<CommentRow>()).results;
-    const emojis = await emojiMap(runtime, pinnedRows);
-    const images = await commentImagesById(database, pinnedRows.map((row) => row.id));
-    page.items.unshift(...pinnedRows.map((row) => mapComment(row, currentUserId, emojis, images)));
-  }
-  const rootsWithReplies = page.items.filter((comment) => comment.replyCount);
-  if (rootsWithReplies.length) {
-    const previews = await database.batch(
-      rootsWithReplies.map((comment) =>
-        replyRowsStatement(
-          database,
-          comment.id,
-          currentUserId,
-          user,
-          COMMENT_REPLY_PREVIEW_SIZE,
-        ),
-      ),
-    );
-    const emojis = await emojiMap(
-      runtime,
-      previews.flatMap((result) => result.results as CommentRow[]),
-    );
-    const images = await commentImagesById(database, previews.flatMap((result) => (result.results as CommentRow[]).map((row) => row.id)));
-    rootsWithReplies.forEach((comment, index) => {
-      comment.replyPreview = (previews[index].results as CommentRow[]).map(
-        (row) => mapComment(row, currentUserId, emojis, images),
-      );
-    });
-  }
-  return { ...page, total, page: pageNumber, pageSize: size };
+
+  const ordinary = results[0].results as CommentRow[];
+  const hasMore = ordinary.length > size;
+  const nextCursor = hasMore ? encodeCursor(ordinary[size - 1].created_at, ordinary[size - 1].id) : null;
+  const pins = withPins ? results[1].results as CommentRow[] : [];
+  const roots = [...pins, ...ordinary.slice(0, size)];
+  // Each indexed LIMIT reads just the visible preview, even for a very long thread.
+  const threads = roots.filter(row => row.reply_count);
+  const extra = threads.map(row =>
+    replyRowsStatement(database, row.id, currentUserId, user, COMMENT_REPLY_PREVIEW_SIZE));
+  const needsCount = knownTotal === undefined && (parsed !== null || hasMore);
+  if (needsCount) extra.push(count);
+  const more = extra.length ? await database.batch(extra) : [];
+  const total = knownTotal ?? (needsCount
+    ? (more[threads.length].results[0] as { total: number }).total
+    : ordinary.length);
+  const previews = threads.map((_, index) => more[index].results as CommentRow[]);
+  const replies = new Map(threads.map((row, index) => [row.id, previews[index]]));
+  const { emojis, images } = await commentAttachments(runtime, roots.concat(previews.flat()));
+  const render = (row: CommentRow) => mapComment(row, currentUserId, emojis, images);
+  const items = roots.map(row => {
+    const comment = render(row);
+    const preview = replies.get(row.id);
+    if (preview) comment.replyPreview = preview.map(render);
+    return comment;
+  });
+  return { items, nextCursor, total, page: pageNumber, pageSize: size };
 }
 
 export async function listReplies(
@@ -394,36 +342,22 @@ export async function listReplies(
   const database = getD1(runtime);
   const user = await getCurrentUser(runtime);
   const access = commentTargetReadCondition(user);
-  const [rootResult, countResult, positionResult] = await database.batch([
-    database
-      .prepare(
-        `SELECT c.id
-         FROM comments c JOIN users u ON u.id=c.user_id
-         WHERE c.id=? AND c.root_comment_id IS NULL
-           AND c.status IN ('published','deleted') AND u.status IN ('active','deleted')
-           AND ${access.sql}
-         LIMIT 1`,
-      )
-      .bind(rootCommentId, ...access.binds),
-    database
-      .prepare(
-        `SELECT COUNT(*) AS total FROM comments c LEFT JOIN users u ON u.id=c.user_id
-         WHERE c.root_comment_id=? AND ${visibleReplySql("c", "u")}`,
-      )
-      .bind(rootCommentId),
-    database
-      .prepare(
-        `SELECT COUNT(*) AS position FROM comments c LEFT JOIN users u ON u.id=c.user_id
-         JOIN comments selected ON selected.id=? AND selected.root_comment_id=c.root_comment_id
-         WHERE c.root_comment_id=? AND ${visibleReplySql("c", "u")}
-           AND (c.created_at < selected.created_at OR (c.created_at=selected.created_at AND c.id <= selected.id))`,
-      )
-      .bind(commentId ?? 0, rootCommentId),
-  ]);
-  if (!rootResult.results?.length) throw new UiHttpError(404, "comment.error.threadMissing");
-  const total = (countResult.results as { total: number }[])[0]?.total ?? 0;
-  const position =
-    (positionResult.results as { position: number }[])[0]?.position ?? 0;
+  const thread = await database.prepare(`SELECT
+      (SELECT COUNT(*) FROM comments r LEFT JOIN users ru ON ru.id=r.user_id
+        WHERE r.root_comment_id=c.id AND ${visibleReplySql("r", "ru")}) AS total,
+      ${commentId ? `(SELECT COUNT(*) FROM comments r LEFT JOIN users ru ON ru.id=r.user_id
+        JOIN comments selected ON selected.id=? AND selected.root_comment_id=r.root_comment_id
+        WHERE r.root_comment_id=c.id AND ${visibleReplySql("r", "ru")}
+          AND (r.created_at,r.id)<=(selected.created_at,selected.id))` : "0"} AS position
+    FROM comments c JOIN users u ON u.id=c.user_id
+    WHERE c.id=? AND c.root_comment_id IS NULL
+      AND c.status IN ('published','deleted') AND u.status IN ('active','deleted')
+      AND ${access.sql}`)
+    .bind(...(commentId ? [commentId] : []), rootCommentId, ...access.binds)
+    .first<{ total: number; position: number }>();
+  if (!thread) throw new UiHttpError(404, "comment.error.threadMissing");
+  const { total, position } = thread;
+  if (!total) return { items: [], preview: [], total, page: 1, pageSize: COMMENT_REPLY_PAGE_SIZE };
   const desiredPage =
     position > 0
       ? Math.ceil(position / COMMENT_REPLY_PAGE_SIZE)
@@ -455,11 +389,7 @@ export async function listReplies(
       ),
     );
   const results = await database.batch(statements);
-  const emojis = await emojiMap(
-    runtime,
-    results.flatMap((result) => result.results as CommentRow[]),
-  );
-  const images = await commentImagesById(database, results.flatMap((result) => (result.results as CommentRow[]).map((row) => row.id)));
+  const { emojis, images } = await commentAttachments(runtime, results.flatMap(result => result.results as CommentRow[]));
   const items = (results[0].results as CommentRow[]).map((row) =>
     mapComment(row, currentUserId, emojis, images),
   );
@@ -905,7 +835,8 @@ export async function readCommentForUser(
     .bind(...(viewerId ? [viewerId, id] : [id]), ...access.binds)
     .first<CommentRow>();
   if (!row) throw new UiHttpError(404, "comment.error.missing");
-  return mapComment(row, viewerId, await emojiMap(runtime, [row]), await commentImagesById(getD1(runtime), [row.id]));
+  const { emojis, images } = await commentAttachments(runtime, [row]);
+  return mapComment(row, viewerId, emojis, images);
 }
 
 export async function assertReadableCommentTarget(
@@ -938,18 +869,14 @@ function commentTarget(
   throw new Error("评论目标不合法");
 }
 
-async function emojiMap(
-  runtime: AppRuntime,
-  rows: CommentRow[],
-): Promise<Map<number, FaceEmoji>> {
-  return new Map(
-    (
-      await bodyEmojis(
-        getD1(runtime),
-        rows.map((row) => row.body),
-      )
-    ).map((emoji) => [emoji.id, emoji]),
-  );
+async function commentAttachments(runtime: AppRuntime, rows: CommentRow[]) {
+  const visible = rows.filter(row => row.status !== "deleted");
+  const db = getD1(runtime);
+  const [faces, images] = await Promise.all([
+    bodyEmojis(db, visible.map(row => row.body)),
+    commentImagesById(db, visible.map(row => row.id)),
+  ]);
+  return { emojis: new Map(faces.map(face => [face.id, face])), images };
 }
 
 // Number all roots, including hidden/deleted ones, so moderation never renumbers a floor.
@@ -1041,29 +968,6 @@ function normalizeCommentBody(value: unknown): string {
   if (bodyLength(body) > MAX_COMMENT_LENGTH)
     throw new UiHttpError(400, "comment.error.bodyLength");
   return body;
-}
-
-async function pageFromRows(
-  runtime: AppRuntime,
-  rows: CommentRow[],
-  size: number,
-  viewerId: number | null,
-  cursorField: "created_at" | "updated_at" = "created_at",
-): Promise<CommentPage> {
-  const hasMore = rows.length > size;
-  const items = rows.slice(0, size);
-  const emojis = await emojiMap(runtime, items);
-  const images = await commentImagesById(getD1(runtime), items.map((row) => row.id));
-  return {
-    items: items.map((row) => mapComment(row, viewerId, emojis, images)),
-    nextCursor:
-      hasMore && items.length
-        ? encodeCursor(
-            items[items.length - 1][cursorField],
-            items[items.length - 1].id,
-          )
-        : null,
-  };
 }
 
 function clampPageSize(value: number): number {

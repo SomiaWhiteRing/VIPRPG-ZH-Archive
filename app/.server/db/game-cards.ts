@@ -1,8 +1,8 @@
 import { getD1 } from "./d1";
 import { deriveWorkDistribution } from "./work-distribution";
 import { isHttpUrl } from "../http/safe-url";
-import { getSharedArchivePlayer } from "../resources/archive-player";
-import type { AppRuntime } from "../runtime";
+import { sharedArchivePlayerSql } from "../resources/archive-player";
+import { memoizeRequest, type AppRuntime } from "../runtime";
 import { viewCounts } from "../views/service";
 import type { GameCardSummary, GameLibrarySummary } from "@/lib/dto/db/game-library";
 
@@ -104,7 +104,7 @@ function cardMetadata(row: CardRow, playerSize: number | null) {
 
 export async function sharedPlayerSize(runtime: AppRuntime, rows: Pick<CardRow, "uses_shared_player">[]): Promise<number | null> {
   if (!rows.some((row) => row.uses_shared_player === 1)) return 0;
-  return getSharedArchivePlayer(getD1(runtime))
-    .then((player) => player.size_bytes)
-    .catch(() => null);
+  return memoizeRequest(runtime, "shared-player-size", () => getD1(runtime)
+    .prepare(`SELECT size_bytes FROM (${sharedArchivePlayerSql()}) WHERE format='exe' AND storage_status='ready'`)
+    .first<number>("size_bytes").catch(() => null));
 }

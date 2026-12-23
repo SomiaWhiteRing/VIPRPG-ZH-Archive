@@ -1,7 +1,7 @@
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
 import { getNetplayReplay, listNetplayReplays, readNetplayReplay, REPLAY_SUMMARY_PAGES, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
-import { loadNetplayArchiveConfig } from "@/app/.server/db/netplay-spaces";
+import { loadNetplayArchiveConfig, netplayBindingsSql, type NetplayBinding } from "@/app/.server/db/netplay-spaces";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import { readJsonObject } from "@/app/.server/http/request";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -37,8 +37,7 @@ export async function readNetplayReplayResponse(
   // Read access, the active archive and its slot bindings in one round trip.
   const row = await runtime.db.prepare(`SELECT w.netplay_space_id,w.language,
     a.manifest_sha256,a.netplay_service,c.config_json,
-    (SELECT json_group_array(json_object('slot_key',b.slot_key,'id',s.id,'external_endpoint',s.external_endpoint))
-      FROM work_netplay_slot_bindings b JOIN netplay_spaces s ON s.id=b.space_id WHERE b.work_id=w.id) AS bindings
+    ${netplayBindingsSql} AS bindings
     FROM works w
     LEFT JOIN archive_versions a ON a.work_id=w.id AND a.is_current=1 AND a.purged_at IS NULL
     LEFT JOIN verified_web_configs c ON c.manifest_sha256=a.manifest_sha256
@@ -52,7 +51,7 @@ export async function readNetplayReplayResponse(
   const config = row.manifest_sha256 && row.netplay_service !== null
     ? await loadNetplayArchiveConfig(runtime, row.manifest_sha256, row.config_json) : undefined;
   const keys = config?.netplaySlots?.map(slot => slot.key) ?? [];
-  const slots = JSON.parse(row.bindings) as { slot_key: string; id: number; external_endpoint: string | null }[];
+  const slots = JSON.parse(row.bindings) as NetplayBinding[];
   const bindings = slots.filter(binding => keys.includes(binding.slot_key));
   if (operation === "available" && input.includeOnline === true) {
     const relay = runtime.origin === productionNetplaySiteOrigin ? productionNetplayHongKongOrigin : stagingNetplayHongKongOrigin;

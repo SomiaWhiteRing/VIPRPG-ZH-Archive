@@ -1,6 +1,8 @@
 import { createHmac } from "node:crypto";
 import { Buffer } from "node:buffer";
-import { getD1 } from "@/app/.server/db/d1";
+import { parsePositiveId } from "@/app/.server/http/request";
+import type { ArchiveUser } from "@/lib/dto/db/user-access";
+import { netplayBindingsSql, type NetplayBinding } from "./netplay-spaces";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { workReadCondition } from "@/app/.server/db/work-visibility";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -10,7 +12,9 @@ import {
 } from "@/lib/archive/netplay-ingress";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 
-type DownloadRow = {
+export type DownloadRow = {
+  config_json: string | null;
+  bindings: string;
   id: number;
   netplay_service: number | null;
   netplay_space_id: number | null;
@@ -32,6 +36,8 @@ type DownloadRow = {
 };
 
 export type ArchiveDownloadRecord = {
+  configJson: string | null;
+  bindings: NetplayBinding[];
   id: number;
   netplayCapable: boolean;
   netplaySpaceId: number | null;
@@ -104,15 +110,24 @@ export async function getArchiveNetplayEndpoint(
 export function parseArchiveVersionId(value: string): number {
   return parsePositiveId(value, "archive version id", undefined, undefined, "play.install.error.archiveId");
 }
-export async function getPublishedArchiveDownloadRecord(
-  runtime: AppRuntime,
-  id: number,
-  publicOnly = false,
-): Promise<ArchiveDownloadRecord | null> {
-  const access = workReadCondition(publicOnly ? null : await getCurrentUser(runtime));
-  const row = await getD1(runtime)
-    .prepare(
-      `SELECT av.id,
+type ArchiveLookup = { workId: number } | { archiveId: number; netplayOnly?: boolean };
+
+export async function getWebPlayArchive(runtime: AppRuntime, lookup: ArchiveLookup, publicOnly = false) {
+  const user = publicOnly ? null : await getCurrentUser(runtime);
+  const row = await webPlayArchiveStatement(runtime.db, lookup, user).first<DownloadRow>();
+  return mapWebPlayArchive(row);
+}
+
+export function webPlayArchiveStatement(db: D1Database, lookup: ArchiveLookup, user: ArchiveUser | null, includeUploader = false) {
+  const access = workReadCondition(user);
+  const byWork = "workId" in lookup;
+  const configKey = !byWork && lookup.netplayOnly
+    ? "CASE WHEN av.netplay_service IS NOT NULL THEN av.manifest_sha256 END"
+    : "av.manifest_sha256";
+  return db.prepare(
+      `SELECT av.id, cfg.config_json, ${netplayBindingsSql} AS bindings,
+          ${includeUploader ? `w.language,av.is_current,av.source_url,av.uses_shared_player,av.embedded_player_size_bytes,
+          av.published_at,av.uploader_id,u.display_name AS uploader_name,u.avatar_blob_sha256 AS uploader_avatar_blob_sha256,` : ""}
           av.netplay_service,
           w.netplay_space_id,
           s.external_endpoint AS netplay_external_endpoint,
@@ -133,17 +148,23 @@ export async function getPublishedArchiveDownloadRecord(
        LEFT JOIN archive_web_play_revisions revision ON revision.archive_version_id=av.id AND revision.manifest_sha256=av.manifest_sha256
        JOIN works w ON w.id = av.work_id
        LEFT JOIN netplay_spaces s ON s.id = w.netplay_space_id
-       WHERE av.id = ?
+       LEFT JOIN verified_web_configs cfg ON cfg.manifest_sha256=${configKey}
+       ${includeUploader ? "LEFT JOIN users u ON u.id=av.uploader_id" : ""}
+       WHERE ${byWork ? "av.work_id" : "av.id"} = ?
          AND av.status = 'published'
          AND av.is_current = 1
          AND av.purged_at IS NULL
          AND ${access.sql}
        LIMIT 1`,
     )
-    .bind(id, ...access.binds)
-    .first<DownloadRow>();
-  if (!row || !row.work_original_title) return null;
+    .bind(byWork ? lookup.workId : lookup.archiveId, ...access.binds);
+}
+
+export function mapWebPlayArchive(row: DownloadRow | null): ArchiveDownloadRecord | null {
+  if (!row?.work_original_title) return null;
   return {
+    configJson: row.config_json,
+    bindings: JSON.parse(row.bindings) as NetplayBinding[],
     id: row.id,
     netplayCapable: row.netplay_service !== null,
     netplaySpaceId: row.netplay_space_id,
@@ -164,4 +185,3 @@ export async function getPublishedArchiveDownloadRecord(
     engineFamily: row.engine_family,
   };
 }
-import { parsePositiveId } from "@/app/.server/http/request";

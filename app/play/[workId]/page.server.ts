@@ -1,9 +1,8 @@
 import { parseAccountPage } from "@/app/.server/auth/account-user";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
-import { getPublishedArchiveDownloadRecord } from "@/app/.server/db/archive-downloads";
 import { getGameWorkDetail } from "@/app/.server/db/game-library";
 import { readWebPlayMetadata } from "@/app/.server/resources/web-play";
-import { canPinWorkComments, listWorkCollections, getWorkCommunitySummary, listRootComments } from "@/app/.server/db/work-community";
+import { canPinWorkComments, listWorkCollections, listRootComments } from "@/app/.server/db/work-community";
 import { throwNotFound } from "@/app/.server/http/page-response";
 import { parsePositiveId } from "@/app/.server/http/request";
 import { pickPageFields } from "@/app/.server/page-data";
@@ -24,29 +23,26 @@ export async function loader(args: LoaderFunctionArgs) {
     throwNotFound();
   }
 
-  const work = await getGameWorkDetail(runtime, workId, "play");
-  if (!work) throwNotFound();
+  const detail = await getGameWorkDetail(runtime, workId, "play");
+  if (!detail) throwNotFound();
+  const { work, community, isUploader, playRecord: record } = detail;
 
   const current = work.archiveVersions.find((archive) => archive.isCurrent);
-  if (!current) throwNotFound();
-
-  const record = await getPublishedArchiveDownloadRecord(runtime, current.id);
-  if (!record || record.workId !== work.id) throwNotFound();
+  if (!current || !record) throwNotFound();
 
   const currentUser = await getCurrentUser(runtime);
 
   const query = new URL(args.request.url).searchParams;
   const showCollections = query.get("tab") === "collections";
   const page = parseAccountPage(query.get("page") ?? undefined);
-  const [community, comments, canPinComments, collections] = await Promise.all([
-    getWorkCommunitySummary(runtime, work.id, currentUser?.id ?? null),
+  const [comments, canPinComments, collections] = await Promise.all([
     showCollections ? null : listRootComments(
       runtime,
       { kind: "work", id: work.id },
       currentUser?.id ?? null,
       null,
     ),
-    showCollections ? false : canPinWorkComments(runtime, work.id, currentUser),
+    showCollections ? false : canPinWorkComments(runtime, work.id, currentUser, isUploader),
     listWorkCollections(runtime, work.id, page, true, showCollections),
   ]);
 

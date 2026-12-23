@@ -1,7 +1,6 @@
 import { storeVerifiedWebConfig } from "../storage/verified-web-config";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getArchiveNetplayEndpoint, type ArchiveDownloadRecord } from "@/app/.server/db/archive-downloads";
-import { getWorkNetplayBindings } from "@/app/.server/db/netplay-spaces";
 import { parseVerifiedManifest, resolveWebPlayRevision } from "../storage/web-play-revision";
 import { getD1 } from "../db/d1";
 import { getArchiveBucket } from "@/app/.server/storage/archive-bucket";
@@ -20,12 +19,10 @@ async function readWebPlayConfig(runtime: AppRuntime, record: ArchiveDownloadRec
   const db = getD1(runtime);
   const hash = record.manifestSha256;
   const key = manifestKey(hash);
-  const stored = await db.prepare("SELECT config_json FROM verified_web_configs WHERE manifest_sha256=?")
-    .bind(hash).first<{ config_json: string }>();
   let manifest: ArchiveManifest | undefined;
   let easyRpg;
-  if (stored) {
-    const config = JSON.parse(stored.config_json);
+  if (record.configJson !== null) {
+    const config = JSON.parse(record.configJson);
     easyRpg = config === null ? undefined : parseEasyRpgConfig(config);
   } else {
     const object = await bucket.get(key);
@@ -78,7 +75,7 @@ export async function readWebPlayNetplay(runtime: AppRuntime, record: ArchiveDow
   let netplaySpaces: WebPlayMetadata["netplaySpaces"];
   if (easyRpg?.netplaySlots) {
     const keys = new Set(easyRpg.netplaySlots.map(slot => slot.key));
-    const entries = await Promise.all((await getWorkNetplayBindings(runtime, record.workId))
+    const entries = await Promise.all(record.bindings
       .filter(space => keys.has(space.slot_key) && (includeSpaces || space.slot_key === easyRpg.defaultNetplaySlot))
       .map(async space => [space.slot_key, await getArchiveNetplayEndpoint(runtime,
         { ...record, netplaySpaceId: space.id, netplayExternalEndpoint: space.external_endpoint }, supportsExternal, identity, space.slot_key)] as const));

@@ -13,7 +13,7 @@ export async function GET(runtime: AppRuntime, request: Request, context: { para
   if ("response" in auth) return auth.response;
   try {
     const workId = parsePositiveId(context.params.workId, "work id");
-    const work = await getGameWorkRelations(runtime, workId, hasPermission(auth.user, "work.metadata.update_any"));
+    const work = await getGameWorkRelations(runtime, workId, hasPermission(auth.user, "work.metadata.update_any") ? "all" : "public");
     if (!work) throw new HttpError(404, "作品不存在", undefined, "comment.error.workMissing");
     return json({ ok: true, work, capabilities: await getWorkRelationEditorCapabilities(runtime, workId, auth.user) });
   } catch (error) {

@@ -46,7 +46,11 @@ export function characterNodeDescendants(categories: CharacterCategory[], id: st
   }
   return result;
 }
-export function characterNodePath(categories: CharacterCategory[], id: string, locale: UiLocale): string {
+export function characterNodePath(
+  categories: readonly Pick<CharacterCategory, "id" | "parentId" | "label" | "originalName">[],
+  id: string,
+  locale: UiLocale,
+): string {
   const map = new Map(categories.map((category) => [category.id, category]));
   const labels: string[] = [];
   const visited = new Set<string>();

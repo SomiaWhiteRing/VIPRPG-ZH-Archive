@@ -1,6 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
 import { getCurrentUser } from "../app/.server/auth/current-user";
-import { getPublishedArchiveDownloadRecord } from "../app/.server/db/archive-downloads";
 import { isCloudflareSpaceReadable } from "../app/.server/db/netplay-spaces";
 import { workReadCondition } from "../app/.server/db/work-visibility";
 import { createRuntime } from "../app/.server/runtime";
@@ -605,8 +604,15 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
   if (space) {
     if (!await isCloudflareSpaceReadable(runtime, id)) return new Response(null, { status: 404 });
   } else {
-    const record = await getPublishedArchiveDownloadRecord(runtime, id);
-    if (!record?.netplayCapable || record.netplaySpaceId === null) return new Response(null, { status: 404 });
+    const access = workReadCondition(await getCurrentUser(runtime));
+    const record = await runtime.db.prepare(`SELECT w.id AS workId,w.netplay_space_id AS netplaySpaceId,
+      s.external_endpoint AS netplayExternalEndpoint FROM archive_versions av
+      JOIN works w ON w.id=av.work_id LEFT JOIN netplay_spaces s ON s.id=w.netplay_space_id
+      WHERE av.id=? AND av.status='published' AND av.is_current=1 AND av.purged_at IS NULL
+        AND av.netplay_service IS NOT NULL AND w.netplay_space_id IS NOT NULL AND w.original_title<>''
+        AND ${access.sql}`).bind(id, ...access.binds)
+      .first<{ workId: number; netplaySpaceId: number; netplayExternalEndpoint: string | null }>();
+    if (!record) return new Response(null, { status: 404 });
     // Older clients can still enter the work's space via the same-origin archive URL.
     if (record.netplayExternalEndpoint) {
       const legacy = runtime.origin === productionNetplaySiteOrigin &&

@@ -1,4 +1,4 @@
-import { getD1 } from "@/app/.server/db/d1";
+import { d1List, getD1 } from "@/app/.server/db/d1";
 import type { AppRuntime } from "@/app/.server/runtime";
 import type {
   ConfirmedCreatorSelection,
@@ -168,53 +168,46 @@ export async function prepareWorkStaffStatements(input: {
     roleLabel: credit.roleLabel?.trim() || null,
     notes: credit.notes?.trim() || null,
   }));
-  const resolvedNames = new Map<string, { id: number; name: string } | null>();
-  for (const credit of credits) {
-    const selection = credit.selection;
-    if (selection.kind !== "new") continue;
-    const nameKey = creatorNameKey(selection.name);
-    if (!resolvedNames.has(nameKey)) {
-      resolvedNames.set(
-        nameKey,
-        await input.database
-          .prepare(
-            `SELECT id,name FROM creators WHERE name_key=?
-          UNION SELECT c.id,c.name FROM creator_aliases ca
-          JOIN creators c ON c.id=ca.creator_id WHERE ca.name_key=?`,
-          )
-          .bind(nameKey, nameKey)
-          .first<{ id: number; name: string }>(),
-      );
+  const names = new Set<string>();
+  const ids = new Set<number>();
+  for (const { selection } of credits) {
+    if (selection.kind === "new") names.add(creatorNameKey(selection.name));
+    else ids.add(selection.creatorId);
+  }
+  if (names.size) {
+    // Preserve the first matching creator for each normalized name or alias.
+    // Both arms bind this list within the same 100-parameter statement.
+    const keys = d1List([...names], 50);
+    const rows = await input.database.prepare(`SELECT name_key AS key,id,name FROM creators WHERE name_key IN (${keys.sql})
+      UNION SELECT a.name_key,c.id,c.name FROM creator_aliases a JOIN creators c ON c.id=a.creator_id
+        WHERE a.name_key IN (${keys.sql})
+      ORDER BY 1,2`).bind(...keys.binds, ...keys.binds).all<{ key: string; id: number; name: string }>();
+    const resolvedNames = new Map<string, { id: number; name: string }>();
+    for (const row of rows.results) {
+      if (!resolvedNames.has(row.key)) resolvedNames.set(row.key, row);
+      ids.delete(row.id);
     }
-    const existing = resolvedNames.get(nameKey);
-    if (existing) {
-      credit.selection = {
-        kind: "existing",
-        creatorId: existing.id,
-        name: existing.name,
-        displayName: selection.displayName,
-      };
+    for (const credit of credits) {
+      const selection = credit.selection;
+      if (selection.kind !== "new") continue;
+      const existing = resolvedNames.get(creatorNameKey(selection.name));
+      if (existing) {
+        credit.selection = {
+          kind: "existing",
+          creatorId: existing.id,
+          name: existing.name,
+          displayName: selection.displayName,
+        };
+      }
     }
   }
-  const existingIds = [
-    ...new Set(
-      credits.flatMap((credit) =>
-        credit.selection.kind === "existing"
-          ? [credit.selection.creatorId]
-          : [],
-      ),
-    ),
-  ];
-  const knownIds = new Set<number>();
-  if (existingIds.length) {
-    const placeholders = existingIds.map(() => "?").join(",");
-    const rows = await input.database
-      .prepare(`SELECT id FROM creators WHERE id IN (${placeholders})`)
-      .bind(...existingIds)
-      .all<{ id: number }>();
-    for (const row of rows.results ?? []) knownIds.add(row.id);
+  if (ids.size) {
+    const selected = d1List([...ids]);
+    const rows = await input.database.prepare(`SELECT id FROM creators WHERE id IN (${selected.sql})`)
+      .bind(...selected.binds).all<{ id: number }>();
+    for (const row of rows.results) ids.delete(row.id);
   }
-  const missingId = existingIds.find((id) => !knownIds.has(id));
+  const missingId = ids.values().next().value;
   if (missingId !== undefined) {
     throw new HttpError(
       409,

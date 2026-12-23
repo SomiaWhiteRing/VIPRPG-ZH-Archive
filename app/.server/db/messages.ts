@@ -6,7 +6,6 @@ import { setUserBlockSettings } from "./user-blocks";
 import { assertInteractionAllowed, interactionRestrictedSql } from "./interaction-restrictions";
 import { bodyEmojis } from "@/app/.server/emojis/service";
 import type { AppRuntime } from "@/app/.server/runtime";
-import { memoizeRequest } from "@/app/.server/runtime";
 import { hasPermission } from "@/lib/authz/permissions";
 import type { DirectConversation, DirectMessage, DirectMessagePage, MessagePeer } from "@/lib/dto/db/messages";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
@@ -117,19 +116,12 @@ export async function listReportedDirectMessages(runtime: AppRuntime, user: Arch
     nextCursor: rows.results.length > MESSAGE_PAGE_SIZE ? selected[0].id : null };
 }
 
-export function countUnreadDirectMessages(runtime: AppRuntime, userId: number): Promise<number> {
-  return memoizeRequest(runtime, `direct-unread:${userId}`, async () => {
-    const row = await runtime.db.prepare(`SELECT COUNT(*) AS count FROM direct_conversation_states s
-      JOIN direct_messages m ON m.conversation_id=s.conversation_id AND m.recipient_user_id=s.user_id
-        AND m.delivered=1 AND m.id>COALESCE(s.last_read_message_id,0) WHERE s.user_id=?`).bind(userId).first<{ count: number }>();
-    return row?.count ?? 0;
-  });
-}
-
-const unreadDirectMessageSql = `FROM direct_conversation_states s
+export const unreadMessagesSql = `FROM direct_conversation_states s
     JOIN direct_messages m ON m.conversation_id=s.conversation_id AND m.recipient_user_id=s.user_id
       AND m.delivered=1 AND m.id>COALESCE(s.last_read_message_id,0)
-    WHERE s.user_id=? AND NOT EXISTS(SELECT 1 FROM user_block_settings b
+    WHERE s.user_id=?`;
+
+const unreadDirectMessageSql = `${unreadMessagesSql} AND NOT EXISTS(SELECT 1 FROM user_block_settings b
       WHERE b.user_id=s.user_id AND b.blocked_user_id=m.sender_user_id AND b.block_private_messages=1)`;
 
 export async function isUnreadDirectMessage(runtime: AppRuntime, userId: number, id: number): Promise<boolean> {
@@ -216,6 +208,7 @@ export async function markDirectMessagesRead(runtime: AppRuntime, userId: number
       AND conversation_id=(SELECT m.conversation_id FROM direct_messages m WHERE m.id=?
         AND ((m.sender_user_id=? AND m.recipient_user_id=?) OR (m.sender_user_id=? AND m.recipient_user_id=? AND m.delivered=1)))`)
     .bind(through, userId, through, through, userId, peerId, peerId, userId).run();
+  runtime.memo.delete(`unread-counts:${userId}`);
 }
 
 export async function setDirectMessageReceiving(runtime: AppRuntime, user: ArchiveUser, peerId: number, receive: boolean) {

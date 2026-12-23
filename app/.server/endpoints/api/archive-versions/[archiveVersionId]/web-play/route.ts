@@ -1,5 +1,5 @@
 import {
-  getPublishedArchiveDownloadRecord,
+  getWebPlayArchive,
   parseArchiveVersionId,
 } from "@/app/.server/db/archive-downloads";
 import { loadNetplayArchiveConfig } from "@/app/.server/db/netplay-spaces";
@@ -23,7 +23,8 @@ export async function GET(
     const archiveVersionId = parseArchiveVersionId(rawArchiveVersionId);
     const options = new URL(request.url).searchParams;
     const fields = options.get("fields");
-    const record = await getPublishedArchiveDownloadRecord(runtime, archiveVersionId);
+    const netplayOnly = fields === "netplayEndpoint" || fields === "netplay";
+    const record = await getWebPlayArchive(runtime, { archiveId: archiveVersionId, netplayOnly });
 
     if (!record) {
       return json(
@@ -36,9 +37,9 @@ export async function GET(
       );
     }
 
-    if (fields === "netplayEndpoint" || fields === "netplay") {
+    if (netplayOnly) {
       if (!record.netplayCapable) return json({ ok: true });
-      const config = await loadNetplayArchiveConfig(runtime, record.manifestSha256);
+      const config = await loadNetplayArchiveConfig(runtime, record.manifestSha256, record.configJson);
       const external = options.get("netplayExternal") === "1";
       return json({ ok: true, ...await readWebPlayNetplay(runtime, record, config, external, fields === "netplay") });
     }

@@ -12,18 +12,19 @@ import type { AppRuntime } from "@/app/.server/runtime";
 
 export async function loadGameDetail(runtime: AppRuntime, rawId: string) {
   const id = parsePositiveId(rawId, "work id");
-  const work = await getGameWorkDetail(runtime, id);
-  if (!work) throwNotFound();
+  const detail = await getGameWorkDetail(runtime, id);
+  if (!detail) throwNotFound();
+  const { work, community, isUploader } = detail;
   const publicWork = work.status === "published" && work.audience === "public";
   const currentUser = await getCurrentUser(runtime);
   const query = new URL(runtime.request.url).searchParams;
   const showCollections = query.get("tab") === "collections";
   const page = parseAccountPage(query.get("page") ?? undefined);
   const [sidebar, comments, tags, canPinComments, collections] = await Promise.all([
-    loadWorkOverviewSidebar(runtime, id, currentUser, publicWork),
+    loadWorkOverviewSidebar(runtime, id, currentUser, publicWork, isUploader, community),
     showCollections ? null : listRootComments(runtime, { kind: "work", id }, currentUser?.id ?? null, null),
     listWorkTagSummaries(runtime, id),
-    showCollections ? false : canPinWorkComments(runtime, id, currentUser),
+    showCollections ? false : canPinWorkComments(runtime, id, currentUser, isUploader),
     listWorkCollections(runtime, id, page, true, showCollections),
   ]);
   return {

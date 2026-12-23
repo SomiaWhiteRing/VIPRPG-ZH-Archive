@@ -3,11 +3,12 @@ import { characterNameSql, workTitleSql } from "./content-names";
 import { emojiText } from "@/lib/face-emojis";
 import { translate } from "@/lib/i18n/core";
 import type { UiLocale } from "@/lib/i18n/locale";
-import { getD1 } from "@/app/.server/db/d1";
+import { d1List, getD1 } from "@/app/.server/db/d1";
 import { commentRecipientReadSql } from "@/app/.server/db/comment-visibility";
 import { getForumRuntime } from "@/app/.server/forum/context";
 import { forumLocation } from "@/app/.server/forum/location";
-import type { AppRuntime } from "@/app/.server/runtime";
+import { memoizeRequest, type AppRuntime } from "@/app/.server/runtime";
+import { unreadMessagesSql } from "./messages";
 import type { PermissionKey } from "@/lib/authz/permissions";
 import { hasPermission, isPermissionKey } from "@/lib/authz/permissions";
 import { isAdministrator } from "@/lib/authz/roles";
@@ -274,51 +275,42 @@ export async function listInboxItemsForUser(
   };
 }
 
-function unreadInboxAudience(user: ArchiveUser) {
-  // Keep each audience on its index. UNION removes items visible in multiple ways.
-  const permissionAudience = user.permissionKeys.length
-    ? `UNION SELECT id FROM inbox_items
-        WHERE type<>'role_change_request'
-          AND required_permission_key IN (${user.permissionKeys.map(() => "?").join(",")})`
-    : "";
-  return {
-    sql: `current_administrator AS MATERIALIZED (
+export function getUnreadCounts(runtime: AppRuntime, user: ArchiveUser) {
+  return memoizeRequest(runtime, `unread-counts:${user.id}`, async () => {
+    // UNION removes overlaps between the four audiences. Only notification
+    // delivery excludes blocked senders from previously delivered messages.
+    const { id, permissionKeys } = user;
+    // D1 permits 100 parameters. Seven positions bind the same viewer.
+    const keys = d1List(permissionKeys, 93);
+    const permissions = permissionKeys.length ? `UNION SELECT id FROM inbox_items
+      WHERE type<>'role_change_request' AND required_permission_key IN (${keys.sql})` : "";
+    const row = await getD1(runtime).prepare(`WITH
+      current_administrator AS MATERIALIZED (
         SELECT ${administratorSql("?", "'admin'")} AS can_review_admin
         WHERE ${administratorSql("?")}
       ), audience AS (
         SELECT id FROM inbox_items WHERE recipient_user_id=? AND work_maintainer_request_id IS NULL
-        ${permissionAudience}
+        ${permissions}
         UNION SELECT i.id FROM work_uploaders wu
           JOIN work_maintainer_requests mr ON mr.work_id=wu.work_id
           JOIN works mw ON mw.id=mr.work_id AND mw.status<>'deleted'
           JOIN inbox_items i ON i.work_maintainer_request_id=mr.id
-          WHERE wu.user_id=${user.id} AND mr.applicant_user_id<>${user.id}
-            AND ${userPermissionSql(String(user.id), 'work.update_own')}
+          WHERE wu.user_id=? AND mr.applicant_user_id<>wu.user_id
+            AND ${userPermissionSql("?", "work.update_own")}
         UNION SELECT i.id FROM current_administrator CROSS JOIN inbox_items i
           WHERE i.type='role_change_request'
             AND (current_administrator.can_review_admin OR
               COALESCE((SELECT key FROM roles WHERE id=i.requested_role_id),i.requested_role_key_snapshot)<>'admin')
-      )`,
-    binds: [user.id, user.id, user.id, ...user.permissionKeys],
-  };
-}
-
-export async function countUnreadInboxItemsForUser(
-  runtime: AppRuntime,
-  user: ArchiveUser,
-): Promise<number> {
-  const audience = unreadInboxAudience(user);
-  const row = await getD1(runtime)
-    .prepare(
-      `WITH ${audience.sql}
-      SELECT COUNT(*) AS count FROM audience a JOIN inbox_items i ON i.id=a.id
+      )
+      SELECT COUNT(*) AS unread, (SELECT COUNT(*) ${unreadMessagesSql}) AS messagesUnread
+      FROM audience a JOIN inbox_items i ON i.id=a.id
       WHERE i.suppressed=0 AND NOT EXISTS (
         SELECT 1 FROM inbox_item_reads reads WHERE reads.item_id=i.id AND reads.user_id=?
-      )`,
-    )
-    .bind(...audience.binds, user.id)
-    .first<{ count: number }>();
-  return row?.count ?? 0;
+      )`)
+      .bind(id, id, id, ...keys.binds, id, id, id, id)
+      .first<{ unread: number; messagesUnread: number }>();
+    return row ?? { unread: 0, messagesUnread: 0 };
+  });
 }
 
 function inboxNotificationFilter(categories: PushCategory[]) {
@@ -382,6 +374,7 @@ export async function markInboxItemRead(
     )
     .bind(input.user.id, item.id, input.user.id, ...visibility.audienceBinds)
     .run();
+  runtime.memo.delete(`unread-counts:${input.user.id}`);
 }
 
 export async function markAllInboxItemsRead(
@@ -399,6 +392,7 @@ export async function markAllInboxItemsRead(
     )
     .bind(user.id, user.id, ...visibility.audienceBinds, user.id)
     .run();
+  runtime.memo.delete(`unread-counts:${user.id}`);
   return Number(result.meta.changes ?? 0);
 }
 

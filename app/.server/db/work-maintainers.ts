@@ -48,31 +48,32 @@ export async function listPublicWorkMaintainers(runtime: AppRuntime, workId: num
 
 export async function getMaintainerApplication(runtime: AppRuntime, workId: number, actor: ArchiveUser): Promise<MaintainerApplication> {
   const db = getD1(runtime);
-  const work = await db.prepare(`SELECT status FROM public_works WHERE id=?`).bind(workId).first<{ status: string }>();
-  if (!work || work.status !== 'published') throw new UiHttpError(404, "work.maintainer.error.notPublished");
-  const recipients = (await db.prepare(eligibleRecipientsSql).bind(workId).all<MaintainerUser>()).results;
-  const request = await db.prepare(`SELECT r.id,r.status,i.id AS inboxItemId,r.resolved_at
-    FROM work_maintainer_requests r JOIN inbox_items i ON i.work_maintainer_request_id=r.id
-    WHERE r.work_id=? AND r.applicant_user_id=? ORDER BY r.id DESC LIMIT 1`)
-    .bind(workId, actor.id).first<{ id: number; status: MaintainerRequestStatus; inboxItemId: number; resolved_at: string | null }>();
   const limits = await db.prepare(`SELECT
+    (SELECT json_group_array(json_object('id',id,'displayName',displayName,'avatarBlobSha256',avatarBlobSha256))
+      FROM (${eligibleRecipientsSql})) AS recipients,
+    (SELECT json_object('id',r.id,'status',r.status,'inboxItemId',i.id)
+      FROM work_maintainer_requests r JOIN inbox_items i ON i.work_maintainer_request_id=r.id
+      WHERE r.work_id=w.id AND r.applicant_user_id=? ORDER BY r.id DESC LIMIT 1) AS latest,
     (SELECT COUNT(*) FROM work_maintainer_requests WHERE applicant_user_id=? AND created_at>=datetime('now','-1 day')) AS recent,
     (SELECT COUNT(*) FROM work_maintainer_requests WHERE applicant_user_id=? AND status='pending') AS pending,
-    EXISTS(SELECT 1 FROM work_maintainer_requests WHERE work_id=? AND applicant_user_id=?
+    EXISTS(SELECT 1 FROM work_maintainer_requests WHERE work_id=w.id AND applicant_user_id=?
       AND COALESCE(resolved_at,created_at)>datetime('now','-30 days')) AS cooling,
     EXISTS(SELECT 1 FROM users WHERE id=? AND created_at<=datetime('now','-1 day') AND email_verified_at IS NOT NULL) AS established,
-    EXISTS(SELECT 1 FROM work_uploaders WHERE work_id=? AND user_id=?) AS member`)
-    .bind(actor.id, actor.id, workId, actor.id, actor.id, workId, actor.id)
-    .first<{ recent: number; pending: number; cooling: number; established: number; member: number }>();
+    EXISTS(SELECT 1 FROM work_uploaders WHERE work_id=w.id AND user_id=?) AS member
+    FROM public_works w WHERE w.id=?`)
+    .bind(workId, actor.id, actor.id, actor.id, actor.id, actor.id, actor.id, workId)
+    .first<{ recipients: string; latest: string | null; recent: number; pending: number; cooling: number; established: number; member: number }>();
+  if (!limits) throw new UiHttpError(404, "work.maintainer.error.notPublished");
+  const recipients = JSON.parse(limits.recipients) as MaintainerUser[];
+  const request: MaintainerApplication["request"] = limits.latest ? JSON.parse(limits.latest) : null;
   const unavailableReason = !hasPermission(actor, 'work.update_own') || actor.status !== 'active' ? translate(runtime.uiLocale, 'work.maintainer.ineligible')
-    : limits?.member || hasPermission(actor, 'work.metadata.update_any') || hasPermission(actor, 'work.distribution.update_any') ? translate(runtime.uiLocale, 'work.maintainer.already')
+    : limits.member || hasPermission(actor, 'work.metadata.update_any') || hasPermission(actor, 'work.distribution.update_any') ? translate(runtime.uiLocale, 'work.maintainer.already')
     : !recipients.length ? translate(runtime.uiLocale, 'work.maintainer.noRecipients')
     : request?.status === 'pending' ? translate(runtime.uiLocale, 'work.maintainer.alreadyPending')
-    : !limits?.established ? translate(runtime.uiLocale, 'work.maintainer.accountAge')
+    : !limits.established ? translate(runtime.uiLocale, 'work.maintainer.accountAge')
     : limits.cooling ? translate(runtime.uiLocale, 'work.maintainer.cooling')
     : limits.recent >= 3 || limits.pending >= 5 ? translate(runtime.uiLocale, 'work.maintainer.rate') : null;
-  return { recipients, request: request ? { id: request.id, status: request.status, inboxItemId: request.inboxItemId } : null,
-    canApply: unavailableReason === null, unavailableReason };
+  return { recipients, request, canApply: unavailableReason === null, unavailableReason };
 }
 
 export async function requestWorkMaintainer(runtime: AppRuntime, actor: ArchiveUser, workId: number, recipientIds: number[]) {

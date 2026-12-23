@@ -3,7 +3,7 @@ import { assertAuthSourceRateLimit } from "@/app/.server/auth/rate-limit";
 import { hashSessionToken, isSessionToken } from "@/app/.server/auth/session-token";
 import { toArrayBuffer } from "@/app/.server/crypto/encoding";
 import { readToyNetplay } from "@/app/.server/resources/web-play";
-import { getPublishedArchiveDownloadRecord } from "@/app/.server/db/archive-downloads";
+import { getWebPlayArchive } from "@/app/.server/db/archive-downloads";
 import { readNetplayReplayResponse } from "@/app/.server/endpoints/api/account/netplay-replays/route";
 import { GET as readMediaBlob } from "@/app/.server/endpoints/api/media/blobs/[sha256]/route";
 import { POST as uploadNetplayRecording } from "@/app/.server/endpoints/api/netplay-recordings/upload/route";
@@ -82,10 +82,7 @@ async function handleToyRequest(runtime: AppRuntime, request: Request, workId: n
     ]);
     if (player.avatar) await removeUnusedToyPortrait(runtime, player.avatar);
   }
-  const current = await runtime.db.prepare(
-    "SELECT id FROM archive_versions WHERE work_id = ? AND is_current = 1 AND status = 'published' AND purged_at IS NULL",
-  ).bind(workId).first<{ id: number }>();
-  const record = current ? await getPublishedArchiveDownloadRecord(runtime, current.id, true) : null;
+  const record = await getWebPlayArchive(runtime, { workId }, true);
   if (!record?.netplayCapable) return new Response(null, { status: 404 });
   if (input.archiveVersionId !== record.id) return new Response(null, { status: 409 });
   let displayName = "", avatarBlobSha256: string | null = null;

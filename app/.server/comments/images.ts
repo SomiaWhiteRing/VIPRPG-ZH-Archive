@@ -54,8 +54,10 @@ export function commentImageStatements(db: D1Database, ids: string[], userId: nu
 export async function commentImagesById(db: D1Database, ids: number[]) {
   const map = new Map<number, CommentImage[]>();
   if (!ids.length) return map;
-  const rows = await db.prepare(`SELECT ${columns},comment_id FROM comment_images
-    WHERE comment_id IN(SELECT value FROM json_each(?)) AND status='ready' ORDER BY comment_id,position`)
+  const rows = await db.prepare(`SELECT ${columns},comment_id
+    FROM (SELECT DISTINCT CAST(value AS INTEGER) AS cid FROM json_each(?)) ids
+    CROSS JOIN comment_images ON comment_id=ids.cid
+    WHERE status='ready' ORDER BY comment_id,position`)
     .bind(JSON.stringify(ids)).all<CommentImage & { comment_id: number }>();
   for (const { comment_id, ...image } of rows.results) {
     const items = map.get(comment_id) ?? [];
