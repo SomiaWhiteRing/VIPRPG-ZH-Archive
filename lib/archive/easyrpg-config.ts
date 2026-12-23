@@ -115,6 +115,32 @@ const booleanPatches = {
 } as const;
 const integerPatches = { maniac: "Maniac", antiLagSwitch: "AntiLagSwitch", directMenu: "DirectMenu" } as const;
 
+// A missing key is evidence only in a fully understood INI. For a historical
+// zero, prefer the old behavior over guessing at binary data, another encoding,
+// indented continuations or damaged section/key boundaries.
+export function permitsAutomaticEasyRpgPatches(bytes: Uint8Array): boolean {
+  let content: string;
+  try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return false; }
+  for (const char of content) {
+    const code = char.charCodeAt(0);
+    if ((code < 32 && code !== 9 && code !== 10 && code !== 13) ||
+        (code >= 127 && code <= 159) || code === 0x2028 || code === 0x2029) return false;
+  }
+  let section = "";
+  for (const raw of content.split(/\r?\n/)) {
+    if (raw.includes("\r")) return false;
+    const line = raw.trim();
+    if (!line || /^[;#]/.test(line)) continue;
+    // Do not reinterpret continuation lines as independent keys or headings.
+    if (/^\s/.test(raw)) return false;
+    const heading = /^\[([a-z0-9_.-]+)\](?:[ \t]*[;#].*)?$/i.exec(line);
+    if (heading) { section = heading[1].toLowerCase(); continue; }
+    if (!section || section === "patch" || !/^[a-z0-9_.-]+[ \t]*[=:]/i.test(line)) return false;
+  }
+  return true;
+}
+
 /** Resolve engine/patch rules from the unfiltered archive. A replacement EXE
  * must not change the database's 2000/2003 family without an explicit override.
  * PE facts follow EasyRPG's EXEReader; DLL detection uses names and file sizes.
