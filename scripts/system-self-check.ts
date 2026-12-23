@@ -24,6 +24,7 @@ import { hashSessionToken } from "../app/.server/auth/session";
 import { downloadZipBuilderVersion } from "../lib/archive/download";
 import { easyRpgRuntimeBasePath } from "../lib/archive/web-play";
 import { runWrangler } from "./run-wrangler.mjs";
+import { verifyWebPlayManiac } from "./web-play-maniac-check";
 import { verifyEasyRpgGame } from "./easyrpg-flow-check";
 import { classifyArchivePath } from "../lib/archive/file-policy";
 import { ResourceReferenceScan } from "../lib/archive/resource-cleanup";
@@ -156,6 +157,7 @@ try {
 }
 
 async function run(): Promise<void> {
+  await verifyWebPlayManiac();
   const appPort = await freePort();
   const workerPort = await freePort();
   const origin = `http://127.0.0.1:${appPort}`;

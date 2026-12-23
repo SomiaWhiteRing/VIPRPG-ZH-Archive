@@ -1,4 +1,4 @@
-import { storeVerifiedWebConfig } from "../storage/verified-web-config";
+import { storeVerifiedWebConfig, webPlayEasyRpgConfig } from "../storage/verified-web-config";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { getArchiveNetplayEndpoint, type ArchiveDownloadRecord } from "@/app/.server/db/archive-downloads";
 import { parseVerifiedManifest, resolveWebPlayRevision } from "../storage/web-play-revision";
@@ -44,7 +44,8 @@ export async function readToyNetplay(runtime: AppRuntime, record: ArchiveDownloa
 export async function readWebPlayMetadata(runtime: AppRuntime, record: ArchiveDownloadRecord, revisionAware = true): Promise<WebPlayMetadata> {
   const bucket = getArchiveBucket(runtime);
   const db = getD1(runtime);
-  const { easyRpg, manifest } = await readWebPlayConfig(runtime, record);
+  const { easyRpg: detected, manifest } = await readWebPlayConfig(runtime, record);
+  const easyRpg = await webPlayEasyRpgConfig(bucket, record.manifestSha256, record.engineFamily, detected, manifest);
   const revision = await resolveWebPlayRevision(db, bucket, record.id,
     record.manifestSha256, record.previousManifest, record.webPlayRevision, manifest);
   const aliases = revisionAware && (record.previousManifest || record.webPlayRevision) ? (await db.prepare(
