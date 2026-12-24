@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.22-kai-spectate.3",
-  "revision": "4233d0e21098802a479714067c98c28d77f08352",
-  "build": "kai-web-emsdk-5.0.5-4233d0e21098",
+  "version": "2026.12.24-kai-0.8.2.1",
+  "revision": "3d8a009cf256f9f65f4ac3ff4b41e237e2713ae6",
+  "build": "kai-web-emsdk-5.0.5-3d8a009cf256",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "313485d7063bcf830acd16f49182d2e455d0b5a9c1ef4411aa31ccaf998556cb",
+  "archiveSha256": "95d528ea1f17a21b1360765636d4b39a1d1981e23ec50e2b127d4e56a1beb87b",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {
@@ -14,7 +14,7 @@
     "sourceSha256": "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f",
     "licenseSha256": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
   },
-  "liblcfRevision": "4056dbf533182dd46c0a9b1831da23bc16cc0ae8",
+  "liblcfRevision": "2df84eb9dc9ce239dc0627763f7e4c92e9a2aabb",
   "pinyinDictionary": {
     "name": "rime-pinyin-simp",
     "source": "https://github.com/rime/rime-pinyin-simp",

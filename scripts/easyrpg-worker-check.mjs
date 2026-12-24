@@ -48,7 +48,7 @@ for (let round = 0; round < 2; round++)
         cmds.push(command(11110, name, [1, 0, 160, 120, 0, 100, 0, 0, 100, 100, 100, 100, 0, 0, 0]), command(11410, '', [1]));
     }
 cmds.push(command(11410, '', [9999]), command(10));
-const commands = cat(...cmds);
+const commands = cat(...cmds, command(0)); // LCF command lists end with four zero bytes.
 const eventPage = structure([[33, vint(3)], [51, vint(commands.length)], [52, commands]]);
 const event = structure([[1, Buffer.from('picture-switch')], [2, vint(0)], [3, vint(0)], [5, array([[1, eventPage]])]]);
 files['Map0001.lmu'] = cat(vint(10), Buffer.from('LcfMapUnit'), structure([[1, vint(1)], [2, vint(20)], [3, vint(15)], [71, Buffer.alloc(600)], [72, Buffer.alloc(600)], [81, array([[1, event]])]]));
@@ -164,7 +164,7 @@ try {
         engine.present = (ptr, w, h, pitch) => { const t = performance.now(); const p = ptr + Math.floor(h / 2) * pitch + Math.floor(w / 2) * 4; frames.push({ t, color: Array.from(engine.HEAPU8.subarray(p, p + 3)).reverse() }); return present(ptr, w, h, pitch); };
     });
     const initialRequests = requests.length;
-    await page.waitForTimeout(8500);
+    await page.waitForTimeout(10000); // Include startup and all 48 pictures at 100 ms each.
     const metrics = await worker.evaluate(() => ({ frames, heap: engine.HEAPU8.length, files: engine.FS.readdir('/game/Picture').length }));
     const allowed = c => colors.some(x => x.every((v, i) => v === c[i]));
     await page.screenshot({ path: resolve(output, 'observed.png') });
