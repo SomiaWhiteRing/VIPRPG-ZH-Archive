@@ -1,5 +1,6 @@
 // The relay owns the two seats and the terminal decision. Directory clients
 // only consume a confirmed input prefix; they never join route selection.
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 
 const maxFrames = 216001; // same inclusive upper bound as the replay reader
@@ -12,7 +13,7 @@ function parseMessage(text) {
   try { return JSON.parse(text.slice(6)); } catch { return null; }
 }
 
-function readArena(start, match) {
+function readGyokuroArena(start, match) {
   if (!start || start.seed !== match || !Number.isInteger(start.map) ||
       ![1, 6, 7, 8, 9, 11, 12, 13, 14, 15, 19].includes(start.map) ||
       !Array.isArray(start.fighters) || start.fighters.length !== 2 ||
@@ -29,7 +30,7 @@ function validRandomState(start) {
   return words.length === 624 && words.every(word => /^\d{1,10}$/.test(word) && Number(word) <= 0xffffffff);
 }
 
-function readStart(start, match) {
+function readStart(start, match, readArena) {
   const arena = readArena(start, match);
   if (!arena || !validRandomState(start)) return;
   return {...arena, maniacSeed: start.maniacSeed, rng: start.rng, blind: start.blind === true};
@@ -39,7 +40,8 @@ function readStart(start, match) {
 // (including the round signal bit) as a stored replay. Both directions use
 // [match, first, check count, checks at multiples of 60, ...inputs], LE.
 class Feed {
-  constructor(match, seats, audience) {
+  constructor(match, seats, audience, readArena) {
+    this.readArena = readArena;
     this.match = match;
     this.seats = seats;
     this.players = seats.map(s => ({...s.identity}));
@@ -93,7 +95,7 @@ class Feed {
     if (this.finished || message.match !== this.match) return;
     const track = this.tracks[this.seats.indexOf(seat)];
     if (!track || track.start) return;
-    track.start = readStart(message.start, this.match);
+    track.start = readStart(message.start, this.match, this.readArena);
     if (!track.start) return this.close();
     if (this.tracks.every(t => t.start)) {
       const [first, second] = this.tracks;
@@ -200,7 +202,7 @@ class Feed {
       setTimeout(() => {
         this.completed = false;
         this.tracks = [];
-      }, 15000).unref();
+      }, 15000).unref?.();
     } else this.tracks = [];
   }
 }
@@ -208,7 +210,8 @@ class Feed {
 // Membership lives longer than a particular pair of seats. A directory
 // connection may observe one room, or publish for its own seat, never both.
 export class SpectatorRoom {
-  constructor(room, refreshAudience) {
+  constructor(room, refreshAudience, readArena = readGyokuroArena) {
+    this.readArena = readArena;
     this.room = room;
     this.refreshAudience = refreshAudience;
     this.admission = Symbol();
@@ -341,7 +344,7 @@ export class SpectatorRoom {
     if (this.phase !== "select" || data.pair !== this.pair || seat.arena) return;
     const seed = data.start?.seed;
     if (!Number.isInteger(seed) || seed <= 0 || seed > 0x7fffffff) return;
-    seat.arena = readArena(data.start, seed);
+    seat.arena = this.readArena(data.start, seed);
     const [a, b] = this.room.seats;
     if (!a.arena || !b?.arena || JSON.stringify(a.arena) !== JSON.stringify(b.arena)) return;
     // Only reveal the final arena once both players have locked in, including blind picks.
@@ -376,7 +379,7 @@ export class SpectatorRoom {
     if (!this.enabled) return;
     this.feed?.close();
     this.phase = "battle";
-    this.feed = new Feed(match, [...this.room.seats], this.viewers);
+    this.feed = new Feed(match, [...this.room.seats], this.viewers, this.readArena);
     this.sync();
   }
 
@@ -416,7 +419,7 @@ export function watchDirectoryClient(socket, target, stale) {
   const {pool} = target;
   pool.members ??= new Map();
   let client;
-  socket.on("close", () => {
+  const disconnect = () => {
     if (client?.socket !== socket) return;
     client.socket = undefined;
     if (client.room && !client.seat) {
@@ -428,7 +431,9 @@ export function watchDirectoryClient(socket, target, stale) {
       }, 15000);
     }
     release(client);
-  });
+  };
+  if (socket.addEventListener) socket.addEventListener("close", disconnect);
+  else socket.on("close", disconnect);
   return (payload, binary) => {
     if (binary) {
       if (client?.socket === socket && client.seat) client.room.feed?.inputs(client.seat, payload);

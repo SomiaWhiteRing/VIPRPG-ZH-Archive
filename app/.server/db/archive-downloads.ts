@@ -104,6 +104,9 @@ export async function getArchiveNetplayEndpoint(
     options.get("netplayEdge") === "1";
   const endpoint = new URL(`/api/netplay/v1/spaces/${record.netplaySpaceId}/`, useStagingEdge ? stagingNetplayEdgeOrigin : runtime.origin);
   endpoint.searchParams.set("work", String(record.workId));
+  // Kai v1 rebuilds its room URL relative to the space, preserving only
+  // "archive". The room service resolves the work and checks its binding.
+  endpoint.searchParams.set("archive", String(record.id));
   return endpoint.href;
 }
 

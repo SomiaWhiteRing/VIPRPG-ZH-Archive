@@ -17,6 +17,7 @@ import { saveNetplayRecording } from "../app/.server/db/netplay-recordings";
 import { prepareNetplayReplay } from "../app/.server/db/netplay-replays";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "../scripts/netplay-room-password.mjs";
 import type { RoomPassword } from "../scripts/netplay-room-password.mjs";
+import { spaceWatch } from "./netplay-space-watch.mjs";
 
 const standardStunUrls = [
   "stun:85.189.41.214:3478", "stun:85.189.41.214:443",
@@ -68,9 +69,12 @@ type Negotiation = {
   turnSetupMs?: number;
   timeout: ReturnType<typeof setTimeout>;
 };
+type Audience = ReturnType<typeof spaceWatch>;
 type Room = {
   details: { netplaySpaceId: number; roomId: number; pool: "space" | "rtc" | "legacy" };
   peers: Map<WebSocket, {
+    socket: WebSocket;
+    member?: ReturnType<Audience["member"]>;
     identity: Identity;
     rtc: boolean;
     relayProbe: boolean;
@@ -86,6 +90,7 @@ type Room = {
   rtc?: Negotiation;
   record: ReturnType<typeof createMatchRecording>;
   finish: ReturnType<typeof createMatchFinish<WebSocket>>;
+  watch: ReturnType<Audience["attach"]>;
 };
 
 function isDirectMatch(room: Room) {
@@ -118,6 +123,8 @@ async function createTurnServer(id: string, token: string): Promise<RTCIceServer
 export class NetplayRoom extends DurableObject<NetplayEnvironment> {
   private rooms = new Map<number, Room>();
   private directory = new Map<WebSocket, Identity>();
+  private audience = spaceWatch(this.rooms, (room: Room) => this.isRoomStale(room, Date.now()),
+    () => this.publishDirectory());
 
   private isRoomStale(room: Room, now: number) {
     const checkHeartbeat = !isDirectMatch(room);
@@ -132,7 +139,10 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
     const now = Date.now();
     const rooms = [];
     for (const [id, room] of this.rooms) {
-      if (!this.isRoomStale(room, now)) rooms.push({ id, players: Array.from(room.peers.values(), ({ identity }) => identity), locked: room.password.enabled });
+      if (!this.isRoomStale(room, now)) rooms.push({
+        id, players: Array.from(room.peers.values(), ({ identity }) => identity), locked: room.password.enabled,
+        ...(room.watch.enabled && { watch: room.watch.instance, count: room.watch.viewers.size }),
+      });
     }
     return rooms;
   }
@@ -161,9 +171,11 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
       }
       const pair = new WebSocketPair();
       const socket = pair[1];
+      socket.binaryType = "arraybuffer";
       socket.accept();
       const identity = JSON.parse(decodeURIComponent(request.headers.get("X-Netplay-Identity")!)) as Identity;
       this.directory.set(socket, identity);
+      if (url.searchParams.get("watch") === "1") this.audience.connect(socket, request.headers.get("X-Netplay-Viewer"));
       const disconnect = () => {
         if (!this.directory.delete(socket)) return;
         this.publishDirectory();
@@ -197,7 +209,7 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
           socket.close(1008);
           return;
         }
-        this.joinRoom(request, url, socket, entry.code);
+        this.joinRoom(request, url, socket, entry.code, entry.watch);
       }, { once: true });
     } else {
       this.joinRoom(request, url, socket, null);
@@ -221,7 +233,7 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
     }
   }
 
-  private joinRoom(request: Request, url: URL, socket: WebSocket, code: string | null) {
+  private joinRoom(request: Request, url: URL, socket: WebSocket, code: string | null, watchKey?: string) {
     const path = url.pathname;
     const id = Number(path.slice(path.lastIndexOf("/") + 1));
     const diagnostics = url.searchParams.get("diagnostics") === "1";
@@ -233,18 +245,28 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
     }
     const existing = this.rooms.get(id);
     const [, , , , , key, mode] = path.split("/");
+    const peers: Room["peers"] = existing?.peers ?? new Map();
+    const watch = existing?.watch ?? this.audience.attach(id, peers);
+    const member = this.audience.member(id, request.headers.get("X-Netplay-Viewer"), watchKey);
+    if (watchKey && !member) {
+      socket.close(1008);
+      return;
+    }
     const room: Room = existing ?? {
       details: {
         netplaySpaceId: Number(key),
         roomId: id, pool: mode === "rtc" || mode === "legacy" ? mode : "space",
       },
-      peers: new Map(),
+      peers, watch,
       hidden: false,
       password: createRoomPassword(),
       record: createMatchRecording(),
-      finish: createMatchFinish<WebSocket>((peer, text) => { if (peer.readyState === WebSocket.OPEN) peer.send(text); }),
+      finish: createMatchFinish<WebSocket>((peer, text) => { if (peer.readyState === WebSocket.OPEN) peer.send(text); },
+        (match, phase, decision) => {
+          if (phase === "start") watch.start(match);
+          else if (decision) watch.finish(match, decision);
+        }),
     };
-    const { peers } = room;
     const first = peers.keys().next().value;
 
     if (diagnostics) socket.send("room:diagnostics:1");
@@ -265,12 +287,14 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
       // Either peer can observe a failed data channel. Release both seats without guessing which side failed.
       const leaving = reason === "rtc_failed" ? [...peers.keys()] : [socket];
       for (const peer of leaving) {
-        const heartbeat = peers.get(peer)?.heartbeat;
+        const leavingSeat = peers.get(peer)!;
+        const { heartbeat } = leavingSeat;
         if (heartbeat) {
           clearInterval(heartbeat.probe);
           clearTimeout(heartbeat.deadline);
         }
         peers.delete(peer);
+        watch.remove(leavingSeat, false);
       }
       room.ready = undefined;
       room.finish.reset();
@@ -316,10 +340,12 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
       if (room.hidden) this.refreshVisibility(room, now);
     };
     peers.set(socket, {
+      socket, member,
       identity, account, rtc: url.searchParams.get("rtc") === "1", relayProbe: url.searchParams.get("rtcProbe") === "2", heartbeat,
       seatNumber: first ? 2 : 1, roomAccess: url.searchParams.get("roomAccess") === "1",
       finishSync: url.searchParams.get("finishSync") === "1",
     });
+    watch.add(peers.get(socket)!);
     if (peers.size === 2 && [...peers.values()].every(peer => peer.finishSync)) {
       for (const peer of peers.keys()) if (peer.readyState === WebSocket.OPEN) peer.send("room:finish:1");
     }
@@ -360,6 +386,7 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
           if (socket !== peers.keys().next().value) return;
           const password = parseRoomPassword(data.slice(14));
           if (!password) return;
+          if (password.enabled && !room.password.enabled) watch.lock();
           room.password = password;
           this.sendRoomSettings(room);
           this.publishDirectory();
@@ -645,6 +672,7 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
   };
   const headers = new Headers(request.headers);
   headers.set("X-Netplay-Identity", encodeURIComponent(JSON.stringify(identity)));
+  headers.set("X-Netplay-Viewer", String(user?.id ?? 0));
   headers.delete("X-Netplay-Account");
   if (["1", "2"].includes(url.searchParams.get("recording") ?? "")) {
     let workId = legacyWorkId;
