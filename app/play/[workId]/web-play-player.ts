@@ -5,7 +5,7 @@ import { translate } from "@/lib/i18n/core";
 import { DEFAULT_UI_LOCALE, type UiLocale } from "@/lib/i18n/locale";
 import { localRequest, type NativePlayerResources } from "@/lib/browser/android-local";
 import type { WebPlayMetadata, WebPlayNetplay } from "./web-play-types";
-import { requestOk } from "@/lib/ui/api-response";
+import { prepareNetplayProfile } from "./web-play-netplay-profile";
 import { easyRpgConfigArguments } from "@/lib/archive/easyrpg-config";
 import { hasGameResources, readGamePackages } from "./web-play-opfs";
 import { inspectImage, MAX_IMAGE_BYTES } from "@/lib/image-format";
@@ -178,39 +178,11 @@ export function createPlayerSession(
     const runtimeBasePath = nativeResources?.runtimeBasePath ?? metadata.runtimeBasePath;
     if (!runtimeBasePath) throw new UiFeedbackError("play.diagnostic.runtimeUnavailable");
     await preparePlayerConfig(lifetime.signal, nativeResources);
-    const indexPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/rules110/files.ini"));
-    const legacyIndex = indexPack?.metadata.files.find(file => file.filename.toLowerCase() === "/rules110/files.ini");
-    const rulesPack = packages.find(pack => pack.metadata.files.some(file => file.filename.toLowerCase() === "/gyokurorules.ini"));
-    const rulesFile = rulesPack?.metadata.files.find(file => file.filename.toLowerCase() === "/gyokurorules.ini");
     const netplay = await metadata.netplayLookup ?? metadata;
-    const nativeRules = (netplay.netplaySpaces || netplay.gyokuroLegacyEndpoint)
-      ? nativeResources?.files.find(file => file.filename.toLowerCase() === "gyokurorules.ini") : undefined;
-    const rulesIni = rulesPack && rulesFile ? await rulesPack.blob.slice(rulesFile.start, rulesFile.end).text()
-      : nativeResources && nativeRules
-        ? await (await requestOk(`${nativeResources.url}?start=${nativeRules.start}&size=${nativeRules.end - nativeRules.start}`,
-          { signal: lifetime.signal })).text() : undefined;
-    let recordingMaps: Record<number, number> | undefined;
-    let mainRuleset: string | undefined;
-    if (rulesIni) {
-      mainRuleset = rulesIni.match(/^Main=(\d+\.\d+\.\d+)\r?$/m)?.[1];
-      recordingMaps = Object.fromEntries([...rulesIni.matchAll(/^(\d+)=(\d+)\r?$/gm)].map(([, map, stage]) => [Number(map), Number(stage)]));
-    }
+    const profile = await prepareNetplayProfile(packages, nativeResources, netplay, lifetime.signal);
     let switching = false;
     async function launch(legacy: boolean, resumeLobby: boolean) {
-      let mounted = packages;
-      if (legacy && indexPack && legacyIndex) {
-        const index = await indexPack.blob.slice(legacyIndex.start, legacyIndex.end).text();
-        const paths = new Map(packages.flatMap(pack => pack.metadata.files.map(file => [file.filename.toLowerCase(), { pack, file }] as const)));
-        mounted = packages.map(pack => ({ blob: pack.blob, metadata: { files: [] } }));
-        const mounts = new Map(packages.map((pack, index) => [pack, mounted[index]]));
-        for (const name of index.trimEnd().split("\n")) {
-          const path = "/" + name.toLowerCase();
-          const replacement = path === "/rpg_rt.ldb" ? "/database.ldb" : path;
-          const entry = paths.get("/rules110" + replacement) ?? paths.get(path);
-          // The installer omits platform files that aren't used by Web.
-          if (entry) mounts.get(entry.pack)!.metadata.files.push({ ...entry.file, filename: "/" + name });
-        }
-      }
+      const session = await profile(legacy);
       await load(frame, lifetime.signal, () => {
         // Preserve the runtime's existing URL options (e.g. load-game-id).
         frame.src = `/play/player.html${window.location.search}`;
@@ -247,26 +219,20 @@ export function createPlayerSession(
       if (!metadata.easyRpg && metadata.engineFamily === "rpg_maker_2003_maniac") args.push("--patch-maniac");
       args.push("--skip-logo", "--config-path", playerConfigDirectory);
       const loadId = new URLSearchParams(window.location.search).get("load-game-id");
-      if (resumeLobby) args.push("--new-game", "--start-map-id", legacy ? "19" : "22", "--start-position", "0", "14");
+      if (resumeLobby) args.push(...session.lobby);
       else if (loadId && /^\d+$/.test(loadId)) args.push("--load-game-id", loadId);
-      const netplayEndpoint = legacy ? netplay.gyokuroLegacyEndpoint
-        : !netplay.netplaySpaces && (legacyIndex || rulesIni) && !netplay.gyokuroLegacyEndpoint ? undefined : netplay.netplayEndpoint;
       lifetime.signal.throwIfAborted();
       runtimeCreation = playerWindow.createEasyRpgPlayer({
-        packages: mounted,
-        ...(netplay.netplaySpaces ? {
+        packages: session.mounted,
+        ...(session.spaces ? {
           gameServices: metadata.gameServices,
-          netplaySpaces: netplay.netplaySpaces,
-          recordingMaps,
-        } : rulesIni && netplay.gyokuroLegacyEndpoint ? {
-          gameServices: metadata.gameServices,
-          netplaySpaces: { "1.2.0": netplayEndpoint, "1.1.0": netplay.gyokuroLegacyEndpoint },
-          recordingMaps,
+          netplaySpaces: session.spaces,
+          recordingMaps: session.recordingMaps,
         } : {}),
-        ...(legacyIndex && netplay.gyokuroLegacyEndpoint ? {
+        ...(session.switchEvent ? {
           gameServices: metadata.gameServices,
           onEvent: async (event: { type: string }) => {
-            if (event.type !== "gyokuro-switch" || switching || lifetime.signal.aborted) return;
+            if (event.type !== session.switchEvent || switching || lifetime.signal.aborted) return;
             switching = true;
             try {
               releaseButtons();
@@ -327,7 +293,7 @@ export function createPlayerSession(
         runtimeBase: `${runtimeBasePath}/`,
         assetBase: new URL(`${nativeResources?.runtimeBasePath || metadata.runtimeAssetBasePath || runtimeBasePath}/`, playerWindow.location.href).href,
         arguments: args,
-        netplayEndpoint: !netplay.netplaySpaces && mainRuleset === "1.1.0" ? netplay.gyokuroLegacyEndpoint : netplayEndpoint,
+        netplayEndpoint: session.endpoint,
         signal: lifetime.signal,
         onError: (error: unknown) => onLog("error", formatPlayerError(error)),
         onFullscreen,

@@ -1,5 +1,6 @@
 // The relay owns the two seats and the terminal decision. Directory clients
 // only consume a confirmed input prefix; they never join route selection.
+import { readSession, mergeHeaders, winningSeat } from "./netplay-session.mjs";
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 
@@ -11,15 +12,6 @@ const send = (socket, message) => {
 
 function parseMessage(text) {
   try { return JSON.parse(text.slice(6)); } catch { return null; }
-}
-
-function readGyokuroArena(start, match) {
-  if (!start || start.seed !== match || !Number.isInteger(start.map) ||
-      ![1, 6, 7, 8, 9, 11, 12, 13, 14, 15, 19].includes(start.map) ||
-      !Array.isArray(start.fighters) || start.fighters.length !== 2 ||
-      !start.fighters.every(n => Number.isInteger(n) && n >= 1 && n <= 19 && n !== 16) ||
-      ![1, 2, 3].includes(start.rounds)) return;
-  return {seed: match, map: start.map, fighters: start.fighters, rounds: start.rounds};
 }
 
 function validRandomState(start) {
@@ -75,7 +67,7 @@ class Feed {
     client.late = client.advanced && !resume;
     if (!this.publishing && !this.finished) this.request();
     this.deliver(client);
-    if (this.finished) send(client.socket, {op: "end", match: this.match, terminal: this.terminal});
+    if (this.finished) send(client.socket, {op: "end", match: this.match, terminal: this.terminal, outcome: this.outcome});
   }
 
   unsubscribe(disconnected) {
@@ -99,8 +91,8 @@ class Feed {
     if (!track.start) return this.close();
     if (this.tracks.every(t => t.start)) {
       const [first, second] = this.tracks;
-      if (JSON.stringify(first.start) !== JSON.stringify(second.start)) return this.close();
-      this.start = first.start;
+      this.start = mergeHeaders(first.start, second.start);
+      if (!this.start) return this.close();
     }
   }
 
@@ -178,6 +170,7 @@ class Feed {
   finish(decision) {
     if (this.finished) return;
     this.terminal = [decision.frame, decision.first, decision.second];
+    this.outcome = decision.outcome;
     if (this.next > decision.frame) this.close(true);
     else if (!this.publishing) this.close();
     else this.deadline = setTimeout(() => this.close(), 10000);
@@ -192,7 +185,7 @@ class Feed {
     this.pause();
     for (const client of this.audience) {
       if (client.started) send(client.socket, {op: "end", match: this.match,
-        terminal: completed ? this.terminal : undefined});
+        terminal: completed ? this.terminal : undefined, outcome: completed ? this.outcome : undefined});
       client.next = 0;
       client.started = false;
     }
@@ -210,16 +203,16 @@ class Feed {
 // Membership lives longer than a particular pair of seats. A directory
 // connection may observe one room, or publish for its own seat, never both.
 export class SpectatorRoom {
-  constructor(room, refreshAudience, readArena = readGyokuroArena) {
-    this.readArena = readArena;
+  constructor(room, refreshAudience, adapter = {}) {
+    this.readArena = adapter.readArena ?? readSession;
+    this.setup = adapter.setup;
+    this.options = adapter.defaults;
     this.room = room;
     this.refreshAudience = refreshAudience;
     this.admission = Symbol();
     this.instance = randomUUID();
     this.viewers = new Set();
     this.wins = new Map();
-    this.stage = 0;
-    this.format = 2;
     this.pair = 0;
     this.phase = "waiting";
   }
@@ -232,7 +225,7 @@ export class SpectatorRoom {
     const seats = [...this.room.seats];
     return {op: "state", id: this.room.id, instance: this.instance, pair: this.pair,
       seat: seat ? seats.indexOf(seat) + 1 : 0, modern: this.enabled, switched,
-      phase: this.phase, stage: this.stage, format: this.format, count: this.viewers.size,
+      phase: this.phase, ...this.options, count: this.viewers.size,
       players: seats.map(s => s.identity), ready: seats.map(s => !!s.prepared),
       wins: seats.map(s => this.wins.get(s.member?.key) ?? 0)};
   }
@@ -364,11 +357,10 @@ export class SpectatorRoom {
       return;
     }
     if (data.op !== "setup" || typeof data.ready !== "boolean") return;
-    if (seats[0] === seat && !seat.prepared) {
-      if (!Number.isInteger(data.stage) || data.stage < 0 || data.stage > 11 ||
-          !Number.isInteger(data.format) || data.format < 1 || data.format > 6) return;
-      this.stage = data.stage;
-      this.format = data.format;
+    if (seats[0] === seat && !seat.prepared && this.setup) {
+      const options = this.setup(data);
+      if (!options) return;
+      this.options = options;
     }
     seat.prepared = data.ready;
     this.selectIfReady();
@@ -387,9 +379,10 @@ export class SpectatorRoom {
     const feed = this.feed;
     // Mixed pairs may use the finish protocol without a spectator feed.
     // Keep the participating member's win when the legacy opponent leaves.
-    if (decision.status === 1 && decision.first !== decision.second) {
+    const seat = decision.status === 1 && winningSeat(decision);
+    if (seat) {
       const seats = feed?.seats ?? [...this.room.seats];
-      const winner = seats[decision.first > decision.second ? 0 : 1].member;
+      const winner = seats[seat - 1]?.member;
       if (winner) this.wins.set(winner.key, (this.wins.get(winner.key) ?? 0) + 1);
     }
     if (feed?.match !== match || this.phase !== "battle") return;

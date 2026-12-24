@@ -1077,6 +1077,7 @@ function createNetplayWatch(directory, control, exitSeat) {
           else {
             update ??= {match:stream.match};
             update.terminal = message.terminal;
+            update.outcome = message.outcome;
             dirty = true;
           }
         }
@@ -1181,6 +1182,12 @@ function createNetplayWatch(directory, control, exitSeat) {
       if (expected !== undefined && expected !== digest) fail();
     },
   };
+}
+
+// Only this projection knows the positional v1 recording fields. A v2
+// title may omit the legacy arguments entirely.
+function projectLegacyStart(first, second, rounds, blind) {
+  return rounds ? {fighters: [first, second], rounds, blind} : {};
 }
 
 function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
@@ -1550,8 +1557,9 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       }
     },
     recording: () => recordingEnabled || audience.publishing,
-    recordStart(match, seed, map, first, second, rounds, maniacSeed, rng, blind) {
-      const start = {seed, map: recordingMaps?.[map] ?? map, fighters: [first, second], rounds, maniacSeed, rng, blind};
+    recordStart(match, seed, map, first, second, rounds, maniacSeed, rng, blind, session) {
+      const start = {seed, map: recordingMaps?.[map] ?? map, ...projectLegacyStart(first, second, rounds, blind),
+        maniacSeed, rng, ...(session && {session})};
       audience.start(match, start);
       if (recording?.match !== match || recording.started) return;
       recording.events.unshift(['start', {client, ...start}]);
@@ -1570,21 +1578,21 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       audience.check(frame, digest);
       recordEvent(['checkpoint', frame, digest]);
     },
-    recordTerminal(frame, first, second) {
+    recordTerminal(frame, first, second, outcome) {
       audience.progress(sentMatch, frame, true);
       if (finish?.enabled && finish.mode !== 'legacy' && !finish.status && first >= 0 && second >= 0) {
         const inputs = [];
         for (let index = frame; index > 0 && inputs.length < 192 && finish.history.has(index); index--) {
           inputs.push(finish.history.get(index));
         }
-        finish.terminal = {type: 'terminal', match: finish.match, frame, first, second, inputs: inputs.reverse()};
+        finish.terminal = {type: 'terminal', match: finish.match, frame, first, second, inputs: inputs.reverse(), ...(outcome && {outcome})};
         finish.deadline = performance.now() + 16_000;
         clearTimeout(finishTimer);
         retryFinish();
       }
       if (!recording) return;
       recording.terminal = true;
-      recordEvent(['terminal', frame, first, second, Math.round(performance.now() - recording.at)]);
+      recordEvent(['terminal', frame, first, second, Math.round(performance.now() - recording.at), ...(outcome ? [outcome] : [])]);
     },
     recordResult() {
       if (!recording?.terminal) return;

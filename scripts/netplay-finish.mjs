@@ -1,5 +1,7 @@
 const prefix = "room:finish:";
 
+import { readOutcome } from "./netplay-session.mjs";
+
 export function createMatchFinish(send, onBoundary) {
   const starts = new Map();
   let active;
@@ -27,7 +29,7 @@ export function createMatchFinish(send, onBoundary) {
     },
     restore,
     receive(seat, peers, text) {
-      if (peers.length !== 2 || text.length > 1024) return;
+      if (peers.length !== 2 || text.length > 2048) return;
       let data;
       try { data = JSON.parse(text.slice(prefix.length)); } catch { return; }
       const { type, match } = data ?? {};
@@ -59,14 +61,17 @@ export function createMatchFinish(send, onBoundary) {
             ![first, second].every(score => Number.isInteger(score) && score >= 0 && score <= 255) ||
             !Array.isArray(inputs) || inputs.length > Math.min(frame, 192) ||
             !inputs.every(input => Number.isInteger(input) && input >= 0 && input <= 255)) return;
-        const report = { type, match, frame, first, second, inputs };
+        const { outcome } = data;
+        if (outcome !== undefined && !readOutcome(outcome)) return;
+        const report = { type, match, frame, first, second, inputs, outcome };
         if (!active.reports.has(seat)) active.reports.set(seat, report);
         const other = active.seats.find(peer => peer !== seat);
         message(other, active.reports.get(seat));
         if (active.reports.size === 2) {
           const [a, b] = active.reports.values();
-          const agrees = a.frame === b.frame && a.first === b.first && a.second === b.second;
-          active.decision = agrees ? { type: "decision", match, status: 1, frame: a.frame, first: a.first, second: a.second }
+          const agrees = a.frame === b.frame && a.first === b.first && a.second === b.second &&
+            (!a.outcome || !b.outcome || a.outcome === b.outcome);
+          active.decision = agrees ? { type: "decision", match, status: 1, frame: a.frame, first: a.first, second: a.second, outcome: a.outcome ?? b.outcome }
             : { type: "decision", match, status: -1, reason: "finish_mismatch" };
         }
       }

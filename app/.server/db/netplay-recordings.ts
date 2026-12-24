@@ -1,3 +1,4 @@
+import { validSession } from "../../../scripts/netplay-session.mjs";
 import type { RecordingBatch } from "../../../scripts/netplay-recording.mjs";
 
 export function netplayRecordingKey(id: string, seat: number, seq: number) {
@@ -6,13 +7,19 @@ export function netplayRecordingKey(id: string, seat: number, seq: number) {
 
 export function getRecordedReplayStart(events: RecordingBatch["events"]) {
   const start = events.find(event => event[0] === "start")?.[1] as {
-    seed: number; map: number; fighters: [number, number]; rounds: number; maniacSeed: number; rng: string; blind?: unknown;
+    seed: number; map: number; fighters?: [number, number]; rounds?: number; maniacSeed: number;
+    rng: string; blind?: unknown; session?: string;
   } | undefined;
   if (!start || !Number.isInteger(start.seed) || !Number.isInteger(start.map) ||
-      !Array.isArray(start.fighters) || start.fighters.length !== 2 || !start.fighters.every(Number.isInteger) ||
-      !Number.isInteger(start.rounds) || !Number.isInteger(start.maniacSeed) || typeof start.rng !== "string") return;
-  const { seed, map, fighters, rounds, maniacSeed, rng } = start;
-  return { seed, map, fighters, rounds, maniacSeed, rng, blind: typeof start.blind === "boolean" ? start.blind : undefined };
+      !Number.isInteger(start.maniacSeed) || typeof start.rng !== "string") return;
+  const { seed, map, fighters, rounds, maniacSeed, rng, session } = start;
+  if (session !== undefined && !validSession(session)) return;
+  if (fighters !== undefined || rounds !== undefined || !session) {
+    if (!Array.isArray(fighters) || fighters.length !== 2 || !fighters.every(Number.isInteger) ||
+        !Number.isInteger(rounds)) return;
+  }
+  // Keep the exact v1 property order for previously indexed seats.
+  return { seed, map, fighters, rounds, maniacSeed, rng, blind: typeof start.blind === "boolean" ? start.blind : undefined, session };
 }
 
 export async function saveNetplayRecording(env: CloudflareEnv, batch: RecordingBatch, initialize = true) {

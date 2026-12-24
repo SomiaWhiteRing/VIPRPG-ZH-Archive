@@ -9,6 +9,7 @@ import { parseIceStats } from "./netplay-ice-stats.mjs";
 import { createMatchRecording } from "./netplay-recording.mjs";
 import { createMatchFinish } from "./netplay-finish.mjs";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netplay-room-password.mjs";
+import { gyokuro } from "./netplay-gyokuro.mjs";
 import { seatMember, SpectatorRoom, watchDirectoryClient } from "./netplay-spectators.mjs";
 
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
@@ -715,7 +716,7 @@ function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, in
       else room.watch.finish(match, decision);
       if (phase !== "abort") recheckDirect(room, match, phase);
     }) };
-  room.watch ??= new SpectatorRoom(room, refreshAudience);
+  room.watch ??= new SpectatorRoom(room, refreshAudience, gyokuro);
   const seat = { identity, account, member, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);

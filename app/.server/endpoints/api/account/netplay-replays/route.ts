@@ -1,3 +1,4 @@
+import { historicalSpace, readReplayFilter } from "@/app/.server/db/netplay-legacy";
 import { getCurrentUser } from "@/app/.server/auth/current-user";
 import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
 import { getNetplayReplay, listNetplayReplays, readNetplayReplay, REPLAY_SUMMARY_PAGES, setNetplayReplayFavorite } from "@/app/.server/db/netplay-replays";
@@ -73,14 +74,10 @@ export async function readNetplayReplayResponse(
         WHERE space_id=? HAVING COUNT(DISTINCT slot_key)=1`).bind(row.netplay_space_id).first<string>("slot_key")
     : null;
   const space = unscoped || keys.length ? null : row.netplay_space_id;
-  const classicSpace = Number(runtime.env.GYOKURO_V11_SPACE_ID);
-  const newSpace = Number(runtime.env.GYOKURO_V12_SPACE_ID);
-  const legacyRelated = row.netplay_space_id === newSpace ? classicSpace
-    : row.netplay_space_id === classicSpace ? newSpace : 0;
-  const relatedSpaces = keys.length ? bindings.map(binding => binding.id) : sharedSlot ? [] : legacyRelated ? [legacyRelated] : null;
+  const legacy = historicalSpace(runtime.env, row.netplay_space_id, input.ruleset);
+  const relatedSpaces = keys.length ? bindings.map(binding => binding.id) : sharedSlot ? [] : legacy.related ? [legacy.related] : null;
   const ruleset = keys.length ? typeof input.ruleset === "string" && keys.includes(input.ruleset) ? input.ruleset : undefined
-    : sharedSlot ?? (legacyRelated && !(input.ruleset === "all" && row.netplay_space_id === newSpace)
-      ? input.ruleset === "1.2.0" ? "1.2.0" : "1.1.0" : undefined);
+    : sharedSlot ?? legacy.version;
   const scopedWork = !unscoped && keys.length ? workId : null;
   if (operation === "available") return json({ available: true, accountId });
   if (operation === "list") {
@@ -92,30 +89,9 @@ export async function readNetplayReplayResponse(
       return new Response(null, { status: 400 });
     }
     if (accountId === null && (favorites === true || scope === "mine")) return new Response(null, { status: 401 });
-    let fighters: number[] | undefined;
-    let bySeat = false;
-    let version = ruleset;
-    if (input.filter !== undefined) {
-      const filter = input.filter;
-      if (!filter || typeof filter !== "object" || scope === undefined ||
-          !("fighters" in filter) || !Array.isArray(filter.fighters) || filter.fighters.length > 2) {
-        return new Response(null, { status: 400 });
-      }
-      if ("bySeat" in filter) {
-        if (filter.bySeat !== true || scope !== "mine" || favorites === true || filter.fighters.length !== 2)
-          return new Response(null, { status: 400 });
-        bySeat = true;
-      }
-      if (!filter.fighters.every(id => Number.isInteger(id) && id >= (bySeat ? 0 : 1) && id <= 19 && id !== 16))
-        return new Response(null, { status: 400 });
-      fighters = bySeat ? filter.fighters : [...filter.fighters].sort((a, b) => a - b);
-      if ("version" in filter) {
-        if (typeof filter.version !== "string" || !keys.includes(filter.version) || (ruleset && ruleset !== filter.version)) {
-          return new Response(null, { status: 400 });
-        }
-        version = filter.version;
-      }
-    }
+    const filter = readReplayFilter(input.filter, scope, favorites, keys, ruleset);
+    if (!filter) return new Response(null, { status: 400 });
+    const { fighters, bySeat, version } = filter;
     // Older games retain their administrator/member defaults; guests browse the shared space.
     const listScope = scope ?? (administrator || accountId === null ? "all" : "mine");
     return json({ ...await listNetplayReplays(runtime, accountId, space, page, favorites === true, listScope,

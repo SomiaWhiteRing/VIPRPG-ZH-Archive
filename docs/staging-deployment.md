@@ -76,7 +76,7 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 
 香港服务与 Cloudflare 房间服务的直连候选均包含本站香港 STUN：`85.189.41.214` 和 `[2001:df1:7880:6::953]`，各使用 UDP 3478、443，同时保留原有公共 STUN。共用 Coturn 同时提供 STUN Binding 和 TURN，配置已移除 `no-stun`；TURN 的短期凭据及中继限制保持不变。调整该配置需备份并重启 Coturn，会中断正式及预生产的现有 TURN 会话；发布前应从服务器外分别验证四个 STUN 地址。
 
-预生产网页版默认进入自动选线房间池。配套安卓安装版也通过网站取得同一个房间入口。Player 通过 `routeSelection=1` 声明支持，双方支持时并行测试 WebSocket、直连和可用的 UDP TURN，房间服务收到双方确认后宣布房间就绪。双方同时声明 `routeInputMirror=1` 和 `inputProtocol=1` 时测试 UDP 3478，其余客户端组合沿用原有选线和 UDP 443。网页版使用 `?netplayDirect=1` 对照直连及其 WebSocket 兜底，使用 `?netplayRelay=1` 对照纯 WebSocket 转发。两台设备使用同一入口。部署香港房间服务时，`netplay-hk-relay.mjs`、`netplay-route-selection.mjs`、`netplay-diagnostics.mjs`、`netplay-ice-stats.mjs`、`netplay-room-password.mjs`、`netplay-recording.mjs`、`netplay-finish.mjs` 与 `netplay-spectators.mjs` 放在同一目录。
+预生产网页版默认进入自动选线房间池。配套安卓安装版也通过网站取得同一个房间入口。Player 通过 `routeSelection=1` 声明支持，双方支持时并行测试 WebSocket、直连和可用的 UDP TURN，房间服务收到双方确认后宣布房间就绪。双方同时声明 `routeInputMirror=1` 和 `inputProtocol=1` 时测试 UDP 3478，其余客户端组合沿用原有选线和 UDP 443。网页版使用 `?netplayDirect=1` 对照直连及其 WebSocket 兜底，使用 `?netplayRelay=1` 对照纯 WebSocket 转发。两台设备使用同一入口。部署香港房间服务时，`netplay-hk-relay.mjs`、`netplay-route-selection.mjs`、`netplay-diagnostics.mjs`、`netplay-ice-stats.mjs`、`netplay-room-password.mjs`、`netplay-recording.mjs`、`netplay-finish.mjs`、`netplay-session.mjs`、`netplay-gyokuro.mjs` 与 `netplay-spectators.mjs` 放在同一目录。
 
 玉露弹的 Web 观战需要同时具备支持观战的香港中继、Kai Web 运行包和游戏包。先检查中继的模块齐全，再按环境发布对应 Player 与中日文游戏归档。部署前可运行 `node --test scripts/netplay-spectators.test.mjs`，使用本机回环 WebSocket 验证加锁、换席、续播、输入分歧和胜场。旧房间服务和混用旧客户端的对战保留原协议。
 

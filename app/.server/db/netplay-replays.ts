@@ -1,3 +1,5 @@
+import { matchupSql } from "@/app/.server/db/netplay-legacy";
+import { readOutcome } from "../../../scripts/netplay-session.mjs";
 import { getRecordedReplayStart, netplayRecordingKey } from "@/app/.server/db/netplay-recordings";
 import { indexNetplayReplay } from "@/app/.server/db/netplay-replay-index";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -42,7 +44,7 @@ function replaySummary(row: ReplayRow, language: string) {
   const terminal = JSON.parse(row.terminal) as unknown;
   if (!Array.isArray(terminal) || terminal.length !== 3 || !terminal.every(Number.isSafeInteger) ||
       terminal[0] < 1 || terminal[0] > 216000 || terminal[1] < 0 || terminal[2] < 0) return null;
-  const start = row.start_json ? JSON.parse(row.start_json) as Pick<Start, "map" | "fighters" | "rounds" | "blind"> : undefined;
+  const start = row.start_json ? JSON.parse(row.start_json) as Pick<Start, "map" | "fighters" | "rounds" | "blind" | "session"> : undefined;
   const displayName = (name: string, userId: number | null) =>
     language === "ja" && userId === null ? name.replace(/^访客 ([0-9a-f]{4})$/, "ゲスト $1") : name;
   return {
@@ -70,15 +72,7 @@ export async function listNetplayReplays(
   workId: number | null = null, fighters?: number[], bySeat = false,
 ) {
   const pageSize = fighters ? 4 : REPLAY_PAGE_SIZE;
-  const firstFighter = "json_extract(m.start_json,'$.fighters[0]')";
-  const secondFighter = "json_extract(m.start_json,'$.fighters[1]')";
-  // Match the viewerSeat projection, including when the viewer occupied seat 2.
-  const matchup = bySeat
-    ? `AND (?10=0 OR (CASE WHEN a.user_id=?1 THEN ${firstFighter} ELSE ${secondFighter} END)=?10)
-       AND (?11=0 OR (CASE WHEN a.user_id=?1 THEN ${secondFighter} ELSE ${firstFighter} END)=?11)`
-    : fighters?.length === 2
-      ? `AND ((${firstFighter}=?10 AND ${secondFighter}=?11) OR (${firstFighter}=?11 AND ${secondFighter}=?10))`
-      : fighters?.length ? `AND ?10 IN (${firstFighter},${secondFighter})` : "";
+  const matchup = matchupSql(fighters, bySeat);
   // The list and detail screens need the matchup, not the RNG state or recovery variables.
   const summary = pageCount === REPLAY_SUMMARY_PAGES;
   const startColumn = summary
@@ -178,7 +172,7 @@ export async function listNetplayReplays(
       const replay = await readNetplayReplay(runtime, entry.id, entry.terminal, false);
       if (replay) {
         entry.start = replay.start;
-        entry.fighters = replay.start.fighters;
+        entry.fighters = replay.start.fighters ?? null;
       }
     }
     return entry;
@@ -216,12 +210,13 @@ export async function readNetplayReplay(runtime: ReplayStorage, id: string, term
   const object = revision ? `netplay-replays/v1/${id}/${revision}.json` : null;
   if (includeFrames && object) {
     const prepared = await bucket.get(object);
-    if (prepared) return prepared.json<{ version: number; start: Start; frames: number[] }>();
+    if (prepared) return prepared.json<{ version: number; start: Start; outcome?: string; frames: number[] }>();
   }
   const { results } = await runtime.db.prepare("SELECT seat,seq FROM netplay_match_chunks WHERE match_id=? ORDER BY seat,seq")
     .bind(id).all<{ seat: number; seq: number }>();
   const tracks = [new Map<number, number>(), new Map<number, number>()];
   let start: Start | undefined;
+  let outcome: string | undefined;
   let blind: boolean | undefined;
   let blindConflict = false;
   const chunks = includeFrames ? results : results.filter(chunk => chunk.seq === 0);
@@ -235,14 +230,23 @@ export async function readNetplayReplay(runtime: ReplayStorage, id: string, term
       if (chunk.seq === 0) {
         const value = getRecordedReplayStart(events);
         if (!value) return;
-        const { seed, map, fighters, rounds, maniacSeed, rng } = value;
-        if (start && (start.seed !== seed || start.map !== map || start.rounds !== rounds ||
-            start.maniacSeed !== maniacSeed || start.rng !== rng || fighters.some((fighter, i) => fighter !== start!.fighters[i]))) return;
-        start ??= { seed, map, fighters, rounds, maniacSeed, rng, blind: undefined };
+        const { session, blind: _blind, ...base } = value;
+        if (start) {
+          const { session: previous, blind: _previousBlind, ...existing } = start;
+          if (JSON.stringify(existing) !== JSON.stringify(base) || (session && previous && session !== previous)) return;
+          start.session ??= session;
+        } else {
+          start = { ...base, session, blind: undefined };
+        }
         if (value.blind !== undefined) {
           blindConflict ||= blind !== undefined && blind !== value.blind;
           blind = value.blind;
         }
+      }
+      const reported = events.find(event => event[0] === "terminal")?.[5];
+      if (reported !== undefined) {
+        if (typeof reported !== "string" || !readOutcome(reported) || (outcome && outcome !== reported)) return;
+        outcome = reported;
       }
       if (!includeFrames) continue;
       for (const [type, frame, mask] of events) {
@@ -272,13 +276,13 @@ export async function readNetplayReplay(runtime: ReplayStorage, id: string, term
     if (restored) start.variables = JSON.parse(restored) as NonNullable<Start["variables"]>;
   }
   if (includeFrames && object) {
-    await bucket.put(object, JSON.stringify({ version: 1, start, frames }), {
+    await bucket.put(object, JSON.stringify({ version: 1, start, outcome, frames }), {
       httpMetadata: { contentType: "application/json" },
     });
   }
   await runtime.db.prepare("UPDATE netplay_replay_catalog SET start_json=? WHERE match_id=? AND start_json IS NULL")
     .bind(JSON.stringify({ ...start, variables: undefined }), id).run();
-  return { version: 1, start, frames: includeFrames ? frames : undefined };
+  return { version: 1, start, outcome, frames: includeFrames ? frames : undefined };
 }
 
 export async function prepareNetplayReplay(
