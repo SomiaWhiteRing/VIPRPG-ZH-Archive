@@ -1,4 +1,4 @@
-import { validSession } from "../../../scripts/netplay-session.mjs";
+import { readSession } from "../../../scripts/netplay-session.mjs";
 import type { RecordingBatch } from "../../../scripts/netplay-recording.mjs";
 
 export function netplayRecordingKey(id: string, seat: number, seq: number) {
@@ -13,7 +13,7 @@ export function getRecordedReplayStart(events: RecordingBatch["events"]) {
   if (!start || !Number.isInteger(start.seed) || !Number.isInteger(start.map) ||
       !Number.isInteger(start.maniacSeed) || typeof start.rng !== "string") return;
   const { seed, map, fighters, rounds, maniacSeed, rng, session } = start;
-  if (session !== undefined && !validSession(session)) return;
+  if (session !== undefined && !readSession(start)) return;
   if (fighters !== undefined || rounds !== undefined || !session) {
     if (!Array.isArray(fighters) || fighters.length !== 2 || !fighters.every(Number.isInteger) ||
         !Number.isInteger(rounds)) return;

@@ -1216,7 +1216,10 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   const avatarPaths = new Set();
   const inbox = [], frames = [];
   const finishMarker = 0x314e4946;
-  let finishCapable = false, finishOptIn = false, finish, finishTimer;
+  // A 512-byte JSON outcome can double in size when encoded inside a
+  // report with 192 input masks. Match the relay including its prefix.
+  const finishLimit = 2048;
+  let finishCapable = false, finishOptIn = false, customResult = false, finish, finishTimer;
   let repairPlainInputs;
   let diagnosticsAccepted = false, rtcStats = {}, rtcStatsAt = 0;
   const client = new URL(runtimeBase).pathname.split('/').filter(Boolean).at(-1) || 'unknown';
@@ -1240,7 +1243,9 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     const text = JSON.stringify(packet);
     if (socket?.readyState === WebSocket.OPEN) socket.send('room:finish:' + text);
     if (peer && (rtcSelected || routeSelection?.hasBackup())) {
-      const payload = new TextEncoder().encode(text);
+      // RTC only repairs inputs. Keep the repair datagram readable by v1.
+      const {type, match, frame, first, second, inputs} = packet;
+      const payload = new TextEncoder().encode(JSON.stringify({type, match, frame, first, second, inputs}));
       const data = new Uint8Array(4 + payload.length);
       new DataView(data.buffer).setUint32(0, finishMarker, true);
       data.set(payload, 4);
@@ -1266,7 +1271,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
   };
   const announceFinish = () => {
     if (!finishCapable || !finish) return;
-    sendFinish({type: 'start', match: finish.match, enabled: finish.enabled});
+    sendFinish({type: 'start', match: finish.match, enabled: finish.enabled, ...(finish.custom && {custom: true})});
     if (finish.status < 0) sendFinish({type: 'abort', match: finish.match});
     else if (finish.terminal && !finish.status && finish.mode !== 'legacy') sendFinish(finish.terminal, true);
   };
@@ -1274,13 +1279,13 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     if (!finish?.terminal || finish.status || finish.mode === 'legacy') return;
     const remaining = finish.deadline - performance.now();
     if (remaining <= 0) return expireFinish();
-    if (finish.mode === 'pending') sendFinish({type: 'start', match: finish.match, enabled: finish.enabled});
+    if (finish.mode === 'pending') sendFinish({type: 'start', match: finish.match, enabled: finish.enabled, ...(finish.custom && {custom: true})});
     sendFinish(finish.terminal, true);
     finishTimer = setTimeout(retryFinish, Math.min(1000, remaining));
   };
   const receiveFinish = (text, path, server) => {
     let packet;
-    if (!finish || text.length > 1024) return;
+    if (!finish || text.length + 'room:finish:'.length > finishLimit) return;
     try { packet = JSON.parse(text); } catch { return; }
     if (packet?.match !== finish.match) return;
     if (server && packet.type === 'ready') {
@@ -1291,7 +1296,10 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     if (server && packet.type === 'decision') {
       if (packet.status === -1) applyFinishDecision(-1, packet.reason);
       else if (packet.status === 1 && finish.terminal && ['frame', 'first', 'second'].every(key => finish.terminal[key] === packet[key])) {
-        applyFinishDecision(1);
+        const expected = finish.terminal.outcome;
+        if ((finish.custom || (expected && packet.outcome)) && expected !== packet.outcome) {
+          applyFinishDecision(-1, 'finish_mismatch');
+        } else applyFinishDecision(1);
       }
       return;
     }
@@ -1451,7 +1459,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
     recordingsAwaitingGrant.clear();
     recordingEnabled = false;
     clearTimeout(finishTimer);
-    finishCapable = finishOptIn = false;
+    finishCapable = finishOptIn = customResult = false;
     finish = undefined;
     diagnostics.reset();
     diagnosticsAccepted = false;
@@ -1480,7 +1488,7 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       if (sentFrame === -1) {
         clearTimeout(finishTimer);
         finish = finishCapable ? {
-          match: sentMatch, enabled: finishOptIn, mode: finishOptIn ? 'pending' : 'legacy',
+          match: sentMatch, enabled: finishOptIn, custom: customResult, mode: finishOptIn ? 'pending' : 'legacy',
           status: 0, history: new Map(), incoming: new Map(), received: 0,
           waitAt: 0, waitFrame: -1,
         } : undefined;
@@ -1541,7 +1549,10 @@ function createNetplay(endpoint, rtcSupported, runtimeBase, recordingMaps) {
       }
       return finish.status < 0;
     },
-    setFinishSync: enabled => { finishOptIn = enabled; },
+    setFinishSync(enabled, custom = false) {
+      finishOptIn = enabled;
+      customResult = custom;
+    },
     finishStatus: () => routeEnded ? -1 : !finish || finish.mode === 'legacy' ? 1 : finish.status,
     takeRouteEnded() {
       const ended = routeEnded;

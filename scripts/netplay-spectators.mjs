@@ -204,7 +204,7 @@ class Feed {
 // connection may observe one room, or publish for its own seat, never both.
 export class SpectatorRoom {
   constructor(room, refreshAudience, adapter = {}) {
-    this.readArena = adapter.readArena ?? readSession;
+    this.readArena = adapter.readArena ?? (start => readSession(start));
     this.setup = adapter.setup;
     this.options = adapter.defaults;
     this.room = room;

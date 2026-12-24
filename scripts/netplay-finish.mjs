@@ -1,6 +1,7 @@
-const prefix = "room:finish:";
+import { validResult } from "./netplay-session.mjs";
 
-import { readOutcome } from "./netplay-session.mjs";
+const prefix = "room:finish:";
+const utf8 = new TextEncoder();
 
 export function createMatchFinish(send, onBoundary) {
   const starts = new Map();
@@ -15,7 +16,7 @@ export function createMatchFinish(send, onBoundary) {
     if (decision) message(seat, decision);
     else {
       const remote = reports.get(seats.find(peer => peer !== seat));
-      if (remote) message(seat, remote);
+      if (remote) message(seat, remote.repair);
     }
   };
 
@@ -29,7 +30,7 @@ export function createMatchFinish(send, onBoundary) {
     },
     restore,
     receive(seat, peers, text) {
-      if (peers.length !== 2 || text.length > 2048) return;
+      if (peers.length !== 2 || text.length > 2048 || utf8.encode(text).length > 2048) return;
       let data;
       try { data = JSON.parse(text.slice(prefix.length)); } catch { return; }
       const { type, match } = data ?? {};
@@ -43,6 +44,7 @@ export function createMatchFinish(send, onBoundary) {
         starts.set(seat, data);
         if (!peers.every(peer => starts.get(peer)?.match === match)) return;
         active = { match, seats: peers, enabled: peers.every(peer => starts.get(peer).enabled),
+          custom: peers.every(peer => starts.get(peer).custom === true),
           reports: new Map(), decision: undefined };
         for (const peer of peers) restore(peer);
         if (active.enabled) onBoundary?.(match, "start");
@@ -62,16 +64,17 @@ export function createMatchFinish(send, onBoundary) {
             !Array.isArray(inputs) || inputs.length > Math.min(frame, 192) ||
             !inputs.every(input => Number.isInteger(input) && input >= 0 && input <= 255)) return;
         const { outcome } = data;
-        if (outcome !== undefined && !readOutcome(outcome)) return;
-        const report = { type, match, frame, first, second, inputs, outcome };
-        if (!active.reports.has(seat)) active.reports.set(seat, report);
+        const repair = { type, match, frame, first, second, inputs };
+        const valid = validResult(outcome, first, second, active.custom);
+        if (!active.reports.has(seat)) active.reports.set(seat, {repair, outcome, valid});
         const other = active.seats.find(peer => peer !== seat);
-        message(other, active.reports.get(seat));
+        message(other, active.reports.get(seat).repair);
         if (active.reports.size === 2) {
-          const [a, b] = active.reports.values();
-          const agrees = a.frame === b.frame && a.first === b.first && a.second === b.second &&
-            (!a.outcome || !b.outcome || a.outcome === b.outcome);
-          active.decision = agrees ? { type: "decision", match, status: 1, frame: a.frame, first: a.first, second: a.second, outcome: a.outcome ?? b.outcome }
+          const [left, right] = active.reports.values();
+          const a = left.repair, b = right.repair;
+          const agrees = left.valid && right.valid && a.frame === b.frame && a.first === b.first && a.second === b.second &&
+            (!left.outcome || !right.outcome || left.outcome === right.outcome);
+          active.decision = agrees ? { type: "decision", match, status: 1, frame: a.frame, first: a.first, second: a.second, outcome: left.outcome ?? right.outcome }
             : { type: "decision", match, status: -1, reason: "finish_mismatch" };
         }
       }

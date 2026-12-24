@@ -1,2 +1,2 @@
-export function validSession(text: unknown): boolean;
-export function readOutcome(text: unknown): {version: 2; winner: 0 | 1 | 2} | undefined;
+export function readSession(start: unknown, expectedGame?: string): {session?: string} | undefined;
+export function validResult(text: unknown, first: number, second: number, custom: boolean): boolean;

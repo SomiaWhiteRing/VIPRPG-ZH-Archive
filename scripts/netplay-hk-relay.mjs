@@ -9,7 +9,7 @@ import { parseIceStats } from "./netplay-ice-stats.mjs";
 import { createMatchRecording } from "./netplay-recording.mjs";
 import { createMatchFinish } from "./netplay-finish.mjs";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netplay-room-password.mjs";
-import { gyokuro } from "./netplay-gyokuro.mjs";
+import { roomProfile } from "./netplay-session.mjs";
 import { seatMember, SpectatorRoom, watchDirectoryClient } from "./netplay-spectators.mjs";
 
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
@@ -31,6 +31,14 @@ if (spacePathIds.some(id => !Number.isSafeInteger(id) || id < 1) || new Set(spac
   throw new Error("Configure distinct positive integers for the netplay space paths");
 }
 
+const profiles = JSON.parse(process.env.NETPLAY_SPACE_PROFILES ?? "{}");
+if (!profiles || Array.isArray(profiles) || typeof profiles !== "object" ||
+    Object.entries(profiles).some(([key, game]) => !spacePathIds.includes(Number(key)) ||
+      String(Number(key)) !== key || typeof game !== "string" || !game)) {
+  throw new Error("Invalid NETPLAY_SPACE_PROFILES");
+}
+const profileByPath = new Map(spacePathIds.map(id =>
+  [id, roomProfile(profiles[id] ?? (id === gyokuroV12Path || toyPaths.includes(id) ? "gyokuro" : undefined))]));
 const spaces = new Map(spacePathIds.map(id => [id, Object.fromEntries(
   [["relay"], ["direct"], ["turn", 3478], ["turn443", 443], ["auto"]].map(([mode, turnPort]) =>
     [mode, { id, mode, turnPort, rooms: new Map(), directory: new Map() }]),
@@ -716,7 +724,7 @@ function joinRoom(socket, { roomId, pool, identity, account, rtc, inputStats, in
       else room.watch.finish(match, decision);
       if (phase !== "abort") recheckDirect(room, match, phase);
     }) };
-  room.watch ??= new SpectatorRoom(room, refreshAudience, gyokuro);
+  room.watch ??= new SpectatorRoom(room, refreshAudience, profileByPath.get(pool.id));
   const seat = { identity, account, member, rtc, routeSelection, routeRecheck, routeInputMirror, routeInputAssist, routeRecovery, inputStats, inputProtocol, platform, diagnostics, routeIceDiagnostics, roomAccess, recording, finishSync,
     seatNumber: room.seats.size + 1, rttMs: null, peakRttMs: null, signals: 0, milestones: [] };
   room.seats.add(seat);
