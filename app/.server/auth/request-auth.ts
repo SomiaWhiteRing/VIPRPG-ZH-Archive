@@ -31,7 +31,7 @@ export async function findActiveSessionByHash(db: D1Database, hash: string) {
         (SELECT json_group_array(json_object(
           'role_id',r.id,'role_key',r.key,'role_name',r.name,
           'role_priority',r.priority,'role_kind',r.kind,
-          'permission_keys',(SELECT json_group_array(rp.permission_key) FROM role_permissions rp WHERE ${roleGrantSql})
+          'permission_keys',json((SELECT json_group_array(rp.permission_key) FROM role_permissions rp WHERE ${roleGrantSql}))
         ) ORDER BY r.priority DESC,r.id) FROM roles r WHERE ${userRoleSql}) AS access_json
        ${activeSessionSql}`,
     )
