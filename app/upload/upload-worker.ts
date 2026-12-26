@@ -15,7 +15,7 @@ import { ResourceReferenceScan } from "@/lib/archive/resource-cleanup";
 import { MissingResourceScan } from "@/lib/archive/missing-resources";
 import { createRtpResolver } from "@/lib/archive/rtp-restore";
 import { isSharedPlayerPath } from "@/lib/archive/shared-player";
-import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, enablePartyRoom, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { ArchiveCommitMetadata, ArchiveManifest, ArchiveManifestFile, ArchiveSourceManifest, ExcludedFileTypeSummary } from "@/lib/archive/manifest";
 import type { BrowserUploadTaskSnapshot, MetadataBlobUpload, PreparedArchiveSource, UploadRecoveryDraft, UploadFormDraft, UploadSourceKind, UploadTaskCommitResult, UploadTaskPhase, UploadTaskStats, UploadWorkerInput, UploadWorkerOutput } from "@/app/upload/upload-types";
 import { deleteUploadDraft, draftKey, putUploadDraft } from "@/app/upload/upload-drafts";
@@ -913,6 +913,9 @@ async function scanAndHash(
     }
     const resourceCleanup = references.finish();
     // The always-on RTP scan has already visited the database and map events.
+    if (missing.scanner.hasPartyRoom && (easyIniBytes || !includedFiles.some(file => file.pathSortKey === "easyrpg.ini"))) {
+      enablePartyRoom(easyRpg, easyIniBytes);
+    }
     if (missing.scanner.hasRpg2kV150Input) {
       const index = includedFiles.findIndex(file => file.pathSortKey === "easyrpg.ini");
       const existing = includedFiles[index];

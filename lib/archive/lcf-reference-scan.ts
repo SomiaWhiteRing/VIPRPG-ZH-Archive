@@ -59,6 +59,8 @@ export class LcfReferenceScan {
   private currentPath = "";
   private fileHasV150Input = false;
   private foundV150Input = false;
+  private fileHasPartyRoom = false;
+  private foundPartyRoom = false;
 
   constructor(private readonly files: readonly ResourceFile[], isCandidate: (file: ResourceFile) => boolean,
     private readonly observe?: ReferenceObserver, detectedManiac?: boolean) {
@@ -100,6 +102,10 @@ export class LcfReferenceScan {
     return this.foundV150Input && this.seenCore.has("rpg_rt.ldb");
   }
 
+  get hasPartyRoom(): boolean {
+    return this.foundPartyRoom;
+  }
+
   get needsScan(): boolean {
     if (this.steps > ANALYSIS_STEP_LIMIT || this.totalBytes > 256 * 1024 * 1024) return false;
     // Protection prevents pruning; read-only observers can still collect known
@@ -138,6 +144,7 @@ export class LcfReferenceScan {
     if (!/\.(?:ldb|lmt|lmu)$/.test(key) && key !== "rpg_rt.ini") return;
     this.currentPath = path;
     this.fileHasV150Input = false;
+    this.fileHasPartyRoom = false;
     try {
       this.totalBytes += bytes.length;
       if (bytes.length > 64 * 1024 * 1024 || this.totalBytes > 256 * 1024 * 1024) {
@@ -174,7 +181,10 @@ export class LcfReferenceScan {
         throw new Error("不支持的核心文件格式");
       }
       if (reader.remaining) throw new Error("核心文件存在未解析数据");
-      if (this.fileHasV150Input && /^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/.test(key)) this.foundV150Input = true;
+      if (/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/.test(key)) {
+        this.foundV150Input ||= this.fileHasV150Input;
+        this.foundPartyRoom ||= this.fileHasPartyRoom;
+      }
     } catch (error) {
       this.protect("*", `${path}：${error instanceof Error ? error.message : "分析失败"}`);
     }
@@ -358,6 +368,9 @@ export class LcfReferenceScan {
       // identify DynRPG/Destiny; an unanalysed EasyRPG.ini already preserves
       // all resources and may enable EasyRPG's built-in comment commands.
       if (code === 12410 || code === 22410) {
+        // Only an actual request to enter a room opts in. Availability probes,
+        // dialogue, ordinary comments and legacy two-seat commands stay offline.
+        this.fileHasPartyRoom ||= isPartyRoomRequest(bytes);
         const dynRpg = bytes[0] === 64 && this.commentScriptPatches.has("dynrpg");
         const destiny = bytes[0] === 36 && this.commentScriptPatches.has("destiny");
         const easyRpg = this.commentScriptPatches.has("easyrpg") &&
@@ -429,6 +442,40 @@ export class LcfReferenceScan {
       }
     }
   }
+}
+
+const partyPrefix = "@netplay party ";
+
+function isPartyRoomRequest(bytes: Uint8Array): boolean {
+  if (bytes[0] !== 64 || bytes.length > 256) return false;
+  const line = new TextDecoder().decode(bytes);
+  if (!line.startsWith(partyPrefix)) return false;
+  const [op, ...args] = line.slice(partyPrefix.length).trim().split(/[ \t]+/);
+  if (!["open", "create", "join"].includes(op) || !args.length) return false;
+  let count = 0;
+  for (const arg of args) {
+    if (!/^\d+(?:\.\.\d+)?$/.test(arg)) return false;
+    const [first, last] = arg.split("..").map(Number);
+    if (first < 1 || first > 2147483647 || (last !== undefined && (last <= first || last > 2147483647))) return false;
+    count += 1 + (last ?? first) - first;
+    if (count > 6) return false;
+  }
+  return true;
+}
+
+// Recheck positive upload claims one verified core entry at a time. Do not
+// retain maps or re-run the resource scan on unrelated legacy projects.
+export function hasPartyRoomInEntry(path: string, bytes: Uint8Array): boolean {
+  if (!/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i.test(path) || bytes.length > 64 * 1024 ** 2) return false;
+  for (let i = bytes.indexOf(64); i >= 0; i = bytes.indexOf(64, i + 1)) {
+    let n = 1;
+    while (n < partyPrefix.length && bytes[i + n] === partyPrefix.charCodeAt(n)) n++;
+    if (n < partyPrefix.length) continue;
+    const visitor = new LcfReferenceScan([], () => false, () => undefined);
+    visitor.consume(path, bytes);
+    return visitor.hasPartyRoom;
+  }
+  return false;
 }
 
 class Reader {
