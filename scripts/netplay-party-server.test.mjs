@@ -85,3 +85,49 @@ test("guests require explicit opt-in and a local origin", async () => {
   await assert.rejects(startPartyServer({KAI_PARTY_PORT:"0"}), /SECRET/);
   await assert.rejects(startPartyServer({KAI_PARTY_GUESTS:"1", KAI_PARTY_ORIGIN:"https://example.org"}), /loopback/);
 });
+
+test("team loot and ghost data follow signed accounts across restart, not seat numbers", {timeout: 10000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), "kai-party-team-"));
+  const env = {KAI_PARTY_PORT: "0", KAI_PARTY_WORK: "52", KAI_PARTY_SECRET: secret,
+    KAI_PARTY_ORIGIN: origin, KAI_PARTY_DB: join(root, "party.sqlite")};
+  let server;
+  t.after(async () => {
+    await server?.close();
+    rmSync(root, {recursive: true, force: true});
+  });
+  async function player(user, team) {
+    const conn = await connect(server, issuePath(env, user, room, "play", team) + room + suffix);
+    conn.send({op:"join", kind:0, rules:9, min:1, max:0, role:0, mode:2, ext:1, team:99});
+    const info = await conn.next("room");
+    assert.deepEqual([info.team, info.persistent, info.archive], [team, 1, 1]);
+    conn.send({op:"zone", value:11, epoch:1});
+    let serial = 0;
+    return async (name, ...args) => {
+      conn.send({op:"command", name, args, serial:++serial});
+      const response = await conn.next("reply");
+      assert.equal(response.serial, serial);
+      return [response.status, ...response.values];
+    };
+  }
+  server = await startPartyServer(env);
+  const a = await player("original", 2);
+  assert.equal((await a("arena", 20, 15, 2, 3))[0], 1);
+  assert.equal((await a("chest", 1, 3, 3, 2, 7))[0], 1);
+  await a("hero", 2, 3);
+  assert.deepEqual(await a("loot", 1), [1, 1, 7]);
+  await a("record", 5);
+  await a("sample", 0, 2, 3, 4);
+  await a("sample", 1, 1, 3, 4);
+  const [published, id] = await a("publish");
+  assert.equal(published, 1);
+  await server.close();
+  server = await startPartyServer(env);
+  const b = await player("partner", 2);
+  await b("hero", 2, 3);
+  assert.deepEqual(await b("loot", 1), [1, 0, 0]);
+  assert.deepEqual(await b("point", id, 1), [1, 1, 1, 3, 4]);
+  assert.equal((await b("chest", 2, 3, 2, 2, 7))[0], -4);
+  const c = await player("rival", 3);
+  await c("hero", 2, 3);
+  assert.deepEqual(await c("loot", 1), [1, 1, 7]);
+});

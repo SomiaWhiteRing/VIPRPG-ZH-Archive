@@ -8,6 +8,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { makeAsyncPlay } from "./netplay-party-async.mjs";
+import { createWorld } from "./netplay-party-world.mjs";
 import { PartyPool } from "./netplay-party.mjs";
 
 const { WebSocketServer } = createRequire(import.meta.url)("ws");
@@ -39,11 +41,11 @@ function signature(config, payload) {
 }
 
 // Call only from a trusted host. No public ticket issuing endpoint exists.
-export function issuePath(env, user, room, access = "play") {
+export function issuePath(env, user, room, access = "play", team = 0) {
   const config = options(env);
-  if (!config.secret || !validUser(user) || !validId(String(room)) || !["play", "read"].includes(access))
-    throw new Error("Expected ticket USER ROOM [play|read] and a server secret");
-  const data = [user, Number(room), access, Date.now() + 600000];
+  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !config.secret || !validUser(user) || !validId(String(room)) || !["play", "read"].includes(access))
+    throw new Error("Expected ticket USER ROOM [play|read] [TEAM] and a server secret");
+  const data = [user, Number(room), access, Date.now() + 600000, team];
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   return config.prefix + "identity/" + payload + "." + signature(config, payload).toString("base64url") + "/";
 }
@@ -65,16 +67,17 @@ function authorize(config, request, reading) {
   const received = Buffer.from(mac, "base64url");
   const expected = signature(config, payload);
   if (received.length !== expected.length || !timingSafeEqual(expected, received)) return;
-  const [user, boundRoom, access, expires] = JSON.parse(Buffer.from(payload, "base64url").toString());
-  if (!validUser(user) || boundRoom !== Number(room) || (access !== "play" && !(reading && access === "read")) ||
+  const [user, boundRoom, access, expires, team = 0] = JSON.parse(Buffer.from(payload, "base64url").toString());
+  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !validUser(user) || boundRoom !== Number(room) || (access !== "play" && !(reading && access === "read")) ||
       !Number.isSafeInteger(expires) || Date.now() >= expires) return;
-  return {room: boundRoom, user, url};
+  return {room: boundRoom, user, team, url};
 }
 
 function openWorld({database, work}) {
   mkdirSync(dirname(database), {recursive: true, mode: 0o700});
   const db = new DatabaseSync(database);
   db.exec(`
+    PRAGMA foreign_keys = ON;
     PRAGMA busy_timeout = 1000;
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS party_values (
@@ -89,8 +92,10 @@ function openWorld({database, work}) {
   const remove = db.prepare("DELETE FROM party_values WHERE work=? AND room=? AND rules=? AND key=?");
   const size = db.prepare("SELECT count(*) AS n FROM party_values");
   const read = (room, rules, key) => find.get(work, room, rules, key)?.value ?? 0;
+  const archive = makeAsyncPlay(db, work);
+  const world = createWorld({db, work});
   return {
-    read,
+    archive, world, read,
     load: (room, rules) => new Map(select.all(work, room, rules).map(row => [row.key, row.value])),
     commit(room, rules, key, expected, value) {
       db.exec("BEGIN IMMEDIATE");
@@ -108,14 +113,14 @@ function openWorld({database, work}) {
         throw error;
       }
     },
-    close: () => db.close(),
+    close() { world.close(); archive.close(); db.close(); },
   };
 }
 
 export async function startPartyServer(env = process.env) {
   const config = options(env);
   const store = openWorld(config);
-  const pool = new PartyPool({limit: config.limit, store});
+  const pool = new PartyPool({limit: config.limit, store, world: store.world, archive: store.archive});
   const ws = new WebSocketServer({noServer: true, maxPayload: 2048, perMessageDeflate: false});
   const server = createServer((request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -138,7 +143,7 @@ export async function startPartyServer(env = process.env) {
     if (!target) return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     ws.handleUpgrade(request, socket, head, client => {
       client.on("error", () => client.terminate());
-      pool.connect(target.room, client, target.user);
+      pool.connect(target.room, client, target.user, target.team);
     });
   });
   try {
@@ -164,7 +169,7 @@ export async function startPartyServer(env = process.env) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv[2] === "ticket") {
-    console.log(issuePath(process.env, process.argv[3], process.argv[4], process.argv[5]));
+    console.log(issuePath(process.env, process.argv[3], process.argv[4], process.argv[5], Number(process.argv[6] ?? 0)));
   } else {
     const app = await startPartyServer();
     console.log("Kai party server listening on 127.0.0.1:" + app.port);

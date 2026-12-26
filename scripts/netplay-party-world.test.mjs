@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { createWorld } from "./netplay-party-world.mjs";
+
+function setup(t, persistent = false) {
+  let now = 100000;
+  const clock = () => now;
+  const db = persistent ? new DatabaseSync(":memory:") : undefined;
+  let world;
+  function start(work = "1") {
+    world?.close();
+    world = createWorld({db, work, clock});
+  }
+  start();
+  t.after(() => { world.close(); db?.close(); });
+  function room(id = 8, rules = 1) {
+    const r = {id, rules, players: [], mode: 2};
+    const emit = (peer, name, values) => peer.inbox.push({name, values});
+    function join(account, zone = 5) {
+      const p = {zone, account, seat: r.players.length + 1, inbox: []};
+      r.players.push(p);
+      world.sync(r, p, emit);
+      return {
+        p,
+        call: (name, ...args) => world.command(r, p, name, args, emit),
+        last: (name, id) => p.inbox.findLast(row => row.name === name && (id === undefined || id === row.values[0]))?.values,
+        zone(next) {
+          p.zone = next;
+          p.inbox.length = 0;
+          world.sync(r, p, emit);
+        },
+        leave() {
+          r.players.splice(r.players.indexOf(p), 1);
+          world.leave(r, p, emit);
+          r.players.forEach((peer, index) => { peer.seat = index + 1; peer.inbox.length = 0; });
+          for (const peer of r.players) world.sync(r, peer, emit);
+        },
+      };
+    }
+    return {r, join};
+  }
+  return {room, db, restart: start, tick(ms, run = true) { now += ms; if (run) world.tick(); }};
+}
+
+test("only the host can define NPCs and fields, scoped snapshots follow zone and seat changes", t => {
+  const {room} = setup(t);
+  const {join} = room();
+  const a = join("a"), b = join("b"), c = join("c", 6);
+  const spawn = p => p.call("spawn", 1, 3, 2, 4, 2, 10);
+  assert.throws(() => spawn(b));
+  assert.throws(() => a.call("attr", 1, 3, 77));
+  spawn(a);
+  assert.equal(b.last("entity")[4], 4);
+  assert.equal(c.last("entity"), undefined);
+  assert.throws(() => b.call("attr", 1, 3, 77));
+  a.call("attr", 1, 3, 77);
+  assert.deepEqual(b.last("attr"), [1, 3, 77]);
+  assert.equal(c.last("attr"), undefined);
+  b.call("hero", 3, 3);
+  c.zone(5);
+  assert.deepEqual(c.last("entity", 1), [1, 3, 2, 2, 4, 1]);
+  assert.deepEqual(c.last("entity", -2), [-2, 3, 3, 2, 1, 1]);
+  assert.deepEqual(c.last("attr"), [1, 3, 77]);
+  a.call("attr", 1, 3, 0);
+  assert.deepEqual(c.last("attr"), [1, 3, 0]);
+  b.zone(6);
+  assert.equal(c.last("entity", -2)[5], 0);
+  assert.equal(b.last("entity"), undefined);
+  assert.throws(() => b.call("hit", 1));
+  b.zone(5);
+  assert.equal(b.last("attr"), undefined);
+  assert.throws(() => b.call("step", 1, 0));
+  b.call("hero", 1, 1);
+  a.leave();
+  assert.deepEqual(c.last("entity", -1), [-1, 1, 1, 2, 1, 1]);
+  b.call("attr", 1, 4, 7);
+  b.leave();
+  c.leave();
+  assert.equal(room().join("a").last("entity"), undefined);
+});
+
+test("authoritative boundaries, movement cooldowns, one reward per defeat and timed respawn", t => {
+  const {room, tick} = setup(t);
+  const {join} = room();
+  const a = join("a"), b = join("b");
+  a.call("arena", 4, 4, 0, 0);
+  a.call("arena", 4, 4, 0, 0);
+  assert.throws(() => a.call("arena", 4, 6, 0, 0));
+  assert.throws(() => a.call("hero", 0, 1));
+  a.call("hero", 0, 0);
+  b.call("hero", 0, 0);
+  const spawn = () => a.call("spawn", 1, 2, 0, 2, 1, 9);
+  spawn();
+  assert.throws(() => a.call("spawn", 2, 4, 0, 2, 1, 9));
+  assert.throws(() => a.call("patrol", 1, 2, 1));
+  assert.throws(() => a.call("step", 1, 1));
+  assert.throws(() => a.call("step", 2, 0));
+  assert.throws(() => a.call("step", -1, 0));
+  assert.throws(() => a.call("hit", 1));
+  assert.deepEqual(a.call("step", 1, 0), [-1, 1, 0, 6, 1, 2]);
+  assert.throws(() => a.call("step", 1, 0));
+  assert.equal(a.call("hero", 0, 0)[1], 1);
+  assert.equal(a.call("hit", 1)[4], 1);
+  assert.throws(() => a.call("hit", 1));
+  assert.equal(spawn()[4], 1);
+  b.call("step", 1, 0);
+  assert.equal(b.call("hit", 1)[4], 0);
+  tick(999);
+  assert.throws(() => a.call("hit", 1));
+  assert.equal(spawn()[4], 0);
+  assert.deepEqual(a.last("wallet"), [0]);
+  assert.deepEqual(b.last("wallet"), [9]);
+  tick(1);
+  assert.equal(a.last("entity", 1)[4], 2);
+  assert.equal(a.call("hit", 1)[4], 1);
+  tick(150);
+  assert.equal(a.call("hit", 1)[4], 0);
+  assert.deepEqual(a.last("wallet"), [9]);
+});
+
+test("persistent identity, durable reward, atomic rollback, work/room/rules isolation", t => {
+  const {db, room, restart, tick} = setup(t, true);
+  const lobby = room();
+  const guest = lobby.join("");
+  assert.throws(() => guest.call("timer", 3, 2, 7));
+  guest.leave();
+  const a = lobby.join("a"), b = lobby.join("b");
+  a.call("spawn", 1, 3, 2, 1, 0, 8);
+  a.call("attr", 1, 1, -2);
+  assert.throws(() => b.call("attr", 1, 1, 5));
+  b.call("hero", 3, 1);
+  db.exec("CREATE TRIGGER fail_pay BEFORE INSERT ON party_balances BEGIN SELECT RAISE(ABORT,'busy'); END");
+  assert.throws(() => b.call("hit", 1), /busy/);
+  assert.equal(b.last("entity", 1)[4], 1);
+  assert.deepEqual(b.last("wallet"), [0]);
+  db.exec("DROP TRIGGER fail_pay");
+  b.call("hit", 1);
+  assert.deepEqual(b.last("wallet"), [8]);
+  a.leave();
+  b.leave();
+  tick(5000);
+  restart();
+  const again = room();
+  const rival = again.join("b");
+  assert.deepEqual(rival.last("attr"), [1, 1, -2]);
+  assert.equal(rival.last("entity")[4], 0);
+  assert.deepEqual(rival.last("wallet"), [8]);
+  assert.throws(() => rival.call("spawn", 2, 0, 0, 1, 1, 777));
+  assert.throws(() => rival.call("timer", 3, 2, 7));
+  again.join("a").call("timer", 3, 2, 7);
+  assert.equal(room(9).join("b").last("entity"), undefined);
+  assert.deepEqual(room(8, 2).join("b").last("wallet"), [0]);
+  restart("2");
+  assert.equal(room().join("a").last("entity"), undefined);
+  assert.deepEqual(room().join("b").last("wallet"), [0]);
+});
+
+test("an empty world runs without connections and catches up from an absolute deadline after downtime",
+  {timeout: 5000}, async t => {
+    const {room, tick, db, restart} = setup(t, true);
+    const a = room().join("a");
+    a.call("spawn", 1, 5, 2, 1, 2, 7);
+    a.call("patrol", 1, 2, 1);
+    a.call("timer", 3, 1, 5);
+    a.call("hero", 4, 2);
+    a.call("hit", 1);
+    a.leave();
+    tick(4000, false);
+    const read = () => JSON.parse(db.prepare("SELECT body FROM party_worlds").get().body);
+    assert.equal(read().clocks[0].total, 0);
+    // No players, no world commands, no explicit call to tick().
+    const deadline = Date.now() + 3000;
+    while (!read().clocks[0].total && Date.now() < deadline) await wait(50);
+    assert.equal(read().clocks[0].total, 20);
+    assert.equal(read().entities[0].hp, 1);
+    assert.equal(read().entities[0].x, 7);
+    tick(2000, false);
+    restart();
+    assert.equal(read().entities[0].x, 5);
+    const back = room().join("a");
+    assert.deepEqual(back.last("clock"), [3, 30, 6]);
+    assert.equal(back.last("entity", 1)[3], 4);
+    assert.deepEqual(back.call("timer", 3, 1, 5), [3, 30, 6]);
+    tick(86400000 * 365);
+    assert.deepEqual(back.last("clock"), [3, 999999, 999999]);
+    back.call("timer", 3, 0, 0);
+    back.call("patrol", 1, 0, 0);
+    tick(86400000);
+    assert.deepEqual(back.last("clock"), [3, 0, 0]);
+    assert.equal(back.last("entity", 1)[1], 5);
+  });
+
+test("bounded, validated rules; entity IDs and clocks can be reused in a different zone", t => {
+  const {room, tick} = setup(t);
+  const {join, r} = room();
+  const a = join("a");
+  assert.equal(a.call("unsupported", 17), null);
+  assert.throws(() => a.call("spawn", -4, 1, 2, 3, 4, 5));
+  assert.throws(() => a.call("spawn", 4, 1, 2, 3, -1, 5));
+  assert.throws(() => a.call("spawn", 4, 1, 2, 3, 0, 2.2));
+  assert.throws(() => a.call("timer", 123, 1, 2, 3));
+  assert.throws(() => a.call("timer", 123, 604801, 2));
+  a.call("spawn", 4, 1, 2, 3, 0, 5);
+  for (let n = 1; n <= 16; n++) a.call("attr", 4, n, 7);
+  assert.throws(() => a.call("attr", 4, 17, 7));
+  a.call("attr", 4, 4, 0);
+  a.call("attr", 4, 17, 7);
+  a.call("timer", 7, 1, -7);
+  tick(1100);
+  a.zone(7);
+  a.call("spawn", 4, 5, 2, 2, 0, 5);
+  a.call("timer", 7, 1, 11);
+  tick(2000);
+  assert.deepEqual(a.last("clock"), [7, 22, 2]);
+  assert.equal(a.last("entity", 4)[1], 5);
+  a.zone(5);
+  assert.equal(a.last("entity", 4)[1], 1);
+  assert.deepEqual(a.last("clock"), [7, -21, 3]);
+  r.mode = 1;
+  assert.throws(() => a.call("step", 0, 1));
+});
+
+test("signed personal, team and world chests commit the claim and balance together", t => {
+  const {room, restart, db} = setup(t, true);
+  const {join} = room();
+  const a = join("alice"), b = join("bob"), c = join("carol");
+  a.p.team = b.p.team = 3;
+  c.p.team = 4;
+  a.call("arena", 20, 15, 0, 0);
+  for (const scope of [0, 1, 2]) a.call("chest", scope + 1, 1, 0, scope, 10);
+  assert.throws(() => b.call("loot", 1));
+  for (const user of [a, b, c]) user.call("hero", 0, 0);
+  db.exec("CREATE TRIGGER fail BEFORE INSERT ON party_balances BEGIN SELECT RAISE(ABORT, 'test'); END");
+  assert.throws(() => a.call("loot", 1));
+  db.exec("DROP TRIGGER fail");
+  assert.deepEqual(a.call("opened", 1), [0]);
+  assert.deepEqual(a.call("loot", 1), [1, 10]);
+  assert.deepEqual(b.call("loot", 1), [0, 0]);
+  assert.deepEqual(a.call("loot", 2), [1, 20]);
+  assert.deepEqual(b.call("loot", 2), [1, 10]);
+  assert.deepEqual(a.call("loot", 3), [1, 30]);
+  assert.deepEqual(b.call("loot", 3), [0, 10]);
+  assert.deepEqual(c.call("loot", 3), [1, 10]);
+  restart();
+  const back = room().join("alice");
+  back.p.team = 3;
+  back.call("hero", 0, 0);
+  for (const id of [1, 2, 3]) assert.deepEqual(back.call("loot", id), [0, 30]);
+});
