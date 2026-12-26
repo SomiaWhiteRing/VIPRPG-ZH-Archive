@@ -147,7 +147,7 @@ export function permitsAutomaticEasyRpgPatches(bytes: Uint8Array): boolean {
  * With no version evidence or declared encoding, keep the native encoding-based
  * fallback rather than substitute a second charset detector for liblcf/ICU.
  */
-export async function detectEasyRpgConfig(files: readonly SourceFile[]): Promise<EasyRpgConfig> {
+export async function detectEasyRpgConfig(files: readonly SourceFile[], partyRoom = false): Promise<EasyRpgConfig> {
   const entries = new Map(files.map(file => [file.path.toLowerCase(), file]));
   const read = async (path: string, limit = 64 * 1024 ** 2) => {
     const file = entries.get(path);
@@ -231,7 +231,14 @@ export async function detectEasyRpgConfig(files: readonly SourceFile[]): Promise
     config.defaultNetplaySlot = utf8.get("netplay/defaultspace") || config.netplaySlots[0]?.key;
     return parseEasyRpgConfig(config);
   }
+  if (partyRoom && (easyIni || !entries.has("easyrpg.ini"))) enablePartyRoom(config, easyIni);
   return config;
+}
+
+// Only infer missing metadata. Keep a declared opt-out, multispace settings
+// and all original project files intact. Site permission is still required.
+export function enablePartyRoom(config: EasyRpgConfig, ini: Uint8Array | null): void {
+  if (!config.netplay && !parseIni(ini).has("netplay/enabled")) config.netplay = true;
 }
 
 export function parseEasyRpgConfig(value: unknown): EasyRpgConfig {

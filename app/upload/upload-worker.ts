@@ -12,10 +12,11 @@ import { enumerateUploadSourceFiles, inspectUploadSource, type UploadSourceEntry
 import { includeSelectedSaves, remainingExcludedTypes, selectedGameSaves } from "@/lib/archive/bundled-saves";
 import { crc32 } from "@/lib/archive/crc32";
 import { ResourceReferenceScan } from "@/lib/archive/resource-cleanup";
+import { hasPartyRoomInEntry } from "@/lib/archive/lcf-reference-scan";
 import { MissingResourceScan } from "@/lib/archive/missing-resources";
 import { createRtpResolver } from "@/lib/archive/rtp-restore";
 import { isSharedPlayerPath } from "@/lib/archive/shared-player";
-import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, enablePartyRoom, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { ArchiveCommitMetadata, ArchiveManifest, ArchiveManifestFile, ArchiveSourceManifest, ExcludedFileTypeSummary } from "@/lib/archive/manifest";
 import type { BrowserUploadTaskSnapshot, MetadataBlobUpload, PreparedArchiveSource, UploadRecoveryDraft, UploadFormDraft, UploadSourceKind, UploadTaskCommitResult, UploadTaskPhase, UploadTaskStats, UploadWorkerInput, UploadWorkerOutput } from "@/app/upload/upload-types";
 import { deleteUploadDraft, draftKey, putUploadDraft } from "@/app/upload/upload-drafts";
@@ -897,8 +898,13 @@ async function scanAndHash(
     );
     missingScan = missing;
     let easyIniBytes: Uint8Array | null = null;
-    for (let index = 0; index < includedFiles.length && (references.needsScan || missing.scanner.needsScan); index++) {
+    let partyRoom = false;
+    for (let index = 0; index < includedFiles.length; index++) {
       const file = includedFiles[index];
+      // If the cumulative resource scan budget ran out, use the same bounded
+      // per-entry check as the server. Still respect an explicit INI opt-out.
+      if (!references.needsScan && !missing.scanner.needsScan && file.pathSortKey !== "easyrpg.ini" &&
+          (partyRoom || !/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i.test(file.path) || file.size > 64 * 1024 ** 2)) continue;
       if (/\.(?:ldb|lmt|lmu)$/i.test(file.path) || /^rpg_rt\.ini$/i.test(file.path) ||
           (/^easyrpg\.ini$/i.test(file.path) && file.size <= 1024 ** 2)) {
         assertRuntimeActive(task.localTaskId);
@@ -906,13 +912,16 @@ async function scanAndHash(
         if (file.pathSortKey === "easyrpg.ini") easyIniBytes = bytes;
         references.consume(file.path, bytes);
         missing.scanner.consume(file.path, bytes);
+        partyRoom ||= missing.scanner.hasPartyRoom || (!missing.scanner.needsScan && hasPartyRoomInEntry(file.path, bytes));
         task = emitTask(setPhase(task, "analyzing_resources", (index + 1) / includedFiles.length, file.path));
         // Let cancellation messages run even when all core bytes are already cached.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     }
     const resourceCleanup = references.finish();
-    // The always-on RTP scan has already visited the database and map events.
+    if (partyRoom && (easyIniBytes || !includedFiles.some(file => file.pathSortKey === "easyrpg.ini"))) {
+      enablePartyRoom(easyRpg, easyIniBytes);
+    }
     if (missing.scanner.hasRpg2kV150Input) {
       const index = includedFiles.findIndex(file => file.pathSortKey === "easyrpg.ini");
       const existing = includedFiles[index];

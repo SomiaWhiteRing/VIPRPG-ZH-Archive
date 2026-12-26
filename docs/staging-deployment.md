@@ -22,7 +22,11 @@ staging 使用 custom domain，关闭 `workers_dev` 与 `preview_urls`。旧 Wor
 
 1. Cloudflare 是内置选项。外部服务器在「服务器管理」填写一次名称和 HTTPS 地址，例如预生产的 `https://netplay-hk-staging.viprpg.org`。地址不含空间编号。修改地址会同步更新使用它的全部空间。
 2. 在「创建空间」输入名称并选择服务器。Cloudflare 使用 `/api/netplay/v1/spaces/<空间 ID>/`。新外部空间使用 `/api/netplay/v1/<1000000 + 空间 ID>/auto/`，服务器需支持该路径及 Player 房间协议。本站只为对应环境的香港域名签发身份，其他外部服务需自行支持无本站签名的请求。
-3. 在作品维护页选择空间并保存。同一空间的作品共享大厅。联机作品的新归档需要保留 `EasyRPG.ini` 的联机声明。
+3. 在作品维护页选择空间并保存。同一空间的作品共享大厅。原双人作品保留 `EasyRPG.ini` 的联机声明。
+
+新版 Kai 可以只用原生事件。上传时，站点在地图和数据库里识别 `@netplay party open`、`create`、`join`，入库时独立复核。无需补写 INI。显式禁用、超过 1 MiB 无法检查的 INI 都不会自动开通联机。旧归档和未绑定空间的作品不会自动取得入口。
+
+多人房间要求播放器与中继同时支持 `kaiParty=1&roomAccess=1`。此参数选择协议，权限仍由空间和来源决定。配置了身份签名的香港中继只接受带签名的多人入口，包括访客。多人房有独立的房号和席位，不进入同号双人房，不继承双人房密码。仅应把多人房号当作公开编号。观众断线后需重新加入。站内共享数值在空房释放时清除，跨会话保存请用[独立服务](netplay-party-server.md)。切换站内播放器前先按[运行包更新说明](maintenance-regression.md#easyrpg-网页运行包更新)导入支持多人房间的构建。
 
 多入口游戏可在 UTF-8 的 `EasyRPG.ini` 里用 `[NetplaySpaces]` 声明每项的稳定键和显示标签。作品维护页按声明顺序为每项提供空间下拉框，绑定按作品和键保存。默认入口由 `[Netplay]` 的 `DefaultSpace` 声明，省略时使用首项。仅使用 `Enabled=1` 的旧包沿用一个下拉框。
 
@@ -82,7 +86,7 @@ node scripts/build-gyokuro-toy.mjs staging output/gyokuro-toy-staging
 
 香港服务与 Cloudflare 房间服务的直连候选均包含本站香港 STUN：`85.189.41.214` 和 `[2001:df1:7880:6::953]`，各使用 UDP 3478、443，同时保留原有公共 STUN。共用 Coturn 同时提供 STUN Binding 和 TURN，配置已移除 `no-stun`；TURN 的短期凭据及中继限制保持不变。调整该配置需备份并重启 Coturn，会中断正式及预生产的现有 TURN 会话；发布前应从服务器外分别验证四个 STUN 地址。
 
-预生产网页版默认进入自动选线房间池。配套安卓安装版也通过网站取得同一个房间入口。Player 通过 `routeSelection=1` 声明支持，双方支持时并行测试 WebSocket、直连和可用的 UDP TURN，房间服务收到双方确认后宣布房间就绪。双方同时声明 `routeInputMirror=1` 和 `inputProtocol=1` 时测试 UDP 3478，其余客户端组合沿用原有选线和 UDP 443。网页版使用 `?netplayDirect=1` 对照直连及其 WebSocket 兜底，使用 `?netplayRelay=1` 对照纯 WebSocket 转发。两台设备使用同一入口。部署香港房间服务时，`netplay-hk-relay.mjs`、`netplay-route-selection.mjs`、`netplay-diagnostics.mjs`、`netplay-ice-stats.mjs`、`netplay-room-password.mjs`、`netplay-recording.mjs`、`netplay-finish.mjs`、`netplay-session.mjs`、`netplay-adapters.mjs`、`netplay-gyokuro.mjs` 与 `netplay-spectators.mjs` 放在同一目录。
+预生产网页版默认进入自动选线房间池。配套安卓安装版也通过网站取得同一个房间入口。Player 通过 `routeSelection=1` 声明支持，双方支持时并行测试 WebSocket、直连和可用的 UDP TURN，房间服务收到双方确认后宣布房间就绪。双方同时声明 `routeInputMirror=1` 和 `inputProtocol=1` 时测试 UDP 3478，其余客户端组合沿用原有选线和 UDP 443。网页版使用 `?netplayDirect=1` 对照直连及其 WebSocket 兜底，使用 `?netplayRelay=1` 对照纯 WebSocket 转发。两台设备使用同一入口。部署香港房间服务时，`netplay-hk-relay.mjs`、`netplay-route-selection.mjs`、`netplay-diagnostics.mjs`、`netplay-ice-stats.mjs`、`netplay-room-password.mjs`、`netplay-recording.mjs`、`netplay-finish.mjs`、`netplay-session.mjs`、`netplay-adapters.mjs`、`netplay-gyokuro.mjs`、`netplay-party.mjs` 与 `netplay-spectators.mjs` 放在同一目录。
 
 按香港中继路径编号配置 `NETPLAY_SPACE_PROFILES`，使用 JSON 对象，例如 `{"1":"gyokuro","2":"iron-busters","3":"my-game"}`。键取自 `/api/netplay/v1/<编号>/`，不使用作品 ID 或数据库中的空间 ID。新增纯 V2 游戏只需声明游戏标识，沿用两席确认和观战传输。只有需要兼容旧角色、装配字段的游戏才需要在 `netplay-adapters.mjs` 登记投影转换。未指定的空间兼容原有大厅设置，已有玉露弹专用路径继续沿用对应校验。切换前检查 `/online` 并备份服务模块和配置，切换后复核 `/healthz` 的路径列表。
 

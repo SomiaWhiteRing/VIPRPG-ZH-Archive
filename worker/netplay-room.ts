@@ -18,6 +18,7 @@ import { prepareNetplayReplay } from "../app/.server/db/netplay-replays";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "../scripts/netplay-room-password.mjs";
 import type { RoomPassword } from "../scripts/netplay-room-password.mjs";
 import { spaceWatch } from "./netplay-space-watch.mjs";
+import { PartyPool } from "../scripts/netplay-party.mjs";
 
 const standardStunUrls = [
   "stun:85.189.41.214:3478", "stun:85.189.41.214:443",
@@ -121,6 +122,7 @@ async function createTurnServer(id: string, token: string): Promise<RTCIceServer
 }
 
 export class NetplayRoom extends DurableObject<NetplayEnvironment> {
+  private parties = new PartyPool();
   private rooms = new Map<number, Room>();
   private directory = new Map<WebSocket, Identity>();
   private audience = spaceWatch(this.rooms, (room: Room) => this.isRoomStale(room, Date.now()),
@@ -190,6 +192,13 @@ export class NetplayRoom extends DurableObject<NetplayEnvironment> {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
+    if (url.searchParams.get("kaiParty") === "1") {
+      const pair = new WebSocketPair();
+      const socket = pair[1];
+      socket.accept();
+      this.parties.connect(Number(path.slice(path.lastIndexOf("/") + 1)), socket, request.headers.get("X-Netplay-Viewer") ?? "0");
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     const roomAccess = url.searchParams.get("roomAccess") === "1";
     if (!roomAccess) {
       const error = this.joinError(url, null);
@@ -613,6 +622,10 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
   const id = Number(key);
   if (!Number.isSafeInteger(id)) return new Response(null, { status: 404 });
   const directory = target === "rooms";
+  if (directory && url.searchParams.get("kaiParty") === "1") return new Response(null, { status: 404 });
+  if (url.searchParams.get("kaiParty") === "1" && url.searchParams.get("roomAccess") !== "1") {
+    return new Response(null, { status: 403 });
+  }
   if (rtc && !directory && url.searchParams.get("rtc") !== "1") return new Response(null, { status: 404 });
   const websocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
   if (request.method !== "GET" || (!directory && !websocket)) {
@@ -653,7 +666,8 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
     url.pathname = `/api/netplay/v1/spaces/${spaceId}${poolSuffix}/${target}`;
     request = new Request(url, request);
   }
-  const rooms = env.NETPLAY_ROOM.getByName(`v1/spaces/${spaceId}${poolSuffix}`);
+  const scope = !directory && url.searchParams.get("kaiParty") === "1" ? "/party" : "";
+  const rooms = env.NETPLAY_ROOM.getByName(`v1/spaces/${spaceId}${poolSuffix}${scope}`);
   if (directory && !websocket) {
     const response = await rooms.fetch(request);
     if (!stagingEdge) return response;

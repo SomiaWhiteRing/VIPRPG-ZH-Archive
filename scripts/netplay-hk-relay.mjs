@@ -11,6 +11,7 @@ import { createMatchFinish } from "./netplay-finish.mjs";
 import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netplay-room-password.mjs";
 import { roomProfile } from "./netplay-session.mjs";
 import { seatMember, SpectatorRoom, watchDirectoryClient } from "./netplay-spectators.mjs";
+import { PartyPool } from "./netplay-party.mjs";
 
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
 const origin = process.env.NETPLAY_SITE_ORIGIN ?? "https://staging.viprpg.org";
@@ -49,6 +50,7 @@ const spaces = new Map(spacePathIds.map(id => [id, createPools(id)]));
 const toySpaces = new Map([...spaces].filter(([id]) => toyPaths.includes(id)));
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64, perMessageDeflate: false });
 const rtcWss = new WebSocketServer({ noServer: true, maxPayload: 50_000, perMessageDeflate: false });
+const partyWss = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
 const heartbeatIntervalMs = 5_000;
 const heartbeatHideMs = 10_000;
 const heartbeatTimeoutMs = 15_000;
@@ -97,6 +99,7 @@ function route(request) {
   const recording = url.searchParams.get("recording");
   return {
     directory: target === "rooms",
+    party: url.searchParams.get("kaiParty") === "1",
     spectate: url.searchParams.get("watch") === "1",
     roomId: Number(target),
     mode: url.searchParams.get("mode"),
@@ -864,6 +867,10 @@ const server = createServer(async (request, response) => {
     await pipeline(Readable.fromWeb(upstream.body), response).catch(() => {});
   } else if (request.method === "GET") {
     const target = route(request);
+    if (target?.party) {
+      response.writeHead(404).end();
+      return;
+    }
     if (fromToy && (!target?.account || !toySpaces.has(target.pool.id))) {
       response.writeHead(403).end();
       return;
@@ -901,6 +908,27 @@ server.on("upgrade", (request, socket, head) => {
   const target = route(request);
   const originAllowed = request.headers.origin === origin ||
     (request.headers.origin === toyOrigin && target?.account && toySpaces.has(target.pool.id));
+  // Authenticate the existing numeric path first, before consulting either
+  // room pool. A party and a duel can safely share the same public number.
+  if (originAllowed && target?.party) {
+    // Legacy unsigned duel URLs never qualify for a signed party space.
+    // The roomAccess flag selects the handshake, it is not a credential.
+    if (!target.roomAccess || (identityKey && !target.account)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    if (target.directory) {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    partyWss.handleUpgrade(request, socket, head, client => {
+      client.on("error", () => client.terminate());
+      const parties = target.pool.parties ??= new PartyPool();
+      const source = target.account?.toy ? "toy" : "site";
+      parties.connect(target.roomId, client, source + "/" + (target.account?.userId ?? 0));
+    });
+    return;
+  }
   const room = target?.pool.rooms.get(target.roomId);
   const resume = target?.resume && canResumeControl(room) &&
     [...room.seats].find(seat => seat.resumeToken === target.resume &&

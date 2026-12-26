@@ -138,7 +138,7 @@ app.use("*", async (c, next) => {
 app.get("/special", c => c.notFound());
 app.get("/special/", c => c.notFound());
 const onlineDoc = "/special/OnlineDoc";
-for (const page of ["", "/", "/draw", "/race", "/all", "/how", "/ref"]) {
+for (const page of ["", "/", "/draw", "/race", "/party", "/world", "/all", "/how", "/ref"]) {
   const file = page.length > 1 ? page : "/draw";
   app.get(onlineDoc + page, c => c.env.ASSETS.fetch(new URL(onlineDoc + file + ".html", c.req.url)));
 }

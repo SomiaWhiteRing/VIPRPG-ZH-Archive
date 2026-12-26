@@ -31,6 +31,7 @@ import { readNewCharacterFaceSheets, registerUserCharacterFaceSheets } from "@/a
 import { type CorePackMetadata, validateCorePackMetadata, validateCorePackReferences } from "@/app/.server/storage/core-pack-validation";
 
 import { FILE_POLICY_VERSION, PACKER_VERSION } from "@/lib/archive/file-policy";
+import { hasPartyRoomInEntry } from "@/lib/archive/lcf-reference-scan";
 import { ResourceReferenceScan, validateResourceCleanupReport } from "@/lib/archive/resource-cleanup";
 import { gameRelativePath } from "@/lib/archive/manifest";
 import { includeSelectedSaves, remainingExcludedTypes } from "@/lib/archive/bundled-saves";
@@ -360,9 +361,12 @@ export async function verifyArchiveSourceManifest(
     ? new ResourceReferenceScan([...manifest.files, ...cleanup.excluded], (manifest.archiveVersion.easyRpg?.patches.maniac ?? 0) > 0)
     : null;
   const detectionBytes = new Map<string, Uint8Array>();
+  let partyRoom = false;
   await validateCorePackReferences(runtime, manifest, objectLedger.corePacks,
     scan || manifest.archiveVersion.easyRpg ? (path, bytes) => {
       scan?.consume(path, bytes);
+      // Verify both directions, including a missing claim in a new manifest.
+      if (manifest.archiveVersion.easyRpg) partyRoom ||= hasPartyRoomInEntry(path, bytes);
       if (manifest.archiveVersion.easyRpg && isEasyRpgDetectionFile(path)) detectionBytes.set(path.toLowerCase(), bytes);
     } : undefined);
   if (manifest.archiveVersion.easyRpg) {
@@ -387,7 +391,7 @@ export async function verifyArchiveSourceManifest(
         if (file.path.toLowerCase() === "easyrpg.ini") scan?.consume(file.path, bytes);
         return bytes;
       },
-    })));
+    })), partyRoom);
     if (stableJson(detected) !== stableJson(manifest.archiveVersion.easyRpg)) {
       throw new HttpError(400, "EasyRPG 运行配置未通过服务器复核，请重新选择原始游戏文件上传", undefined, "upload.error.engineConfigReview");
     }
