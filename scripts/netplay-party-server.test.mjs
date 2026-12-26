@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { issuePath, startPartyServer } from "./netplay-party-server.mjs";
+
+const { WebSocket } = createRequire(import.meta.url)("ws");
+const origin = "http://127.0.0.1:3000";
+const secret = randomBytes(32).toString("hex");
+const room = 543;
+const suffix = "?kaiParty=1&roomAccess=1";
+
+async function connect(server, path, source = origin) {
+  const socket = new WebSocket("ws://127.0.0.1:" + server.port + path, {origin: source, handshakeTimeout: 3000});
+  await once(socket, "open");
+  const queue = [];
+  let waiter;
+  socket.on("message", bytes => {
+    const data = JSON.parse(bytes.toString());
+    if (waiter?.op === data.op) {
+      waiter.ok(data);
+      waiter = undefined;
+    } else queue.push(data);
+  });
+  return {
+    send: data => socket.send(JSON.stringify(data)),
+    next(op) {
+      const index = queue.findIndex(m => m.op === op);
+      if (index >= 0) return Promise.resolve(queue.splice(index, 1)[0]);
+      return new Promise(ok => { waiter = {op, ok}; });
+    },
+  };
+}
+
+test("dedicated service persists social values across restart, enforces room-scoped tickets", {timeout: 10000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), "kai-party-"));
+  const env = {KAI_PARTY_PORT: "0", KAI_PARTY_WORK: "51", KAI_PARTY_SECRET: secret,
+    KAI_PARTY_ORIGIN: origin, KAI_PARTY_DB: join(root, "party.sqlite")};
+  let server;
+  t.after(async () => {
+    await server?.close();
+    rmSync(root, {recursive: true, force: true});
+  });
+  server = await startPartyServer(env);
+  const participant = issuePath(env, "participant", room);
+  const reader = issuePath(env, "observer", room, "read");
+  const watch = async (rules, path = reader) => fetch(
+    "http://127.0.0.1:" + server.port + path + room + "/shared?rules=" + rules + "&key=9", {headers: {Origin: origin}});
+  const open = async (path, rules = 8) => {
+    const client = await connect(server, path + room + suffix);
+    client.send({op:"join", kind:0, rules, min:1, max:0, role:0, mode:2});
+    assert.equal((await client.next("room")).phase, 2);
+    return client;
+  };
+  await assert.rejects(connect(server, participant + room + suffix, "https://example.org"), /403/);
+  await assert.rejects(connect(server, participant + "544" + suffix), /403/);
+  await assert.rejects(open(reader), /403/);
+  await assert.rejects(open("/api/netplay/v1/51/"), /403/);
+  await assert.rejects(open(issuePath({...env, KAI_PARTY_WORK:"52"}, "participant", room)), /403/);
+  await assert.rejects(open(issuePath({...env, KAI_PARTY_SECRET:secret+"x"}, "participant", room)), /403/);
+  const first = await open(participant);
+  const second = await open(issuePath(env, "partner", room));
+  first.send({op:"cas", key:9, expected:0, value:51});
+  assert.equal((await first.next("cas")).status, 1);
+  assert.equal((await second.next("shared")).value, 51);
+  second.send({op:"cas", key:9, expected:0, value:76});
+  assert.deepEqual(await second.next("cas"), {op:"cas", key:9, status:-1, value:51});
+  await server.close();
+  server = await startPartyServer(env);
+  assert.deepEqual(await (await watch(8)).json(), {value:51});
+  assert.deepEqual(await (await watch(9)).json(), {value:0});
+  assert.equal((await watch(8, "/api/netplay/v1/51/")).status, 403);
+  const rejoined = await open(participant);
+  assert.equal((await rejoined.next("shared")).value, 51);
+  rejoined.send({op:"cas", key:9, expected:51, value:0});
+  assert.equal((await rejoined.next("cas")).status, 1);
+  assert.deepEqual(await (await watch(8)).json(), {value:0});
+});
+
+test("guests require explicit opt-in and a local origin", async () => {
+  await assert.rejects(startPartyServer({KAI_PARTY_PORT:"0"}), /SECRET/);
+  await assert.rejects(startPartyServer({KAI_PARTY_GUESTS:"1", KAI_PARTY_ORIGIN:"https://example.org"}), /loopback/);
+});
