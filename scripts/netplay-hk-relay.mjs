@@ -911,6 +911,12 @@ server.on("upgrade", (request, socket, head) => {
   // Authenticate the existing numeric path first, before consulting either
   // room pool. A party and a duel can safely share the same public number.
   if (originAllowed && target?.party) {
+    // Legacy unsigned duel URLs never qualify for a signed party space.
+    // The roomAccess flag selects the handshake, it is not a credential.
+    if (!target.roomAccess || (identityKey && !target.account)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
     if (target.directory) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return;

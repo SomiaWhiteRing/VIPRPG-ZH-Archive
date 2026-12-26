@@ -623,6 +623,9 @@ export async function maybeHandleNetplayRoom(request: Request, env: CloudflareEn
   if (!Number.isSafeInteger(id)) return new Response(null, { status: 404 });
   const directory = target === "rooms";
   if (directory && url.searchParams.get("kaiParty") === "1") return new Response(null, { status: 404 });
+  if (url.searchParams.get("kaiParty") === "1" && url.searchParams.get("roomAccess") !== "1") {
+    return new Response(null, { status: 403 });
+  }
   if (rtc && !directory && url.searchParams.get("rtc") !== "1") return new Response(null, { status: 404 });
   const websocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
   if (request.method !== "GET" || (!directory && !websocket)) {

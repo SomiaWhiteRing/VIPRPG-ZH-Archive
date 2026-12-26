@@ -149,7 +149,7 @@ Enabled=1</pre><p>启用联机的工程默认在失去焦点时继续运行。�
 <p class="return"><a href="/special/OnlineDoc/ref">▲ 回到页首</a></p><h2 id="ref-多人房间">多人房间的注释</h2>
 <p>先试<a href="/special/OnlineDoc/party">四人抢灯</a>，或<a href="/special/OnlineDoc/world">一起开宝箱</a>。所有数字都表示变量编号。每条注释单独占一行，用半角空格分开。连续的六个编号可以写成 <code>4..9</code>。</p>
 <p>双人用的 <code>@netplay open</code>、<code>@netplay state</code> 和旧录像沿用原来的做法。多人指令多写一个 <code>party</code>。切换玩法前先退出原来的房间。</p>
-<p>只用新指令时可以不写 EasyRPG.ini。明确写了 <code>Enabled=0</code> 仍然禁用。新上传工程由地图或数据库事件中的 <code>open</code>、<code>create</code>、<code>join</code> 多人注释识别。只查能力不会开通联机。旧上传版本不会自动改动，站点仍需为作品分配联机空间。</p>
+<p>只用新指令时可以不写 EasyRPG.ini。明确写了 <code>Enabled=0</code> 仍然禁用。新上传工程由地图或数据库事件中的 <code>open</code>、<code>create</code>、<code>join</code> 多人注释识别。只查能力不会开通联机。旧上传版本不会自动改动，站点仍需为作品分配联机空间。多人房号是公开编号，不继承同号双人房的密码。</p>
 <p>以下每一行都是独立的写法。表中的变量号可以换，已用来放人数或房号的变量不要再拿来接收别的结果。</p><h3 id="ref-多人0">进房和等人</h3><div class="scroll"><table><thead><tr><th>填写的注释</th><th>变量里放什么</th></tr>
 </thead><tbody>
 <tr><td><code class="copy">@netplay party capabilities 7</code></td><td>先将 0007 清零。返回 1 表示本机有可用的联机接口，仍要检查入房结果。</td></tr>

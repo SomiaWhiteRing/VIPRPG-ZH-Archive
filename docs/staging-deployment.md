@@ -22,7 +22,11 @@ staging 使用 custom domain，关闭 `workers_dev` 与 `preview_urls`。旧 Wor
 
 1. Cloudflare 是内置选项。外部服务器在「服务器管理」填写一次名称和 HTTPS 地址，例如预生产的 `https://netplay-hk-staging.viprpg.org`。地址不含空间编号。修改地址会同步更新使用它的全部空间。
 2. 在「创建空间」输入名称并选择服务器。Cloudflare 使用 `/api/netplay/v1/spaces/<空间 ID>/`。新外部空间使用 `/api/netplay/v1/<1000000 + 空间 ID>/auto/`，服务器需支持该路径及 Player 房间协议。本站只为对应环境的香港域名签发身份，其他外部服务需自行支持无本站签名的请求。
-3. 在作品维护页选择空间并保存。同一空间的作品共享大厅。联机作品的新归档需要保留 `EasyRPG.ini` 的联机声明。
+3. 在作品维护页选择空间并保存。同一空间的作品共享大厅。原双人作品保留 `EasyRPG.ini` 的联机声明。
+
+新版 Kai 可以只用原生事件。上传时，站点在地图和数据库里识别 `@netplay party open`、`create`、`join`，入库时独立复核。无需补写 INI。显式禁用、超过 1 MiB 无法检查的 INI 都不会自动开通联机。旧归档和未绑定空间的作品不会自动取得入口。
+
+多人房间要求播放器与中继同时支持 `kaiParty=1&roomAccess=1`。此参数选择协议，权限仍由空间和来源决定。配置了身份签名的香港中继只接受带签名的多人入口，包括访客。多人房有独立的房号和席位，不进入同号双人房，不继承双人房密码。仅应把多人房号当作公开编号。观众断线后需重新加入。站内共享数值在空房释放时清除，跨会话保存请用[独立服务](netplay-party-server.md)。切换站内播放器前先按[运行包更新说明](maintenance-regression.md#easyrpg-网页运行包更新)导入支持多人房间的构建。
 
 多入口游戏可在 UTF-8 的 `EasyRPG.ini` 里用 `[NetplaySpaces]` 声明每项的稳定键和显示标签。作品维护页按声明顺序为每项提供空间下拉框，绑定按作品和键保存。默认入口由 `[Netplay]` 的 `DefaultSpace` 声明，省略时使用首项。仅使用 `Enabled=1` 的旧包沿用一个下拉框。
 

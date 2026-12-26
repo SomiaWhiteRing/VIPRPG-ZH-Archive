@@ -120,8 +120,32 @@ test("one-use reconnect token is bound to account and match, with incomplete tai
   assert.equal(players[0].latest("input").keys, 7);
 });
 
+test("a lost resume reply allows a bounded retry only until the first client packet", t => {
+  const {play, connect, tick} = harness(t);
+  const {players, match} = play();
+  const resume = {op: "resume", token: players[0].room().token, match, frame: 0};
+  players[0].drop();
+  const first = connect(resume, "user-0");
+  assert.equal(first.room().self, 1);
+  first.drop();
+  assert.equal(connect(resume, "user-1").latest("error").error, 7);
+  const second = connect(resume, "user-0");
+  assert.equal(second.room().self, 1);
+  second.write({op: "ping"});
+  second.drop();
+  assert.equal(connect(resume, "user-0").latest("error").error, 7);
+  const rotated = {...resume, token: second.room().token};
+  tick(9000);
+  const third = connect(rotated, "user-0");
+  assert.equal(third.room().self, 1);
+  third.drop();
+  tick(1000);
+  assert.equal(connect(rotated, "user-0").latest("error").error, 7);
+  assert.equal(connect({...resume, token: third.room().token}, "user-0").room().self, 1);
+});
+
 test("abort instead of crediting a disconnected player", t => {
-  const {play, tick} = harness(t);
+  const {play, tick, connect} = harness(t);
   const {players} = play();
   players[1].drop();
   tick(9999);
@@ -129,6 +153,8 @@ test("abort instead of crediting a disconnected player", t => {
   tick(1);
   assert.equal(players[0].latest("error").error, 9);
   assert.equal(players[2].latest("error").fatal, 1);
+  tick(1000);
+  assert.equal(connect({kind: 1}).room().self, 1);
 });
 
 test("duplicate bytes are idempotent, conflicts abort, excessive lead is rejected", t => {

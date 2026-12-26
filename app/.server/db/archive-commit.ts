@@ -365,7 +365,8 @@ export async function verifyArchiveSourceManifest(
   await validateCorePackReferences(runtime, manifest, objectLedger.corePacks,
     scan || manifest.archiveVersion.easyRpg ? (path, bytes) => {
       scan?.consume(path, bytes);
-      if (manifest.archiveVersion.easyRpg?.netplay) partyRoom ||= hasPartyRoomInEntry(path, bytes);
+      // Verify both directions, including a missing claim in a new manifest.
+      if (manifest.archiveVersion.easyRpg) partyRoom ||= hasPartyRoomInEntry(path, bytes);
       if (manifest.archiveVersion.easyRpg && isEasyRpgDetectionFile(path)) detectionBytes.set(path.toLowerCase(), bytes);
     } : undefined);
   if (manifest.archiveVersion.easyRpg) {

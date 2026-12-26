@@ -177,7 +177,7 @@ class PartyRoom {
     const m = this.current = new Match(this.players.length, this.previous, now);
     this.previous = m.id;
     this.records.add(m);
-    for (const p of this.players) Object.assign(p, {loaded: false, report: null, token: randomUUID()});
+    for (const p of this.players) Object.assign(p, {loaded: false, report: null, token: randomUUID(), retry: null});
     for (const v of this.viewers) if (!v.record) v.record = m;
     this.publish();
     return true;
@@ -260,7 +260,10 @@ class PartyRoom {
 
   resume(c, data, now) {
     const m = this.current;
-    const p = this.players.find(player => player.token === data.token && player.account === c.account);
+    // A second drop can lose the response containing the rotated token.
+    // Retry only on a disconnected seat, before acknowledgement or expiry.
+    const p = this.players.find(player => player.account === c.account && (player.token === data.token ||
+      (!player.connection && player.retry && player.retry.token === data.token && now < player.retry.until)));
     if (m?.phase !== 4 || data.match !== m.id || !p || now >= p.expires ||
         !integer(data.frame, Math.max(0, m.through - 256), m.through)) return error(c, stale, true);
     const previous = p.connection;
@@ -271,6 +274,7 @@ class PartyRoom {
     p.socket = c.socket;
     p.connection = c;
     c.member = p;
+    if (p.token === data.token) p.retry = {token: p.token, until: p.expires ?? now + 10000};
     p.expires = undefined;
     p.token = randomUUID();
     this.state(p);
@@ -410,7 +414,8 @@ export class PartyPool {
       if (m && ((m.phase === 3 && now - m.progress >= 30000) ||
           (m.phase === 4 && now - (m.report?.at ?? m.progress) >= 30000))) room.abort(timeout);
       for (const p of [...room.players]) {
-        if (p.expires && (now >= p.expires || m?.phase !== 4)) room.remove(p);
+        if (m?.phase === -1 && p.connection) this.disconnect(p.connection, true);
+        else if (p.expires && (now >= p.expires || m?.phase !== 4)) room.remove(p);
       }
     }
     if (!this.connections.size && !this.rooms.size) {
@@ -430,6 +435,8 @@ export class PartyPool {
     if (data.op === "leave") return this.disconnect(c, true);
     if (c.member) {
       c.seen = now;
+      // The Kai worker waits for the resume response before sending again.
+      c.member.retry = null;
       if (data.op === "ping") return send(c, {op: "pong"});
       return c.member.room.receive(c.member, data, now);
     }
