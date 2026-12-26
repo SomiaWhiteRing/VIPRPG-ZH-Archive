@@ -13,8 +13,8 @@ CREATE INDEX netplay_spaces_server_idx ON netplay_spaces(server_id) WHERE server
 INSERT INTO netplay_servers(name, origin)
 SELECT DISTINCT '香港中继', substr(external_endpoint, 1, instr(external_endpoint, '/api/') - 1)
 FROM netplay_spaces
-WHERE external_endpoint GLOB 'https://netplay-hk.viprpg.org/api/netplay/v1/[1-9]*/auto/'
-   OR external_endpoint GLOB 'https://netplay-hk-staging.viprpg.org/api/netplay/v1/[1-9]*/auto/';
+WHERE instr(external_endpoint, 'https://netplay-hk.viprpg.org/api/netplay/v1/')=1
+   OR instr(external_endpoint, 'https://netplay-hk-staging.viprpg.org/api/netplay/v1/')=1;
 
 UPDATE netplay_spaces AS s
 SET server_id=r.id, legacy_path=CAST(substr(s.external_endpoint, length(r.origin || '/api/netplay/v1/') + 1) AS INTEGER)
