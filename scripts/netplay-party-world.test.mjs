@@ -9,9 +9,9 @@ function setup(t, persistent = false) {
   const clock = () => now;
   const db = persistent ? new DatabaseSync(":memory:") : undefined;
   let world;
-  function start(work = "1") {
+  function start(work = "1", owner) {
     world?.close();
-    world = createWorld({db, work, clock});
+    world = createWorld({db, work, clock, owner});
   }
   start();
   t.after(() => { world.close(); db?.close(); });
@@ -157,6 +157,47 @@ test("persistent identity, durable reward, atomic rollback, work/room/rules isol
   assert.deepEqual(room().join("b").last("wallet"), [0]);
 });
 
+test("a configured builder can initialize from any seat and cannot replace a saved builder", t => {
+  const {db, room, restart} = setup(t, true);
+  for (const owner of ["", "bad name", "x".repeat(65), 5]) {
+    assert.throws(() => createWorld({db, work: "1", owner}));
+  }
+  restart("1", "builder");
+  const lobby = room();
+  const host = lobby.join("other"), guest = lobby.join("");
+  assert.throws(() => host.call("arena", 20, 15, 3, 2));
+  assert.throws(() => host.call("hero", 3, 2));
+  assert.throws(() => guest.call("timer", 1, 1, 1));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM party_worlds").get().n, 0);
+  const builder = lobby.join("builder");
+  builder.call("arena", 20, 15, 3, 2);
+  host.call("hero", 3, 2);
+  assert.throws(() => host.call("spawn", 1, 4, 2, 1, 5, 9));
+  restart("1", "other");
+  const old = room();
+  assert.throws(() => old.join("other").call("timer", 1, 1, 1));
+  old.join("builder").call("timer", 1, 1, 1);
+  const next = room(8, 2);
+  assert.throws(() => next.join("builder").call("timer", 1, 1, 1));
+  next.join("other").call("timer", 1, 1, 1);
+  restart();
+  const fresh = room(9);
+  const founder = fresh.join("host");
+  assert.throws(() => fresh.join("builder").call("timer", 1, 1, 1));
+  founder.call("timer", 1, 1, 1);
+});
+
+test("radius two patrol faces the direction of travel through both turns and back home", t => {
+  const {room, tick} = setup(t);
+  const a = room().join("a");
+  a.call("spawn", 1, 5, 2, 1, 0, 0);
+  a.call("patrol", 1, 2, 1);
+  for (const [x, dir] of [[6, 6], [7, 6], [6, 4], [5, 4], [4, 4], [3, 4], [4, 6], [5, 6]]) {
+    tick(1000);
+    assert.deepEqual(a.last("entity", 1).slice(1, 4), [x, 2, dir]);
+  }
+});
+
 test("an empty world runs without connections and catches up from an absolute deadline after downtime",
   {timeout: 5000}, async t => {
     const {room, tick, db, restart} = setup(t, true);
@@ -218,8 +259,13 @@ test("bounded, validated rules; entity IDs and clocks can be reused in a differe
   a.zone(5);
   assert.equal(a.last("entity", 4)[1], 1);
   assert.deepEqual(a.last("clock"), [7, -21, 3]);
+  a.call("hero", 0, 0);
+  assert.equal(a.call("step", 0, 1)[2], 1);
+  tick(40);
   r.mode = 1;
   assert.throws(() => a.call("step", 0, 1));
+  r.mode = 2;
+  assert.equal(a.call("step", 0, 1)[2], 2);
 });
 
 test("signed personal, team and world chests commit the claim and balance together", t => {

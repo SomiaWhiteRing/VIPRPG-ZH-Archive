@@ -5,6 +5,7 @@ const max = 999999;
 const maxSeconds = 7 * 86400;
 const integer = (n, low = 0, high = max) => Number.isInteger(n) && n >= low && n <= high;
 const signed = n => integer(n, -max);
+const validAccount = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 const clamp = n => Math.max(-max, Math.min(max, n));
 const next = n => n % max + 1;
 const entity = e => [e.id, e.x, e.y, e.dir, e.hp, e.rev];
@@ -117,13 +118,14 @@ function persistence(db, work) {
   };
 }
 
-export function createWorld({db, work, clock = Date.now} = {}) {
+export function createWorld({db, work, clock = Date.now, owner, requireOwner = false} = {}) {
   if (db) check(typeof work === "string" && work.length > 0);
+  if (db && owner !== undefined) check(validAccount(owner));
   const store = db ? persistence(db, work) : null;
   const active = new Map();
   const key = room => room.id + "/" + room.rules;
   const live = (room, p) => room.mode === 2 && !p.role && room.players.includes(p);
-  const identity = p => store && typeof p.account === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(p.account) ? p.account : "";
+  const identity = p => store && validAccount(p.account) ? p.account : "";
   const read = room => {
     const row = store?.read(room);
     return {
@@ -203,6 +205,8 @@ export function createWorld({db, work, clock = Date.now} = {}) {
     const w = current(room, emit, now);
     const zone = p.zone;
     const player = identity(p);
+    // A visitor spawning before the first arena would block its creation.
+    if (store && (owner || requireOwner) && !w.state.owner) check(!!owner && player === owner);
     const area = w.state.areas.find(a => a.zone === zone);
     const valid = (x, y) => integer(x) && integer(y) && (!area || (x < area.width && y < area.height));
     const hero = w.heroes.get(p);
@@ -277,9 +281,10 @@ export function createWorld({db, work, clock = Date.now} = {}) {
       return entity(enemy);
     }
 
-    // The signed founding host, never a later claimant of an empty room,
-    // edits a durable world. A temporary room follows its current host.
-    if (store) check(player && (w.state.owner ? player === w.state.owner : room.players[0] === p));
+    // A configured builder may join after another player. Existing worlds
+    // keep their own builder even if the service default changes.
+    const builder = w.state.owner || owner;
+    if (store) check(player && (builder ? player === builder : room.players[0] === p));
     else check(room.players[0] === p);
     const state = structuredClone(w.state);
     state.owner = player;

@@ -23,6 +23,7 @@ KAI_PARTY_GUESTS=1 node netplay-party-server.mjs
 
 ```sh
 export KAI_PARTY_WORK=51
+export KAI_PARTY_OWNER=member01
 export KAI_PARTY_SECRET="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
 node netplay-party-server.mjs ticket member01 543 play
 node netplay-party-server.mjs ticket member02 543 play 3
@@ -36,8 +37,8 @@ node netplay-party-server.mjs
 
 ## 配置持久地图
 
-1. 给可信的制作者单独签发 `play` 票据。第一次进空房时，用模式 2 建房，各端使用相同的最低和最高人数（WorldDemo 默认 2 和 0）。进入分区，执行 `arena` 并等答复成功。此账号成为这个世界的建图者，后来的房主不能改写世界配置。再按[地图教程](netplay-party-world.md)声明怪物、宝箱与时钟。
-2. 验证配置后给其他玩家签发该房间的入口。上例 member02 末尾的 3 是队号，省略为未分队。签名限制作品、房号和账号，持久数据按规则版本分开。每个要开放的规则版本都应先完成初始化。访客只能用来测试基础功能。
+1. 将 `KAI_PARTY_OWNER` 设为可信制作者的账号，给该账号单独签发 `play` 票据。第一次进空房时，用模式 2 建房，各端使用相同的最低和最高人数（WorldDemo 默认 2 和 0）。进入分区，执行 `arena` 并等答复成功。此账号成为这个世界的建图者，后来的房主不能改写世界配置。再按[地图教程](netplay-party-world.md)声明怪物、宝箱与时钟。
+2. 非本机来源未指定建图账号时，服务拒绝初始化新世界。本机测试省略该项时由首个成功配置的签名房主建图。修改环境变量不会转移已保存世界的归属。验证配置后给其他玩家签发该房间的入口。上例 member02 末尾的 3 是队号，省略为未分队。签名限制作品、房号和账号，持久数据按规则版本分开。每个要开放的规则版本都应先完成初始化。访客只能用来测试基础功能。
 3. 由宿主设置连接地址和票据。作者在游戏里只填变量和 `@netplay` 注释。需保留持久进度时，固定账号、作品号、房号、规则版本与数据库路径。停服备份前先等进程正常退出。
 
 ## 持久共享与异步读取

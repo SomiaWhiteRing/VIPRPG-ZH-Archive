@@ -5,7 +5,7 @@
 <div class="scroll"><table><thead><tr><th>使用哪种房间</th><th>房间空了以后</th><th>谁来设规则</th></tr>
 </thead><tbody>
 <tr><td>新版网页中继</td><td>地图和奖励随房间释放</td><td>当前房主</td></tr>
-<tr><td>独立常驻服务</td><td>按时间复活。签名账号保留余额</td><td>第一次设好规则的签名房主</td></tr>
+<tr><td>独立常驻服务</td><td>按时间复活。签名账号保留余额</td><td>服务指定的建图账号</td></tr>
 </tbody></table></div>
 <nav class="index"><b>快捷目录</b><ul>
 <li><a href="/special/OnlineDoc/field#field-先试一局">打倒一只怪物以后离开</a></li>
@@ -19,7 +19,7 @@
 <h2 id="field-先试一局">打倒一只怪物以后离开</h2>
 <p>先下载<a href="/special/OnlineDoc/netplay.zip" download>联机资料 ZIP</a>，解压后打开里面的 <code>WorldDemo</code> 文件夹。</p>
 <ol><li>在新工程里把地图 1 设为 20 × 15，选第一个图块组，放好主角初始位置后保存并关闭。留出 76 个变量和 20 个图片编号。按包内说明导入地图及配图。别覆盖正在制作的作品。</li>
-<li>用支持这组指令的 Kai 网页版启动。使用独立服务时，让受信任的作者拿着自己的参赛票据先入房，设好规则再邀请朋友。这里的房号是 752，规则版本 1。</li>
+<li>用支持这组指令的 Kai 网页版启动。使用独立服务时，先用 <code>KAI_PARTY_OWNER</code> 指定建图账号，让作者拿着该账号的参赛票据先入房，设好规则再邀请朋友。这里的房号是 752，规则版本 1。</li>
 <li>按确定键打右边的怪物。黄字 COINS 显示自己的累计奖励。蓝字 CLOCK 每两秒增加 7。蓝鸟会沿着横排来回走。左右键移动。看到 WAIT FOR OWNER 时先等作者布置地图。</li>
 <li>按取消键离开，两个人都退出。过几秒按确定键重进，比较时钟和余额。看到 TEMP 表示是临时房。改用常驻服务会显示 SAVED，用同一账号再试一遍。</li></ol>
 <p class="memo">※ Windows 局域网可以试前面的回合、传话和共享宝箱。下面要用支持地图实体的网页房。独立服务的安装方法见资料包 service 目录下的 netplay-party-server.md。</p>

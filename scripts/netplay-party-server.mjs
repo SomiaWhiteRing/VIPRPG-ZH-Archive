@@ -28,11 +28,13 @@ function options(env) {
     throw new Error("Invalid KAI_PARTY_WORK, KAI_PARTY_PORT or KAI_PARTY_CAPACITY");
   const guests = env.KAI_PARTY_GUESTS === "1";
   const secret = env.KAI_PARTY_SECRET;
+  const owner = env.KAI_PARTY_OWNER;
+  if (owner !== undefined && !validUser(owner)) throw new Error("Invalid KAI_PARTY_OWNER");
   if (guests && !local) throw new Error("Guest mode requires a loopback origin");
   if ((!guests || secret !== undefined) && (!secret || Buffer.byteLength(secret) < 32))
     throw new Error("Configure a dedicated KAI_PARTY_SECRET of at least 32 bytes");
   const database = resolve(env.KAI_PARTY_DB ?? join(homedir(), ".kai-party", "world.sqlite"));
-  return {origin: url.origin, work, port, limit, guests, secret, database, prefix: "/api/netplay/v1/" + work + "/"};
+  return {origin: url.origin, work, port, limit, guests, secret, database, owner, requireOwner: !local, prefix: "/api/netplay/v1/" + work + "/"};
 }
 
 function signature(config, payload) {
@@ -73,7 +75,7 @@ function authorize(config, request, reading) {
   return {room: boundRoom, user, team, url};
 }
 
-function openWorld({database, work}) {
+function openWorld({database, work, owner, requireOwner}) {
   mkdirSync(dirname(database), {recursive: true, mode: 0o700});
   const db = new DatabaseSync(database);
   db.exec(`
@@ -93,7 +95,7 @@ function openWorld({database, work}) {
   const size = db.prepare("SELECT count(*) AS n FROM party_values");
   const read = (room, rules, key) => find.get(work, room, rules, key)?.value ?? 0;
   const archive = makeAsyncPlay(db, work);
-  const world = createWorld({db, work});
+  const world = createWorld({db, work, owner, requireOwner});
   return {
     archive, world, read,
     load: (room, rules) => new Map(select.all(work, room, rules).map(row => [row.key, row.value])),
