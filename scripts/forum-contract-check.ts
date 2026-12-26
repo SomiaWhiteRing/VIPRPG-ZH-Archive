@@ -491,7 +491,7 @@ assert.equal(
 assert.deepEqual(sqlite.prepare("PRAGMA foreign_key_check").all(), []);
 await verifyDiscussionHistory();
 // A user's hidden author list changes the SQL window, not only rendered rows.
-const paginationRuntime = { ...ctx, env: { DB: db } } as unknown as AppRuntime;
+const paginationRuntime = { ...ctx, env: { DB: db }, memo: new Map() } as unknown as AppRuntime;
 const fixtureUsers = sqlite.prepare(
   "INSERT INTO users(id,external_auth_id,email,display_name,email_verified_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
 );

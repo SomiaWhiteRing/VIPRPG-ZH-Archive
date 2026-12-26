@@ -64,12 +64,6 @@ export function hiddenPostAuthorSql(author: string) {
     AND blocks.blocked_user_id=${author} AND blocks.hide_posts=1)`;
 }
 
-export async function listHiddenPostAuthorIds(runtime: AppRuntime, userId: number): Promise<number[]> {
-  const rows = await runtime.db.prepare("SELECT blocked_user_id FROM user_block_settings WHERE user_id=? AND hide_posts=1")
-    .bind(userId).all<{ blocked_user_id: number }>();
-  return rows.results.map(row => row.blocked_user_id);
-}
-
 export async function setUserBlockSettings(runtime: AppRuntime, user: ArchiveUser, peerId: number,
   patch: Partial<UserBlockSettings>, restrictions?: RestrictedInteraction[]): Promise<UserBlockSettings> {
   if (user.id === peerId) throw new HttpError(400, translate(runtime.uiLocale, "block.self"), undefined, "block.self");
@@ -102,6 +96,7 @@ export async function setUserBlockSettings(runtime: AppRuntime, user: ArchiveUse
   ] : [];
   if (restrictions) statements.push(...interactionRestrictionStatements(db, user, peerId, restrictions));
   await db.batch(statements);
+  runtime.memo.delete(`unread-counts:${user.id}`);
   if (patch.blockPrivateMessages !== undefined) runtime.execution.waitUntil(runtime.env.MESSAGE_ROOM
     .getByName(`${Math.min(user.id, peerId)}:${Math.max(user.id, peerId)}`).changed()
     .catch(error => console.error("Private message notification failed", error)));

@@ -1,6 +1,6 @@
 import type { AuthContext } from "@/app/.server/auth/current-user";
 import { getAuthContext } from "@/app/.server/auth/current-user";
-import { assertSameOrigin, SameOriginError } from "@/app/.server/auth/origin";
+import { authenticationRequired, checkRequestOrigin } from "./guards";
 import { sanitizeRedirectPath } from "@/app/.server/auth/redirect";
 import { redirectPage } from "@/app/.server/http/page-response";
 import type { AppRuntime } from "@/app/.server/runtime";
@@ -61,27 +61,13 @@ async function requireRequestContext(
   runtime: AppRuntime,
   request: Request,
 ): Promise<RequestAuth> {
-  try {
-    assertSameOrigin(runtime, request);
-  } catch (error) {
-    if (!(error instanceof SameOriginError)) throw error;
-    return {
-      response: json({ ok: false, error: error.message }, { status: 403 }),
-    };
-  }
-
+  const failure = checkRequestOrigin(runtime, request);
+  if (failure) return failure;
   const context = await getAuthContext(runtime);
-  if (!context)
-    return {
-      response: json(
-        { ok: false, error: "Authentication required" },
-        { status: 401 },
-      ),
-    };
-  return { context };
+  return context ? { context } : authenticationRequired();
 }
 
-function permissionDenied(): AuthFailure {
+export function permissionDenied(): AuthFailure {
   return {
     response: json({ ok: false, error: "Permission denied" }, { status: 403 }),
   };

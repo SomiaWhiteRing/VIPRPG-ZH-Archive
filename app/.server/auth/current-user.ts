@@ -4,7 +4,7 @@ import { memoizeRequest } from "../runtime";
 import { getSessionTokenFromCookieHeader } from "./session-token";
 import { loadRequestSession } from "./request-auth";
 import type { SessionIdentity } from "./session";
-import { requestUiLocale } from "@/lib/i18n/locale";
+import { requestUiLocale, type UiLanguagePreference } from "@/lib/i18n/locale";
 export type AuthContext = {
   session: SessionIdentity;
   user: ArchiveUser;
@@ -13,6 +13,12 @@ export type AuthContext = {
   maxRolePriority: number;
   isBootstrapAdmin: boolean;
 };
+
+export function applySession(runtime: AppRuntime, token: string, session: { sessionId: number; expiresAt: number }, language: UiLanguagePreference) {
+  runtime.sessionCookieRefresh = { token, sessionId: session.sessionId, expiresAt: session.expiresAt };
+  runtime.uiLocale = requestUiLocale(runtime.request, language);
+}
+
 export function getAuthContext(
   runtime: AppRuntime,
 ): Promise<AuthContext | null> {
@@ -21,9 +27,8 @@ export function getAuthContext(
     if (!token) return null;
     const match = await loadRequestSession(runtime.db, runtime.request, token);
     if (!match) return null;
-    runtime.sessionCookieRefresh = { token, sessionId: match.sessionId, expiresAt: match.expiresAt };
     const user = match.user;
-    runtime.uiLocale = requestUiLocale(runtime.request, user.preferences.uiLanguage);
+    applySession(runtime, token, match, user.preferences.uiLanguage);
     return {
       session: { id: match.sessionId, userId: user.id },
       user,

@@ -3,7 +3,7 @@ import { json } from "@/lib/http";
 import { cardColumnsSql, mapLibraryRow, workCountsSql, type LibraryRow } from "./game-cards";
 import { memoizeRequest, type AppRuntime } from "../runtime";
 import { sharedArchivePlayerSql } from "../resources/archive-player";
-import { catalogMatches, catalogPage, catalogUsesCounts, mergeMemberCatalog, type CatalogCounts, type CatalogEntry, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
+import { catalogMatches, catalogPage, catalogUsesCounts, mergeMemberCatalog, type CatalogCounts, type LibraryQuery, type PublicCatalog } from "@/lib/public-catalog";
 
 // Size is the only shared Player field used by a library card.
 export const catalogRevisionSql = `SELECT '3/' || c.revision || '/' || d.library_revision || '/' || COALESCE(player.size_bytes,-1) AS revision,
@@ -12,26 +12,68 @@ export const catalogRevisionSql = `SELECT '3/' || c.revision || '/' || d.library
 const versions = new WeakMap<D1Database, { revision: string; until: number }>();
 const catalogs = new WeakMap<D1Database, PublicCatalog>();
 const encoded = new WeakMap<PublicCatalog, Uint8Array<ArrayBuffer>>();
+// Only common card metadata can cross authenticated requests. Counts are live.
+type MemberSnapshot = {
+  revision: string;
+  page?: { catalog: PublicCatalog; titleReady: boolean };
+  delta?: { catalog: PublicCatalog; titleIds: number[] };
+};
+const members = new WeakMap<D1Database, MemberSnapshot>();
 
-export async function catalogRevision(runtime: AppRuntime, afterEdit = false) {
+export async function catalogRevision(runtime: AppRuntime, forceFresh = false) {
   const window = Math.min(3000, Math.max(0, Number(runtime.env.CATALOG_REVISION_REUSE_MS) || 0));
   const previous = versions.get(runtime.db);
   const now = Date.now();
-  if (!afterEdit && window && previous && now < previous.until) return previous.revision;
+  if (!forceFresh && window && previous && now < previous.until) return previous.revision;
   const revision = (await runtime.db.withSession("first-primary").prepare(catalogRevisionSql).first<string>("revision"))!;
+  if (members.get(runtime.db)?.revision !== revision) members.delete(runtime.db);
   if (window) versions.set(runtime.db, { revision, until: now + window });
   return revision;
 }
 
-type Row = LibraryRow & { titleOrder: number; original: number; genre_group_id: number | null; duration: string | null };
+type Row = LibraryRow & {
+  titleOrder: number; original: number; genre_group_id: number | null; duration: string | null;
+  characters: string; uploaders: string; authors: string; publicTags: string; userTags: string;
+};
 
 const memberDeltaSource = "(SELECT * FROM member_works WHERE audience='members')";
 
 type CatalogSource = "public_works" | "member_works" | typeof memberDeltaSource;
 
 export async function buildCatalog(runtime: AppRuntime, scope: CatalogSource, sort?: LibraryQuery["sort"]) {
-  const db = runtime.db.withSession("first-primary");
+  if (scope === "public_works") return readCatalogRows(runtime, scope);
   const cached = scope === "member_works" ? catalogs.get(runtime.db) : undefined;
+  const previous = members.get(runtime.db);
+  if (previous) {
+    const { page, delta } = previous;
+    const full = scope === "member_works" && page && (sort !== "title" || page.titleReady);
+    const canUseDelta = delta && (scope === memberDeltaSource || cached?.revision === previous.revision);
+    // Never use the public revision reuse window to authorize member reuse.
+    if ((full || canUseDelta) && previous.revision === await catalogRevision(runtime, true)) {
+      if (full) return { catalog: page.catalog, titleIds: undefined };
+      if (delta && scope === memberDeltaSource) return delta;
+      if (delta && cached) {
+        const catalog = mergeMemberCatalog(cached, delta.catalog, delta.titleIds);
+        previous.page = { catalog, titleReady: true };
+        return { catalog, titleIds: delta.titleIds };
+      }
+    }
+  }
+  const { catalog, titleIds } = await readCatalogRows(runtime, scope, cached, sort);
+  const state: MemberSnapshot = previous?.revision === catalog.revision ? previous : { revision: catalog.revision };
+  members.set(runtime.db, state);
+  if (titleIds) state.delta = { catalog, titleIds };
+  if (scope === memberDeltaSource) return { catalog, titleIds };
+
+  const merge = cached?.revision === catalog.revision;
+  const full = merge ? mergeMemberCatalog(cached, catalog, titleIds) : catalog;
+  state.page = { catalog: full, titleReady: !merge || !!titleIds || !catalog.works.length };
+  if (cached && !merge && catalogs.get(runtime.db) === cached) catalogs.delete(runtime.db);
+  return { catalog: full, titleIds };
+}
+
+async function readCatalogRows(runtime: AppRuntime, scope: CatalogSource, cached?: PublicCatalog, sort?: LibraryQuery["sort"]) {
+  const db = runtime.db.withSession("first-primary");
   // Each statement sees the same D1 batch snapshot. Check the stamp before
   // scanning public rows so a cache miss and a cache hit both take one batch.
   const source = cached
@@ -45,48 +87,50 @@ export async function buildCatalog(runtime: AppRuntime, scope: CatalogSource, so
     ? `,CASE WHEN ${cached ? "?1=v.revision" : "1"} THEN (
         SELECT json_group_array(id) FROM (SELECT id FROM member_works ORDER BY COALESCE(chinese_title,original_title),id DESC)
       ) END AS titleIds` : "";
-  const [stampResult, works, characters, uploaders, authors, tags] = await db.batch<Record<string, unknown>>([
+  // Project each relation by work ID. Joining independent one-to-many sets
+  // together would multiply rows. Keep the generation check in the same batch.
+  const [stampResult, works] = await db.batch<Record<string, unknown>>([
     select(`SELECT v.*, (SELECT json_group_object(name,group_id) FROM work_genres
       WHERE group_id IN (SELECT genre_group_id FROM ${source})) AS genres${titleIdsColumn}
       FROM (${catalogRevisionSql}) v`),
     select(`SELECT ${cardColumnsSql(false)},w.is_original AS original,w.genre,w.genre_group_id,
       json_extract(w.extra_json,'$.referenceDuration') AS duration,
       ROW_NUMBER() OVER (ORDER BY COALESCE(w.chinese_title,w.original_title),w.id DESC) AS titleOrder,
-      (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url
+      (SELECT url FROM work_external_links WHERE work_id=w.id AND link_type='download_page' ORDER BY id LIMIT 1) AS external_download_url,
+      (SELECT json_group_array(DISTINCT json_array(c.id,c.primary_name,c.original_name))
+        FROM work_characters wc JOIN characters c ON c.id=wc.character_id
+        WHERE wc.work_id=w.id AND wc.spoiler_level=0) AS characters,
+      (SELECT json_group_array(json_array(links.id,u.display_name)) FROM (
+        SELECT user_id AS id FROM work_uploaders WHERE work_id=w.id
+        UNION SELECT uploader_id FROM archive_versions WHERE work_id=w.id AND status='published' AND uploader_id IS NOT NULL
+      ) links LEFT JOIN users u ON u.id=links.id AND u.status IN ('active','deleted')) AS uploaders,
+      (SELECT json_group_array(ws.display_name ORDER BY ws.sort_order,c.name)
+        FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
+        WHERE ws.work_id=w.id AND ws.role_key='author' AND c.public_at IS NOT NULL) AS authors,
+      (SELECT json_group_array(tag_name) FROM work_tags WHERE work_id=w.id) AS publicTags,
+      (SELECT json_group_array(name) FROM counted_user_tags WHERE work_id=w.id) AS userTags
       FROM ${source} w LEFT JOIN archive_versions av ON av.work_id=w.id AND av.status='published' AND av.is_current=1 ORDER BY w.id DESC`),
-    select(`SELECT DISTINCT wc.work_id,wc.character_id AS id,c.primary_name AS name,c.original_name AS originalName
-      FROM work_characters wc JOIN ${source} w ON w.id=wc.work_id JOIN characters c ON c.id=wc.character_id WHERE wc.spoiler_level=0`),
-    select(`WITH links AS (SELECT wu.user_id AS id,wu.work_id FROM work_uploaders wu JOIN ${source} w ON w.id=wu.work_id
-      UNION SELECT av.uploader_id,av.work_id FROM archive_versions av JOIN ${source} w ON w.id=av.work_id
-      WHERE av.status='published' AND av.uploader_id IS NOT NULL)
-      SELECT links.*,u.display_name AS name FROM links LEFT JOIN users u ON u.id=links.id AND u.status IN ('active','deleted')`),
-    select(`SELECT ws.work_id,ws.display_name FROM work_staff ws JOIN creators c ON c.id=ws.creator_id
-      JOIN ${source} w ON w.id=ws.work_id WHERE ws.role_key='author' AND c.public_at IS NOT NULL ORDER BY ws.work_id,ws.sort_order,c.name`),
-    select(`SELECT t.work_id,t.tag_name AS name,'public' AS source FROM work_tags t JOIN ${source} w ON w.id=t.work_id
-      UNION ALL SELECT t.work_id,t.name,'user' FROM counted_user_tags t JOIN ${source} w ON w.id=t.work_id`),
   ]);
   const stamp = stampResult.results[0] as { revision: string; playerSize: number | null; genres: string; titleIds?: string | null };
-  const entries = new Map<number, CatalogEntry>();
-  for (const row of works.results as Row[]) {
-    entries.set(row.id, { card: mapLibraryRow(row, stamp.playerSize, []), titleOrder: row.titleOrder, original: row.original,
-      genre: row.genre_group_id, duration: row.duration, publicTags: [], userTags: [], characters: [], uploaders: [] });
-  }
-  for (const row of authors.results) entries.get(Number(row.work_id))!.card.creators.push({ displayName: String(row.display_name), roleKey: "author" });
-  for (const row of tags.results) entries.get(Number(row.work_id))![row.source === "public" ? "publicTags" : "userTags"].push(String(row.name));
-  const catalog: PublicCatalog = { revision: stamp.revision, works: [...entries.values()],
+  const catalog: PublicCatalog = { revision: stamp.revision, works: [],
     genres: JSON.parse(stamp.genres), characters: {}, characterOriginalNames: {}, uploaders: {} };
-  for (const [key, result] of [["characters", characters], ["uploaders", uploaders]] as const) {
-    for (const row of result.results) {
-      const id = Number(row.id);
-      entries.get(Number(row.work_id))![key].push(id);
-      if (row.name !== null) catalog[key][id] = String(row.name);
-      if (key === "characters") catalog.characterOriginalNames[id] = String(row.originalName);
+  for (const row of works.results as Row[]) {
+    const authors = JSON.parse(row.authors) as string[];
+    const characters = JSON.parse(row.characters) as [number, string, string][];
+    const uploaders = JSON.parse(row.uploaders) as [number, string | null][];
+    for (const [id, name, original] of characters) {
+      catalog.characters[id] = name;
+      catalog.characterOriginalNames[id] = original;
     }
+    for (const [id, name] of uploaders) if (name !== null) catalog.uploaders[id] = name;
+    catalog.works.push({
+      card: mapLibraryRow(row, stamp.playerSize, authors.map(displayName => ({ displayName, roleKey: "author" }))),
+      titleOrder: row.titleOrder, original: row.original, genre: row.genre_group_id, duration: row.duration,
+      publicTags: JSON.parse(row.publicTags), userTags: JSON.parse(row.userTags),
+      characters: characters.map(([id]) => id), uploaders: uploaders.map(([id]) => id),
+    });
   }
   const titleIds = stamp.titleIds ? JSON.parse(stamp.titleIds) as number[] : undefined;
-  if (cached && cached.revision === stamp.revision)
-    return { catalog: mergeMemberCatalog(cached, catalog, titleIds), titleIds };
-  if (cached && catalogs.get(runtime.db) === cached) catalogs.delete(runtime.db);
   return { catalog, titleIds };
 }
 
@@ -137,9 +181,10 @@ export function liveCatalogCounts(runtime: AppRuntime, initialPlays: Record<numb
 async function readCounts(runtime: AppRuntime, source: CatalogSource, ids?: number[]): Promise<CatalogCounts> {
   if (ids && !ids.length) return {};
   const db = runtime.db.withSession("first-primary");
-  const rows = await db.prepare(`SELECT w.id,${workCountsSql()} FROM ${source} w
-    ${ids ? "WHERE w.id IN (SELECT value FROM json_each(?))" : ""}`)
-    .bind(...(ids ? [JSON.stringify(ids)] : [])).all<Pick<LibraryRow, "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
+  // Start with the requested IDs so a single page doesn't scan every published work.
+  const from = ids ? `json_each(?) requested CROSS JOIN ${source} w ON w.id=requested.value` : `${source} w`;
+  const rows = await db.prepare(`SELECT w.id,${workCountsSql()} FROM ${from}`)
+    .bind(...(ids ? [JSON.stringify([...new Set(ids)])] : [])).all<Pick<LibraryRow, "id" | "legacy_player_count" | "comment_count" | "favorite_count">>();
   const counts: CatalogCounts = {};
   for (let start = 0; start < rows.results.length; start += 128) {
     const batch = rows.results.slice(start, start + 128);

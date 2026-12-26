@@ -10,6 +10,7 @@ import {
   prepareWorkCharacterStatements,
 } from "@/app/.server/db/characters";
 import { chunkArray } from "@/app/.server/db/chunks";
+import { objectLookups, OBJECT_LOOKUP_BATCH } from "./archive-objects";
 import {
   getWorkTranslators,
   parseCreatorSelection,
@@ -491,34 +492,10 @@ async function loadArchiveObjectLedger(
   corePackHashes: string[],
 ): Promise<ArchiveObjectLedger> {
   const database = getD1(runtime);
-  const queries: Array<{
-    kind: "blob" | "core_pack";
-    statement: D1PreparedStatement;
-  }> = [];
-  for (const chunk of chunkArray(unique(blobHashes), 100)) {
-    queries.push({
-      kind: "blob",
-      statement: database
-        .prepare(
-          `SELECT sha256,size_bytes
-           FROM blobs
-           WHERE status='active' AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-        )
-        .bind(...chunk),
-    });
-  }
-  for (const chunk of chunkArray(unique(corePackHashes), 100)) {
-    queries.push({
-      kind: "core_pack",
-      statement: database
-        .prepare(
-          `SELECT id,sha256,size_bytes,uncompressed_size_bytes,file_count
-           FROM core_packs
-           WHERE status='active' AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-        )
-        .bind(...chunk),
-    });
-  }
+  const queries = [
+    ...objectLookups(database, "blob", blobHashes, "ledger"),
+    ...objectLookups(database, "core_pack", corePackHashes, "ledger"),
+  ];
   const ledger: ArchiveObjectLedger = {
     blobs: new Map(),
     corePacks: new Map(),
@@ -1678,62 +1655,28 @@ async function writeArchiveObjectLinks(
   const database = getD1(runtime);
   const statements: D1PreparedStatement[] = [];
   const blobHashes = unique(input.blobHashes);
-  const corePacks = new Map(input.corePacks.map((pack) => [pack.sha256, pack]));
-  for (const chunk of chunkArray(blobHashes, 50)) {
-    statements.push(
-      database
-        .prepare(
-          `UPDATE blobs
-         SET first_seen_archive_version_id=COALESCE(first_seen_archive_version_id,?)
-         WHERE status='active' AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-        )
-        .bind(input.archiveVersionId, ...chunk),
-    );
+  const corePacks = new Map(input.corePacks.map(pack => [pack.sha256, pack.id]));
+  for (const [table, hashes] of [
+    ["blobs", blobHashes],
+    ["core_packs", [...corePacks.keys()]],
+  ] as const) {
+    // A reused object keeps its first archive. Avoid rewriting the same value.
+    for (const chunk of chunkArray(hashes, OBJECT_LOOKUP_BATCH)) {
+      const match = chunk.length === 1 ? "WHERE o.sha256=?" : "FROM json_each(?) h WHERE o.sha256=h.value";
+      statements.push(database.prepare(`UPDATE ${table} AS o SET first_seen_archive_version_id=?
+        ${match} AND o.status='active' AND o.first_seen_archive_version_id IS NULL`)
+        .bind(input.archiveVersionId, chunk.length === 1 ? chunk[0] : JSON.stringify(chunk)));
+    }
   }
-  for (const chunk of chunkArray([...corePacks.keys()], 50)) {
-    statements.push(
-      database
-        .prepare(
-          `UPDATE core_packs
-         SET first_seen_archive_version_id=COALESCE(first_seen_archive_version_id,?)
-         WHERE status='active' AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-        )
-        .bind(input.archiveVersionId, ...chunk),
-    );
-  }
-  for (const chunk of chunkArray(blobHashes, 50)) {
-    const placeholders = chunk.map(() => "(?, ?)").join(", ");
-    const values = chunk.flatMap((sha256) => [input.archiveVersionId, sha256]);
-    statements.push(
-      database
-        .prepare(
-          `INSERT OR IGNORE INTO archive_version_blob_refs (
-          archive_version_id,
-          blob_sha256
-        ) VALUES ${placeholders}`,
-        )
-        .bind(...values),
-    );
-  }
-  const corePackIds = uniqueNumbers(
-    [...corePacks.values()].map((pack) => pack.id),
-  );
-  for (const chunk of chunkArray(corePackIds, 50)) {
-    const placeholders = chunk.map(() => "(?, ?)").join(", ");
-    const values = chunk.flatMap((corePackId) => [
-      input.archiveVersionId,
-      corePackId,
-    ]);
-    statements.push(
-      database
-        .prepare(
-          `INSERT OR IGNORE INTO archive_version_core_pack_refs (
-          archive_version_id,
-          core_pack_id
-        ) VALUES ${placeholders}`,
-        )
-        .bind(...values),
-    );
+  // Bind the archive ID once per statement, leaving 99 positions for objects.
+  for (const [table, column, ids] of [
+    ["archive_version_blob_refs", "blob_sha256", blobHashes],
+    ["archive_version_core_pack_refs", "core_pack_id", uniqueNumbers([...corePacks.values()])],
+  ] as const) {
+    for (const chunk of chunkArray<string | number>(ids, 99)) {
+      statements.push(database.prepare(`INSERT OR IGNORE INTO ${table} (archive_version_id,${column})
+        VALUES ${chunk.map(() => "(?1,?)").join(",")}`).bind(input.archiveVersionId, ...chunk));
+    }
   }
   if (statements.length) await database.batch(statements);
 }

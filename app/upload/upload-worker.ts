@@ -1067,7 +1067,9 @@ async function buildCorePack(
     task = emitTask(task);
   }
 
-  const bytes = zipSync(zipEntries, { level: 1 });
+  // fflate writes local DOS time into every ZIP header. The manifest keeps
+  // original file times, so the internal pack can have a stable content ID.
+  const bytes = zipSync(zipEntries, { level: 1, mtime: new Date(1980, 0, 1) });
   task = setPhase(task, "building_core_pack", 0.9, null);
   task = emitTask(task, true);
   const sha256 = await sha256Bytes(bytes);

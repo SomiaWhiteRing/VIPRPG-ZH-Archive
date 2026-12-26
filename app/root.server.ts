@@ -1,17 +1,13 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { getCurrentUser } from "./.server/auth/current-user";
 import { getUnreadCounts } from "./.server/db/inbox";
-import { listHiddenPostAuthorIds } from "./.server/db/user-blocks";
 import { runtimeContext } from "./.server/router-context";
 import { getSiteAnalyticsConfig } from "./.server/analytics";
 
 export async function loader(args: LoaderFunctionArgs) {
   const runtime = args.context.get(runtimeContext);
   const user = await getCurrentUser(runtime);
-  const [counts, hiddenPostAuthorIds] = user ? await Promise.all([
-    getUnreadCounts(runtime, user),
-    listHiddenPostAuthorIds(runtime, user.id),
-  ]) : [{ unread: 0, messagesUnread: 0 }, []];
+  const counts = user ? await getUnreadCounts(runtime, user) : null;
   const analytics = getSiteAnalyticsConfig(runtime);
   return {
     uiLocale: runtime.uiLocale,
@@ -20,16 +16,17 @@ export async function loader(args: LoaderFunctionArgs) {
     embedded: args.request.headers.get("Sec-Fetch-Dest") === "iframe",
     analytics: analytics && runtime.publicDocumentVersion
       ? { ...analytics, context: { edge_country: "unknown", edge_region: "unknown", network_asn: "unknown" } } : analytics,
-    session: user
+    session: user && counts
       ? {
           id: user.id,
           displayName: user.displayName,
           avatarBlobSha256: user.avatarBlobSha256,
-          ...counts,
+          unread: counts.unread,
+          messagesUnread: counts.messagesUnread,
           permissionKeys: user.permissionKeys,
           isBootstrapAdmin: user.isBootstrapAdmin,
           preferences: user.preferences,
-          hiddenPostAuthorIds,
+          hiddenPostAuthorIds: counts.hiddenPostAuthorIds,
         }
       : null,
   };

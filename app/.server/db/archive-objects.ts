@@ -1,6 +1,10 @@
 import { chunkArray } from "@/app/.server/db/chunks";
 import { getD1 } from "@/app/.server/db/d1";
-import { recordImportObjectUploadStatement } from "@/app/.server/db/import-jobs";
+import { parseImportJobId, recordImportObjectUploadStatement } from "@/app/.server/db/import-jobs";
+import { requireSessionData } from "../auth/guards";
+import { permissionDenied } from "../auth/authorize";
+import { userPermissionSql } from "../auth/permission-sql";
+import { normalizeSha256 } from "@/lib/sha256";
 import type { AppRuntime } from "@/app/.server/runtime";
 import { HttpError } from "@/lib/http";
 
@@ -25,36 +29,33 @@ type CorePackRecordInput = {
 
 export async function prepareObjectUpload(
   runtime: AppRuntime,
-  input: {
-    kind: "blob" | "core_pack";
-    sha256: string;
-    importJobId: number;
-    userId: number;
-  },
-): Promise<"exists" | "missing"> {
-  const table = input.kind === "blob" ? "blobs" : "core_packs";
-  const row = await getD1(runtime)
-    .prepare(
-      `SELECT j.status AS import_status,o.status AS object_status
-       FROM import_jobs j
-       LEFT JOIN ${table} o ON o.sha256=?
-       WHERE j.id=? AND j.uploader_id=?
-       LIMIT 1`,
-    )
-    .bind(input.sha256, input.importJobId, input.userId)
-    .first<{ import_status: string; object_status: string | null }>();
-  if (!row) throw new HttpError(404, "Import job not found", undefined, "upload.error.jobMissing");
-  if (
-    !["preflighted", "uploading_source", "uploading_metadata"].includes(
-      row.import_status,
-    )
-  ) {
+  request: Request,
+  kind: "blob" | "core_pack",
+  rawSha256: string,
+) {
+  const table = kind === "blob" ? "blobs" : "core_packs";
+  const rawJobId = new URL(request.url).searchParams.get("import_job_id");
+  const auth = await requireSessionData<{
+    allowed: number; import_status: string | null; object_status: string | null;
+  }>(runtime, request, `
+    ${userPermissionSql("viewer.id", "storage_object.upload")} AS allowed,
+    (SELECT status FROM import_jobs WHERE id=?2 AND uploader_id=viewer.id) AS import_status,
+    (SELECT status FROM ${table} WHERE sha256=lower(?3)) AS object_status`,
+    rawJobId, rawSha256.trim());
+  if ("response" in auth) return auth;
+  const { allowed, import_status, object_status } = auth.data;
+  if (!allowed) return permissionDenied();
+
+  // Keep the same authentication and validation order, including retries.
+  const sha256 = normalizeSha256(rawSha256);
+  if (!rawJobId) throw new HttpError(400, "import_job_id is required", undefined, "upload.error.importJobRequired");
+  const importJobId = parseImportJobId(rawJobId);
+  if (!import_status) throw new HttpError(404, "Import job not found", undefined, "upload.error.jobMissing");
+  if (!["preflighted", "uploading_source", "uploading_metadata"].includes(import_status)) {
     throw new HttpError(409, "Import job does not accept object uploads", undefined, "upload.error.objectUploadClosed");
   }
-  if (row.object_status === "purging") {
-    throwObjectPurging(input.kind);
-  }
-  return row.object_status === "active" ? "exists" : "missing";
+  if (object_status === "purging") throwObjectPurging(kind);
+  return { sha256, importJobId, userId: auth.userId, exists: object_status === "active" };
 }
 
 export async function assertObjectUploadAllowed(
@@ -75,6 +76,31 @@ export async function assertObjectUploadAllowed(
   }
 }
 
+// Bound the JSON payload while keeping small lookups on the direct index path.
+export const OBJECT_LOOKUP_BATCH = 1024;
+
+export function objectLookups(
+  db: D1Database,
+  kind: "blob" | "core_pack",
+  hashes: readonly string[],
+  fields: "hash" | "status" | "ledger",
+) {
+  const table = kind === "blob" ? "blobs" : "core_packs";
+  const columns = fields === "status" ? "o.sha256,o.status" : fields === "hash" ? "o.sha256"
+    : kind === "blob" ? "o.sha256,o.size_bytes" : "o.id,o.sha256,o.size_bytes,o.uncompressed_size_bytes,o.file_count";
+  const active = fields === "status" ? "" : " AND o.status='active'";
+  return chunkArray([...new Set(hashes)], OBJECT_LOOKUP_BATCH).map(chunk => {
+    // Drive the index probes from the JSON input. IN (SELECT ...) builds and
+    // scans another intermediate set even though the hashes are already unique.
+    const statement = chunk.length <= 100
+      ? db.prepare(`SELECT ${columns} FROM ${table} o WHERE o.sha256 IN (${chunk.map(() => "?").join(",")})${active}`)
+        .bind(...chunk)
+      : db.prepare(`SELECT ${columns} FROM json_each(?) h CROSS JOIN ${table} o ON o.sha256=h.value${active}`)
+        .bind(JSON.stringify(chunk));
+    return { kind, statement };
+  });
+}
+
 export async function findExistingObjects(
   runtime: AppRuntime,
   input: {
@@ -83,26 +109,10 @@ export async function findExistingObjects(
   },
 ): Promise<ExistingObjectSet> {
   const database = getD1(runtime);
-  const queries: Array<{
-    kind: "blob" | "core_pack";
-    statement: D1PreparedStatement;
-  }> = [];
-  for (const [kind, table, hashes] of [
-    ["blob", "blobs", input.blobSha256],
-    ["core_pack", "core_packs", input.corePackSha256],
-  ] as const) {
-    for (const chunk of chunkArray([...new Set(hashes)], 100)) {
-      queries.push({
-        kind,
-        statement: database
-          .prepare(
-            `SELECT sha256 FROM ${table}
-             WHERE status='active' AND sha256 IN (${chunk.map(() => "?").join(",")})`,
-          )
-          .bind(...chunk),
-      });
-    }
-  }
+  const queries = [
+    ...objectLookups(database, "blob", input.blobSha256, "hash"),
+    ...objectLookups(database, "core_pack", input.corePackSha256, "hash"),
+  ];
   const existing: ExistingObjectSet = {
     blobs: new Set(),
     corePacks: new Set(),
@@ -196,17 +206,9 @@ export async function findObjectStatuses(
   kind: "blob" | "core_pack",
   hashes: string[],
 ): Promise<Map<string, string>> {
-  const uniqueHashes = [...new Set(hashes)];
-  if (uniqueHashes.length === 0) return new Map();
-  const table = kind === "blob" ? "blobs" : "core_packs";
+  if (!hashes.length) return new Map();
   const database = getD1(runtime);
-  const statements = chunkArray(uniqueHashes, 100).map((chunk) =>
-    database
-      .prepare(
-        `SELECT sha256,status FROM ${table} WHERE sha256 IN (${chunk.map(() => "?").join(",")})`,
-      )
-      .bind(...chunk),
-  );
+  const statements = objectLookups(database, kind, hashes, "status").map(query => query.statement);
   const results = await database.batch<{ sha256: string; status: string }>(
     statements,
   );

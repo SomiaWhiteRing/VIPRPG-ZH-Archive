@@ -116,12 +116,16 @@ export async function listReportedDirectMessages(runtime: AppRuntime, user: Arch
     nextCursor: rows.results.length > MESSAGE_PAGE_SIZE ? selected[0].id : null };
 }
 
-export const unreadMessagesSql = `FROM direct_conversation_states s
-    JOIN direct_messages m ON m.conversation_id=s.conversation_id AND m.recipient_user_id=s.user_id
+// For counts, start at each conversation's read cursor. Notification lookups
+// have a message ID or a narrow range and can start from the message instead.
+export function unreadMessagesSql(viewer: string, join: "JOIN" | "CROSS JOIN" = "CROSS JOIN") {
+  return `FROM direct_conversation_states s
+    ${join} direct_messages m ON m.conversation_id=s.conversation_id AND m.recipient_user_id=s.user_id
       AND m.delivered=1 AND m.id>COALESCE(s.last_read_message_id,0)
-    WHERE s.user_id=?`;
+    WHERE s.user_id=${viewer}`;
+}
 
-const unreadDirectMessageSql = `${unreadMessagesSql} AND NOT EXISTS(SELECT 1 FROM user_block_settings b
+const unreadDirectMessageSql = `${unreadMessagesSql("?", "JOIN")} AND NOT EXISTS(SELECT 1 FROM user_block_settings b
       WHERE b.user_id=s.user_id AND b.blocked_user_id=m.sender_user_id AND b.block_private_messages=1)`;
 
 export async function isUnreadDirectMessage(runtime: AppRuntime, userId: number, id: number): Promise<boolean> {

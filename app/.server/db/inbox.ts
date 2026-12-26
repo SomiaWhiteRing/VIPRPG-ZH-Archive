@@ -9,6 +9,7 @@ import { getForumRuntime } from "@/app/.server/forum/context";
 import { forumLocation } from "@/app/.server/forum/location";
 import { memoizeRequest, type AppRuntime } from "@/app/.server/runtime";
 import { unreadMessagesSql } from "./messages";
+import { roleGrantSql, userRoleSql } from "./user-access";
 import type { PermissionKey } from "@/lib/authz/permissions";
 import { hasPermission, isPermissionKey } from "@/lib/authz/permissions";
 import { isAdministrator } from "@/lib/authz/roles";
@@ -275,41 +276,56 @@ export async function listInboxItemsForUser(
   };
 }
 
+// Filter read and suppressed items before UNION. An item delivered to more
+// than one audience still counts once, without reloading its inbox_items row.
+function unreadAudienceSql(viewer: string, keys: string) {
+  const unread = `NOT EXISTS (SELECT 1 FROM inbox_item_reads reads
+    WHERE reads.item_id=i.id AND reads.user_id=${viewer}) AND i.suppressed=0`;
+  return `WITH current_administrator AS MATERIALIZED (
+      SELECT ${administratorSql(viewer, "'admin'")} AS can_review_admin
+      WHERE ${administratorSql(viewer)}
+    )
+    SELECT i.id FROM inbox_items i
+      WHERE i.recipient_user_id=${viewer} AND ${unread} AND i.work_maintainer_request_id IS NULL
+    ${keys ? `UNION SELECT i.id FROM inbox_items i
+      WHERE i.type<>'role_change_request' AND ${unread} AND i.required_permission_key IN (${keys})` : ""}
+    UNION SELECT i.id FROM work_uploaders wu
+      JOIN work_maintainer_requests mr ON mr.work_id=wu.work_id
+      JOIN inbox_items i ON i.work_maintainer_request_id=mr.id
+      JOIN works mw ON mw.id=mr.work_id AND mw.status<>'deleted'
+      WHERE wu.user_id=${viewer} AND mr.applicant_user_id<>wu.user_id
+        AND ${unread} AND ${userPermissionSql(viewer, "work.update_own")}
+    UNION SELECT i.id FROM current_administrator CROSS JOIN inbox_items i
+      WHERE i.type='role_change_request' AND ${unread}
+        AND (current_administrator.can_review_admin OR
+          COALESCE((SELECT key FROM roles WHERE id=i.requested_role_id),i.requested_role_key_snapshot)<>'admin')`;
+}
+
+function unreadColumns(viewer: string, keys: string) {
+  return `(SELECT COUNT(*) FROM (${unreadAudienceSql(viewer, keys)})) AS unread,
+    (SELECT COUNT(*) ${unreadMessagesSql(viewer)}) AS messagesUnread`;
+}
+
+// Polls need neither the full profile nor the role descriptions. Refer to the
+// materialized viewer as a scalar so permission checks run once per statement.
+const pollViewer = "(SELECT id FROM viewer)";
+export const unreadPollColumns = unreadColumns(pollViewer, `SELECT rp.permission_key
+  FROM users u JOIN roles r ON ${userRoleSql} JOIN role_permissions rp ON ${roleGrantSql}
+  WHERE u.id=${pollViewer}`);
+
 export function getUnreadCounts(runtime: AppRuntime, user: ArchiveUser) {
   return memoizeRequest(runtime, `unread-counts:${user.id}`, async () => {
-    // UNION removes overlaps between the four audiences. Only notification
-    // delivery excludes blocked senders from previously delivered messages.
-    const { id, permissionKeys } = user;
-    // D1 permits 100 parameters. Seven positions bind the same viewer.
-    const keys = d1List(permissionKeys, 93);
-    const permissions = permissionKeys.length ? `UNION SELECT id FROM inbox_items
-      WHERE type<>'role_change_request' AND required_permission_key IN (${keys.sql})` : "";
-    const row = await getD1(runtime).prepare(`WITH
-      current_administrator AS MATERIALIZED (
-        SELECT ${administratorSql("?", "'admin'")} AS can_review_admin
-        WHERE ${administratorSql("?")}
-      ), audience AS (
-        SELECT id FROM inbox_items WHERE recipient_user_id=? AND work_maintainer_request_id IS NULL
-        ${permissions}
-        UNION SELECT i.id FROM work_uploaders wu
-          JOIN work_maintainer_requests mr ON mr.work_id=wu.work_id
-          JOIN works mw ON mw.id=mr.work_id AND mw.status<>'deleted'
-          JOIN inbox_items i ON i.work_maintainer_request_id=mr.id
-          WHERE wu.user_id=? AND mr.applicant_user_id<>wu.user_id
-            AND ${userPermissionSql("?", "work.update_own")}
-        UNION SELECT i.id FROM current_administrator CROSS JOIN inbox_items i
-          WHERE i.type='role_change_request'
-            AND (current_administrator.can_review_admin OR
-              COALESCE((SELECT key FROM roles WHERE id=i.requested_role_id),i.requested_role_key_snapshot)<>'admin')
-      )
-      SELECT COUNT(*) AS unread, (SELECT COUNT(*) ${unreadMessagesSql}) AS messagesUnread
-      FROM audience a JOIN inbox_items i ON i.id=a.id
-      WHERE i.suppressed=0 AND NOT EXISTS (
-        SELECT 1 FROM inbox_item_reads reads WHERE reads.item_id=i.id AND reads.user_id=?
-      )`)
-      .bind(id, id, id, ...keys.binds, id, id, id, id)
-      .first<{ unread: number; messagesUnread: number }>();
-    return row ?? { unread: 0, messagesUnread: 0 };
+    const keys = d1List(user.permissionKeys, 99);
+    // The signed-in page shell always needs both counters and hidden authors.
+    const row = await getD1(runtime).prepare(`SELECT ${unreadColumns("?1", keys.sql)},
+        (SELECT json_group_array(blocked_user_id) FROM user_block_settings
+          WHERE user_id=?1 AND hide_posts=1) AS hidden`)
+      .bind(user.id, ...keys.binds)
+      .first<{ unread: number; messagesUnread: number; hidden: string }>();
+    return {
+      unread: row?.unread ?? 0, messagesUnread: row?.messagesUnread ?? 0,
+      hiddenPostAuthorIds: JSON.parse(row?.hidden ?? "[]") as number[],
+    };
   });
 }
 

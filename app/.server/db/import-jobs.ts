@@ -165,7 +165,9 @@ export async function requiredImportJob(
 export async function findImportJob(
   runtime: AppRuntime,
   id: number,
+  owner?: ArchiveUser,
 ): Promise<ImportJobRow | null> {
+  const excludeDeleted = owner && !(hasPermission(owner, "work.distribution.update_any") && hasPermission(owner, "work.status.update_any"));
   return getD1(runtime)
     .prepare(
       `SELECT
@@ -179,9 +181,10 @@ export async function findImportJob(
         commit_duration_ms, failed_stage, error_message, created_at, updated_at,
         completed_at
        FROM import_jobs
-       WHERE id = ?`,
+       WHERE id = ?${owner ? " AND uploader_id=?" : ""}
+         ${excludeDeleted ? "AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id=import_jobs.work_id AND w.status='deleted')" : ""}`,
     )
-    .bind(id)
+    .bind(id, ...(owner ? [owner.id] : []))
     .first<ImportJobRow>();
 }
 
@@ -190,16 +193,8 @@ export async function requiredOwnedImportJob(
   id: number,
   user: ArchiveUser,
 ): Promise<ImportJobRow> {
-  const job = await findImportJob(runtime, id);
-  if (
-    !job ||
-    job.uploader_id !== user.id ||
-    (job.work_id && !(hasPermission(user, "work.distribution.update_any") && hasPermission(user, "work.status.update_any")) &&
-      (await getD1(runtime)
-        .prepare(`SELECT 1 FROM works WHERE id=? AND status='deleted'`)
-        .bind(job.work_id)
-        .first()))
-  ) {
+  const job = await findImportJob(runtime, id, user);
+  if (!job) {
     throw new HttpError(404, "Import job not found", undefined, "upload.error.jobMissing");
   }
   return job;

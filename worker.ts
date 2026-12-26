@@ -42,6 +42,9 @@ const MAX_RECENT_PROFILE_BLOCKS = 256;
 
 function needsEagerSessionLocale(method: string, path: string): boolean {
   if (method === "OPTIONS") return false;
+  // These handlers resolve the locale and session together with their first read.
+  if ((method === "GET" || method === "HEAD") && /^\/api\/inbox\/unread\/?$/.test(path)) return false;
+  if (method === "PUT" && /^\/api\/(?:blobs|core-packs)\/[^/]+\/?$/.test(path)) return false;
   if (/^\/(?:assets\/|icon\/|notification-sw\.js$|play\/runtime\/|play\/sw\.js$|play\/player(?:\.html)?$|robots\.txt$|__manifest$|sitemap\.xml$|sitemaps\/|discussions\/sitemap(?:s\/|\.xml$))/.test(path))
     return false;
   if (method === "GET" || method === "HEAD") {

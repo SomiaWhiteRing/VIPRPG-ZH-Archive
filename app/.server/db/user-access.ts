@@ -97,14 +97,17 @@ export const USER_ACCESS_COLUMNS = `${USER_PROFILE_COLUMNS},
   r.kind AS role_kind,
   rp.permission_key`;
 
-export const USER_ACCESS_JOINS = `
-  LEFT JOIN roles r ON r.status='active' AND u.external_auth_id NOT GLOB 'toy-gyokuro:*' AND (
+export const userRoleSql = `r.status='active' AND u.external_auth_id NOT GLOB 'toy-gyokuro:*' AND (
     (u.status='active' AND r.available_to_all=1)
     OR EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role_id=r.id)
-  )
-  LEFT JOIN role_permissions rp ON rp.role_id=r.id
+  )`;
+export const roleGrantSql = `rp.role_id=r.id
     AND NOT EXISTS (SELECT 1 FROM user_permission_blocks blocked
       WHERE blocked.user_id=u.id AND blocked.permission_key=rp.permission_key)`;
+
+export const USER_ACCESS_JOINS = `
+  LEFT JOIN roles r ON ${userRoleSql}
+  LEFT JOIN role_permissions rp ON ${roleGrantSql}`;
 
 export function mapUserAccessRows(rows: UserAccessRow[]): ArchiveUser[] {
   const grouped = new Map<number, UserAccessRow[]>();
@@ -116,7 +119,9 @@ export function mapUserAccessRows(rows: UserAccessRow[]): ArchiveUser[] {
   return [...grouped.values()].map(group => mapUserGrants(group[0], group));
 }
 
-export function mapUserGrants(profile: UserRow, grants: Omit<UserAccessRow, keyof UserRow>[]): ArchiveUser {
+export type RoleGrants = Omit<UserAccessRow, keyof UserRow | "permission_key"> & { permission_keys: string[] };
+
+export function mapUserGrants(profile: UserRow, grants: (Omit<UserAccessRow, keyof UserRow> | RoleGrants)[]): ArchiveUser {
   const roles = new Map<number, Parameters<typeof mapArchiveUser>[1][number]>();
   const permissions = new Set<PermissionKey>();
   for (const grant of grants) {
@@ -129,9 +134,13 @@ export function mapUserGrants(profile: UserRow, grants: Omit<UserAccessRow, keyo
         priority: grant.role_priority, kind: grant.role_kind,
       });
     }
-    if (grant.permission_key !== null) {
-      if (!isPermissionKey(grant.permission_key)) throw new Error(`Unknown permission key: ${grant.permission_key}`);
-      permissions.add(grant.permission_key);
+    // The session query groups permissions by role. Preserve the same key order
+    // as the flat user query without sorting every joined row inside D1.
+    const keys = "permission_keys" in grant ? grant.permission_keys.sort() : [grant.permission_key];
+    for (const key of keys) {
+      if (key === null) continue;
+      if (!isPermissionKey(key)) throw new Error(`Unknown permission key: ${key}`);
+      permissions.add(key);
     }
   }
   return mapArchiveUser(profile, [...roles.values()], [...permissions]);
