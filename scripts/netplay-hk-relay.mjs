@@ -839,10 +839,17 @@ function json(response, body, corsOrigin = origin) {
 const server = createServer(async (request, response) => {
   const fromToy = request.headers.origin === toyOrigin && toySpaces.size > 0;
   if (request.method === "GET" && request.url === "/healthz") {
+    let activeRooms = 0, activePartyConnections = 0;
+    for (const pools of spaces.values()) {
+      for (const pool of Object.values(pools)) {
+        activeRooms += pool.rooms.size + (pool.parties?.rooms.size ?? 0);
+        // A viewer can still be reading a replay after the last player left.
+        activePartyConnections += pool.parties?.connections.size ?? 0;
+      }
+    }
     json(response, { ok: true, route: "hong_kong_websocket", direct: true, turnUdp: Boolean(turnKey), roomPassword: true,
       archiveVersionId: spacePathId, spacePathIds, profileIdentity: Boolean(identityKey),
-      dynamicSpaces: Boolean(identityKey), activeRooms: [...spaces.values()].reduce((total, pools) =>
-        total + Object.values(pools).reduce((count, pool) => count + pool.rooms.size, 0), 0) });
+      dynamicSpaces: Boolean(identityKey), activeRooms, activePartyConnections });
   } else if (request.headers.origin && request.headers.origin !== origin && !fromToy) {
     response.writeHead(403).end();
   } else if (request.method === "GET" && (request.url === defaultAvatar ||

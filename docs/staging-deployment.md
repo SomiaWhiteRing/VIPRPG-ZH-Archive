@@ -46,7 +46,7 @@ DefaultSpace=1.1.0
 
 香港中继在首次收到有效的本站签名时创建对应空间的大厅和房间池。访客也由网站签名。每次连接均核对路径和空间编号，新空间无需改环境变量或重启。固定路径继续由 `NETPLAY_SPACE_PATH`、`NETPLAY_NEXT_SPACE_PATH`、`NETPLAY_GYOKURO_V12_PATH` 和 `NETPLAY_EXTRA_SPACE_PATHS` 提供，保留原游戏配置和 Toy 白名单。固定路径不要占用从 1000001 起的自动编号。
 
-`/healthz` 的 `spacePathIds` 只列固定路径，`dynamicSpaces` 表示已启用签名动态空间，`activeRooms` 汇总所有路径和模式的房间数。`/online` 包含本进程已加载的空间。重启会中断房间，更新脚本前检查所有房间池为空。验证动态空间须使用网站下发的完整地址，直接访问未签名的动态路径会返回 404。
+`/healthz` 的 `spacePathIds` 只列固定路径，`dynamicSpaces` 表示已启用签名动态空间，`activeRooms` 汇总所有路径和模式的双人及多人房间数，`activePartyConnections` 包含仍在读取回放的多人连接。`/online` 包含本进程已加载的空间。重启会中断房间，更新脚本前检查这两个值都为 0。旧版若没有后一字段，请另查多人连接。验证动态空间须使用网站下发的完整地址，直接访问未签名的动态路径会返回 404。
 
 联机优选入口 `netplay-staging.viprpg.org` 使用社区 CNAME 和精确的 `/api/netplay/v1/*` Route，由预生产配置生成脚本加入同一个 Worker。使用 Cloudflare 托管的作品可以在预生产网页版游玩地址加 `?netplayEdge=1`，通过该入口以访客身份进入同一房间池。对照测试使用 WebSocket 的实际双端往返时间。
 
