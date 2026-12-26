@@ -1,9 +1,7 @@
-import { useState } from "react";
 import { useLoaderData, type MetaFunction } from "react-router";
 import { LocaleLink as Link } from "@/app/components/ui/locale-link";
 import { translate } from "@/lib/i18n/core";
 import { useMessages } from "@/lib/i18n/react";
-import type { listNetplaySpaces } from "@/app/.server/db/netplay-spaces";
 import { Button, buttonVariants } from "@/app/components/ui/button";
 import { FormField } from "@/app/components/ui/form-field";
 import { Input } from "@/app/components/ui/input";
@@ -20,42 +18,73 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData, error, location,
   return pageMetaDescriptors({ title: [translate(locale, "admin.works.space"), translate(locale, "admin.characterIndex.console")] }, error, locale);
 };
 
-function SpaceForm({ space }: { space?: Awaited<ReturnType<typeof listNetplaySpaces>>[number] }) {
+type Data = Awaited<ReturnType<typeof loader>>;
+type Space = Data["spaces"][number];
+type Server = Data["servers"][number];
+
+function ServerForm({ server }: { server?: Server }) {
+  const t = useMessages();
+  const id = `netplay-server-${server?.id ?? "new"}`;
+  return <RedirectForm action="/api/admin/netplay-spaces" className="grid gap-3" preserveLanguage>
+    <input type="hidden" name="kind" value="server" />
+    {server ? <input type="hidden" name="server_id" value={server.id} /> : null}
+    <FormField controlId={`${id}-name`} label={t("admin.characterList.name")}>
+      <Input id={`${id}-name`} name="name" defaultValue={server?.name} required maxLength={80} />
+    </FormField>
+    <FormField controlId={`${id}-origin`} label={t("admin.netplay.endpoint")}>
+      <Input id={`${id}-origin`} name="origin" type="url" defaultValue={server?.origin} required maxLength={2048} />
+    </FormField>
+    <div><Button type="submit">{server ? t("core.action.save") : t("admin.netplay.create")}</Button></div>
+  </RedirectForm>;
+}
+
+function SpaceForm({ space, servers }: { space?: Space; servers: Server[] }) {
   const t = useMessages();
   const id = `netplay-space-${space?.id ?? "new"}`;
-  const [provider, setProvider] = useState(space?.external_endpoint ? "external" : "cloudflare");
+  const legacy = !space?.server_id && space?.external_endpoint;
   return <RedirectForm action="/api/admin/netplay-spaces" className="grid gap-3" preserveLanguage>
     {space ? <input type="hidden" name="space_id" value={space.id} /> : null}
     <FormField controlId={`${id}-name`} label={t("admin.characterList.name")}>
       <Input id={`${id}-name`} name="name" defaultValue={space?.name} required maxLength={80} />
     </FormField>
-    <FormField controlId={`${id}-provider`} label={t("admin.netplay.hosting")}>
-      <SelectField id={`${id}-provider`} name="provider" value={provider} onValueChange={setProvider}
-        options={[{ value: "cloudflare", label: "Cloudflare" }, { value: "external", label: t("admin.netplay.external") }]} />
+    <FormField controlId={`${id}-server`} label={t("admin.netplay.hosting")}>
+      <SelectField id={`${id}-server`} name="server_id"
+        defaultValue={String(space?.server_id ?? (legacy ? "legacy" : "cloudflare"))}
+        options={[{ value: "cloudflare", label: "Cloudflare" },
+          ...servers.map(server => ({ value: String(server.id), label: server.name })),
+          ...(legacy ? [{ value: "legacy", label: legacy }] : [])]} />
     </FormField>
-    {provider === "external" ? <FormField controlId={`${id}-endpoint`} label={t("admin.netplay.endpoint")}>
-      <Input id={`${id}-endpoint`} name="external_endpoint" type="url" defaultValue={space?.external_endpoint ?? ""}
-        required maxLength={2048} />
-    </FormField> : null}
     <div><Button type="submit">{space ? t("core.action.save") : t("admin.netplay.create")}</Button></div>
   </RedirectForm>;
 }
 
 export default function NetplaySpacesPage() {
   const t = useMessages();
-  const { spaces, canReadMatches } = useLoaderData<typeof loader>();
+  const { spaces, servers, canReadMatches } = useLoaderData<typeof loader>();
   return <main className="grid gap-4">
     <PageHeader compact title={t("admin.works.space")} actions={canReadMatches ? (
       <Link className={buttonVariants({ variant: "outline" })} to="/admin/netplay-spaces/matches">{t("admin.netplay.matches")}</Link>
     ) : null} />
     <RedirectFeedback />
-    <Pane heading={t("admin.netplay.createSpace")}><SpaceForm /></Pane>
+    <div className="grid items-start gap-4 md:grid-cols-2">
+      <Pane heading={t("admin.netplay.createSpace")}><SpaceForm servers={servers} /></Pane>
+      <Pane heading={t("admin.netplay.servers")}>
+        <ServerForm />
+        {servers.map(server => <details key={server.id} className="admin-details mt-4 border-t border-border pt-3">
+          <summary>
+            <span className="font-semibold">{server.name}</span>
+            <span className="mt-0.5 block break-all text-xs text-muted">{server.origin}</span>
+          </summary>
+          <div className="mt-4"><ServerForm server={server} /></div>
+        </details>)}
+      </Pane>
+    </div>
     {spaces.map((space) => <details key={space.id} className="admin-panel admin-details">
       <summary>
         <span className="font-semibold">{space.name}</span>
-        <span className="mt-0.5 block text-xs text-muted">{space.external_endpoint ? t("admin.netplay.external") : "Cloudflare"}</span>
+        <span className="mt-0.5 block text-xs text-muted">{servers.find(server => server.id === space.server_id)?.name ?? space.external_endpoint ?? "Cloudflare"}</span>
       </summary>
-      <div className="mt-4"><SpaceForm space={space} /></div>
+      <div className="mt-4"><SpaceForm space={space} servers={servers} /></div>
     </details>)}
   </main>;
 }

@@ -39,8 +39,8 @@ export async function getWorkNetplayBindings(runtime: AppRuntime, workId: number
 
 export async function listNetplaySpaces(runtime: AppRuntime) {
   const { results } = await runtime.db.prepare(
-    "SELECT id, name, external_endpoint FROM netplay_spaces ORDER BY name, id",
-  ).all<{ id: number; name: string; external_endpoint: string | null }>();
+    "SELECT id, name, server_id, external_endpoint FROM netplay_spaces ORDER BY name, id",
+  ).all<{ id: number; name: string; server_id: number | null; external_endpoint: string | null }>();
   return results;
 }
 
@@ -58,30 +58,59 @@ export async function isCloudflareSpaceReadable(runtime: AppRuntime, spaceId: nu
   ).bind(spaceId, ...access.binds).first();
 }
 
-export async function saveNetplaySpace(runtime: AppRuntime, form: FormData) {
+export async function listNetplayServers(runtime: AppRuntime) {
+  const { results } = await runtime.db.prepare("SELECT id, name, origin FROM netplay_servers ORDER BY name, id")
+    .all<{ id: number; name: string; origin: string }>();
+  return results;
+}
+
+function readName(runtime: AppRuntime, form: FormData) {
   const name = String(form.get("name") ?? "").trim();
   if (!name || name.length > 80) throw new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidName"), undefined, "admin.netplay.invalidName");
-  const provider = form.get("provider");
-  let endpoint: string | null = null;
-  if (provider === "external") {
-    const raw = String(form.get("external_endpoint") ?? "").trim();
-    const url = raw.length <= 2048 && URL.canParse(raw) ? new URL(raw) : null;
-    if (!url || url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      throw new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidEndpoint"), undefined, "admin.netplay.invalidEndpoint");
-    }
-    if (!url.pathname.endsWith("/")) url.pathname += "/";
-    endpoint = url.href;
-  } else if (provider !== "cloudflare") {
-    throw new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidProvider"), undefined, "admin.netplay.invalidProvider");
+  return name;
+}
+
+function invalidServer(runtime: AppRuntime) {
+  return new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidProvider"), undefined, "admin.netplay.invalidProvider");
+}
+
+export async function saveNetplayServer(runtime: AppRuntime, form: FormData) {
+  const name = readName(runtime, form);
+  const raw = String(form.get("origin") ?? "").trim();
+  const url = raw.length <= 2048 && URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.href !== url.origin + url.pathname ||
+      !["/", "/api/netplay/v1", "/api/netplay/v1/"].includes(url.pathname)) {
+    throw new HttpError(400, translate(runtime.uiLocale, "admin.netplay.invalidEndpoint"), undefined, "admin.netplay.invalidEndpoint");
   }
+  const rawId = form.get("server_id");
+  const id = rawId === null ? null : parsePositiveId(String(rawId), undefined, undefined, undefined, "admin.netplay.invalidProvider");
+  const result = id === null
+    ? await runtime.db.prepare("INSERT OR IGNORE INTO netplay_servers(name,origin) VALUES (?,?)").bind(name, url.origin).run()
+    : await runtime.db.prepare("UPDATE OR IGNORE netplay_servers SET name=?,origin=? WHERE id=?").bind(name, url.origin, id).run();
+  if (!result.meta.changes) throw invalidServer(runtime);
+}
+
+export async function saveNetplaySpace(runtime: AppRuntime, form: FormData) {
+  const name = readName(runtime, form);
   const rawId = form.get("space_id");
-  if (rawId === null) {
-    await runtime.db.prepare("INSERT INTO netplay_spaces(name,external_endpoint) VALUES (?,?)")
-      .bind(name, endpoint).run();
+  const id = rawId === null ? null : parsePositiveId(String(rawId), undefined, undefined, undefined, "admin.netplay.invalidSpaceId");
+  const selected = form.get("server_id");
+  if (selected === "legacy" && id !== null) {
+    // An existing custom endpoint can still be renamed without changing its route.
+    const result = await runtime.db.prepare("UPDATE netplay_spaces SET name=? WHERE id=? AND server_id IS NULL AND external_endpoint IS NOT NULL")
+      .bind(name, id).run();
+    if (!result.meta.changes) throw invalidServer(runtime);
+    return;
+  }
+  const server = selected === "cloudflare" ? null : parsePositiveId(String(selected ?? ""), undefined, undefined, undefined, "admin.netplay.invalidProvider");
+  if (server !== null && !await runtime.db.prepare("SELECT 1 FROM netplay_servers WHERE id=?").bind(server).first()) {
+    throw invalidServer(runtime);
+  }
+  if (id === null) {
+    await runtime.db.prepare("INSERT INTO netplay_spaces(name,server_id) VALUES (?,?)").bind(name, server).run();
   } else {
-    const id = parsePositiveId(String(rawId), undefined, undefined, undefined, "admin.netplay.invalidSpaceId");
-    const result = await runtime.db.prepare("UPDATE netplay_spaces SET name=?,external_endpoint=? WHERE id=?")
-      .bind(name, endpoint, id).run();
+    const result = await runtime.db.prepare("UPDATE netplay_spaces SET name=?,server_id=? WHERE id=?")
+      .bind(name, server, id).run();
     if (!result.meta.changes) throw new HttpError(404, translate(runtime.uiLocale, "admin.netplay.notFound"), undefined, "admin.netplay.notFound");
   }
 }

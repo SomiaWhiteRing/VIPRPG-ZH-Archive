@@ -39,10 +39,13 @@ if (!profiles || Array.isArray(profiles) || typeof profiles !== "object" ||
 }
 const profileByPath = new Map(spacePathIds.map(id =>
   [id, roomProfile(profiles[id] ?? (id === gyokuroV12Path || toyPaths.includes(id) ? "gyokuro" : undefined))]));
-const spaces = new Map(spacePathIds.map(id => [id, Object.fromEntries(
-  [["relay"], ["direct"], ["turn", 3478], ["turn443", 443], ["auto"]].map(([mode, turnPort]) =>
-    [mode, { id, mode, turnPort, rooms: new Map(), directory: new Map() }]),
-)]));
+function createPools(id) {
+  return Object.fromEntries(
+    [["relay"], ["direct"], ["turn", 3478], ["turn443", 443], ["auto"]].map(([mode, turnPort]) =>
+      [mode, { id, mode, turnPort, rooms: new Map(), directory: new Map() }]),
+  );
+}
+const spaces = new Map(spacePathIds.map(id => [id, createPools(id)]));
 const toySpaces = new Map([...spaces].filter(([id]) => toyPaths.includes(id)));
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64, perMessageDeflate: false });
 const rtcWss = new WebSocketServer({ noServer: true, maxPayload: 50_000, perMessageDeflate: false });
@@ -61,9 +64,8 @@ function route(request) {
   const match = /^\/api\/netplay\/v1\/([1-9]\d*)\/(?:(direct|turn|turn443|auto)\/)?(?:identity\/([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\/)?(?:rtc\/)?(rooms|[1-9]\d{0,5})$/.exec(url.pathname);
   if (!match) return;
   const [, spacePath, modePool = "relay", payload, signature, target] = match;
-  const pool = spaces.get(Number(spacePath))?.[modePool];
-  if (!pool) return;
-  if (pool.turnPort && !turnKey) return;
+  const pathId = Number(spacePath);
+  if (!Number.isSafeInteger(pathId)) return;
   const guest = url.searchParams.get("guest");
   const guestId = /^[0-9a-f]{4}$/.test(guest ?? "") ? guest : randomBytes(2).toString("hex");
   let identity = {
@@ -78,10 +80,19 @@ function route(request) {
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return;
     const [expires, signedSpacePath, name, avatar, userId, workId, , spaceId, ruleset, source] =
       JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-    if (signedSpacePath !== pool.id || expires <= Date.now()) return;
+    if (signedSpacePath !== pathId || expires <= Date.now()) return;
     if (name) identity = { name, avatar };
     account = { userId, workId, spaceId, ruleset, toy: source === "toy" };
   }
+  // Only fixed paths accept unsigned legacy clients. Check every request,
+  // including after another player has already opened the dynamic lobby.
+  if (!profileByPath.has(pathId)) {
+    if (!Number.isSafeInteger(account?.spaceId) || account.spaceId < 1 ||
+        pathId !== 1_000_000 + account.spaceId || account.toy) return;
+    if (!spaces.has(pathId)) spaces.set(pathId, createPools(pathId));
+  }
+  const pool = spaces.get(pathId)[modePool];
+  if (pool.turnPort && !turnKey) return;
   const agent = request.headers["user-agent"] ?? "";
   const recording = url.searchParams.get("recording");
   return {
@@ -826,7 +837,9 @@ const server = createServer(async (request, response) => {
   const fromToy = request.headers.origin === toyOrigin && toySpaces.size > 0;
   if (request.method === "GET" && request.url === "/healthz") {
     json(response, { ok: true, route: "hong_kong_websocket", direct: true, turnUdp: Boolean(turnKey), roomPassword: true,
-      archiveVersionId: spacePathId, spacePathIds, profileIdentity: Boolean(identityKey) });
+      archiveVersionId: spacePathId, spacePathIds, profileIdentity: Boolean(identityKey),
+      dynamicSpaces: Boolean(identityKey), activeRooms: [...spaces.values()].reduce((total, pools) =>
+        total + Object.values(pools).reduce((count, pool) => count + pool.rooms.size, 0), 0) });
   } else if (request.headers.origin && request.headers.origin !== origin && !fromToy) {
     response.writeHead(403).end();
   } else if (request.method === "GET" && (request.url === defaultAvatar ||

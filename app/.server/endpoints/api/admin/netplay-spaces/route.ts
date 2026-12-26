@@ -1,5 +1,5 @@
 import { requirePermission } from "@/app/.server/auth/authorize";
-import { getCurrentWorkNetplaySlots, saveNetplaySpace, setWorkNetplayBindings, setWorkNetplaySpace } from "@/app/.server/db/netplay-spaces";
+import { getCurrentWorkNetplaySlots, saveNetplayServer, saveNetplaySpace, setWorkNetplayBindings, setWorkNetplaySpace } from "@/app/.server/db/netplay-spaces";
 import { HttpError } from "@/lib/http";
 import { formOrJsonError, redirectWithParams } from "@/app/.server/http/form";
 import { parsePositiveId } from "@/app/.server/http/request";
@@ -10,7 +10,9 @@ export async function POST(runtime: AppRuntime, request: Request) {
   if ("response" in auth) return auth.response;
   const destination = "/admin/netplay-spaces";
   try {
-    await saveNetplaySpace(runtime, await request.formData());
+    const form = await request.formData();
+    if (form.get("kind") === "server") await saveNetplayServer(runtime, form);
+    else await saveNetplaySpace(runtime, form);
     return redirectWithParams(request, destination, {});
   } catch (error) {
     return formOrJsonError(request, destination, "Netplay space update failed", error, runtime.uiLocale);
