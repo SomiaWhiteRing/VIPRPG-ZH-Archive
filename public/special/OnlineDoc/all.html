@@ -1,0 +1,378 @@
+<!doctype html><html class="js" lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>抽签处和赛跑的全部设置 ｜ EasyRPG Kai</title><style>*{box-sizing:border-box}html{background:#000039;color:#fcfcfc;scroll-padding-top:12px}body{max-width:780px;padding:8px 18px 60px;margin:auto;font:16px/1.76 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}header{font-size:15px;margin-top:3px;padding-bottom:7px;border-bottom:1px solid #9fa4cb;color:#b9daff}header nav{display:inline}a,.how span,summary:before{color:#7bff91}a{text-underline-offset:3px}a:hover,summary:hover .line{color:#ffde7c}a:focus-visible,summary:focus-visible{outline:2px solid #ffe680}h1{color:#ffff69;font-size:25px;margin:12px 0 0;line-height:1.55}h1:before,h2:before{content:'■';margin-right:.4em}h2{border-top:1px solid #8a93bc;color:#ff9e9e;font-size:21px;padding-top:12px;margin:32px 0 15px}h3{font-size:18px;color:#ffbe72;margin:24px 0 7px}h3:before{content:'▼ '}p{margin:12px 0}h1+p{font-size:14px;color:#b7d9ff;margin-top:0}p strong,.new,.index b{color:#fffb64}.index{padding:9px 16px 11px;background:#000;display:table;border:1px solid #b1b5d4;line-height:1.65;margin:18px 0}.index b{display:block;color:#78cfff;margin-bottom:3px}.index ul{list-style:none;padding:0;margin:0}.index li:before{content:'■ ';color:#ff9393}.memo,.how{color:#94dbff;font-size:.95em}.sub,.eventname{color:#ffbf7f;margin-bottom:0;font-weight:bold}.eventname{color:#ffacbd}.how{margin:2px 0 3px}.event{background:#040405;border:1px solid #aeb3cc;padding:8px 10px;color:#f8f8ff;margin:3px 0 14px;line-height:1.62;font-size:15px}.plain,summary{padding-left:1.2em;position:relative;overflow-wrap:anywhere;list-style:none}.line{display:inline-block;vertical-align:top;max-width:100%;padding-left:var(--d);white-space:pre-wrap}summary{cursor:pointer}summary::-webkit-details-marker{display:none}summary:before{content:'■';font-size:13px;position:absolute;left:1px;top:2px}details[open] summary:before{color:yellow}summary:hover{background:#222451}small{color:#7eefff;font-size:14px;display:inline-block;margin-left:12px}.branch{color:#ffbbda}.comment{color:#adffbe}.label{color:#8fceff}.old{color:#b0b0bb}.setting{background:#e5e3df;color:#111;max-width:520px;padding:8px 13px;border:2px outset #ddd;margin:4px 0 8px 1.25em}.setting b{color:#132983}.setting pre{background:#fff;color:#111;border:1px inset #bbb;margin:3px 0}.scroll{max-width:100%;overflow-x:auto;margin:8px 0 14px}table{border-collapse:collapse;line-height:1.6;background:#090940;font-size:15px}th,td{border:1px solid #a7aed4;padding:4px 10px;text-align:left}th{background:#242665;color:#ffff9f}td:first-child{color:#b6e3ff}code,pre{font:1em/1.6 Consolas,"Microsoft YaHei",monospace;color:#fffa99;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#040405;border:1px solid #9aa8cc;padding:6px 12px}.copy{user-select:all;cursor:text}img{max-width:100%;display:block;height:auto;margin:10px 0}footer{margin:24px 0;border-top:1px solid #7283ae;padding:10px 0}.page+ .page{margin-top:42px}.js .page{display:none;margin-top:0}.js .page.current{display:block}header a[aria-current]{color:#fffb82;text-decoration:none}ul{padding-left:22px}@media(max-width:600px){body{padding:6px 11px;font-size:16px}header nav{display:block}h1{font-size:21px}h2{font-size:19px}.event{font-size:14px;padding:6px 4px}small{display:block;margin-left:1em}td,th{padding:4px 6px}table{font-size:14px}}@media print{body,html{background:white;max-width:none}body *{color:black!important;background:white!important}header,footer,.how,.index,.setting,summary:before{display:none}.page{break-before:page}.event,.scroll,table{overflow:visible}img,tr,summary{break-inside:avoid}h2,h3,.sub{break-after:avoid}.new{font-weight:bold;text-decoration:underline}.old{color:#666!important}}article[data-page=ref] .index{columns:2;display:block;max-width:620px;column-gap:25px}article[data-page=ref] .index b{column-span:all}article[data-page=ref] td code{overflow-wrap:normal;word-break:normal}article[data-page=ref] .return{text-align:right;font-size:.92em;margin:20px 0 0}.return+h2{margin-top:5px}@media(max-width:580px){article[data-page=ref] .index{columns:1}article[data-page=ref] td code{overflow-wrap:anywhere}article[data-page=ref] td:first-child{min-width:7em}}</style><body><header>EasyRPG Kai　／　联机事件　<nav><a href="/special/OnlineDoc/draw">两人抽签</a>　<a href="/special/OnlineDoc/race">两人赛跑</a>　<a aria-current="page" href="/special/OnlineDoc/all">全部事件</a>　<a href="/special/OnlineDoc/how">指令的设置</a>　<a href="/special/OnlineDoc/ref">接口参考</a>　<a href="/special/OnlineDoc/netplay.zip" download>下载 ZIP</a></nav></header><article class="page current" data-page="all"><h1 id="all">抽签处和赛跑的全部设置</h1>
+<p>RPG Maker 2000／2003　事件执行内容　【<a href="/special/OnlineDoc/draw">抽签处的做法</a>】　【<a href="/special/OnlineDoc/race">赛跑的做法</a>】</p>
+<nav class="index"><b>快捷目录</b><ul>
+<li><a href="/special/OnlineDoc/all#all-两人共用的公共事件">公共事件「进房」「抽签」</a></li>
+<li><a href="/special/OnlineDoc/all#all-抽签处的地图事件">地图事件「抽签处」</a></li>
+<li><a href="/special/OnlineDoc/all#all-赛跑用的地图事件">地图事件「裁判」「跑步」</a></li>
+<li><a href="/special/OnlineDoc/all#all-变量一览">变量一览</a></li>
+</ul></nav>
+<p>双击 ◆ 选指令。遇到「注释」，只把从 @ 开始的那一行填进去。<br>
+「分歧结束」由编辑器加上。在哪个 ◆ 上双击，可以看<a href="/special/OnlineDoc/how#how-条件分歧">条件分歧的设置</a>。</p>
+<h2 id="all-两人共用的公共事件">两人共用的公共事件</h2>
+<h3 id="all-0001进房">0001 进房</h3>
+<p>数据库 → 公共事件 → 0001。触发条件选「被调用时」。<br>
+「按键输入处理」只勾取消键，去掉「等待按键输入」的勾。</p>
+<p class="how"><span>■</span> 点绿色方块看这条指令怎么填。</p><div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0002 房间状态] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0002 房间状态　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0003 可以联机] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0003 可以联机　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay available 3</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay available 3</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0003 可以联机] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0003 可以联机]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　请用联机版网页进入。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">请用联机版网页进入。</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆显示文章　请输入房号。等人时按取消键退出。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">请输入房号。等人时按取消键退出。</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆数值输入处理　4 位，存入 [0001 房号]</span></summary><div class="setting"><b>第 1 页　数值输入处理</b><br>4 位，存入 [0001 房号]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0001 房号] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0001 房号]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay open 1</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay open 1</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line label">◆标签设置　1</span></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 1</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆等待　0.0 秒</span></summary><div class="setting"><b>第 2 页　等待</b><br>时间 → 0.0 秒</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay state 2</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay state 2</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0002 房间状态] 小于等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　小于等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　没能进入房间。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">没能进入房间。</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0002 房间状态] 小于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　小于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆按键输入处理　[0006 等人时的按键]　（只选取消，不等待）</span></summary><div class="setting"><b>第 3 页　按键输入处理</b><br>存入 [0006 等人时的按键]。只勾取消键，去掉「等待按键输入」的勾。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0006 等人时的按键] 等于 6</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0006 等人时的按键]　等于　常数 6。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆跳转到标签　1</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:0em" class="line ">◆</span></div></div><h3 id="all-0002抽签">0002 抽签</h3>
+<p>数据库 → 公共事件 → 0002。触发条件选「被调用时」。</p>
+<div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0004 签号] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0004 签号　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0002 房间状态] 等于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　等于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0004 签号] 代入 随机数 1～99</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0004 签号　操作 → 代入　操作数 → 随机数 1～99</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay send 4</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay send 4</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0002 房间状态] 等于 4</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　等于　常数 4。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆标签设置　2</span></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 2</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆等待　0.0 秒</span></summary><div class="setting"><b>第 2 页　等待</b><br>时间 → 0.0 秒</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay state 2</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay state 2</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0002 房间状态] 不等于 4</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　不等于　常数 4。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay receive 4 5</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay receive 4 5</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0005 收到签号] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0005 收到签号]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line label">◆跳转到标签　2</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 2</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:0em" class="line ">◆</span></div></div><p><a href="/special/OnlineDoc/all">▲ 回到页首</a></p>
+<h2 id="all-抽签处的地图事件">抽签处的地图事件</h2>
+<p class="eventname">■ 地图事件「抽签处」</p>
+<p class="sub">▼ 第 1 页<br>
+出现条件留空。按确定键触发。与普通角色同层。移动类型固定。选一张人物图。</p>
+<div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆调用事件　公共事件 [0001 进房]</span></summary><div class="setting"><b>第 3 页　调用事件</b><br>选择公共事件，再选 [0001 进房]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0002 房间状态] 小于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　小于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆调用事件　公共事件 [0002 抽签]</span></summary><div class="setting"><b>第 3 页　调用事件</b><br>选择公共事件，再选 [0002 抽签]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0004 签号] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0004 签号]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆显示文章　这次抽到的是第 \V[4] 号。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">这次抽到的是第 \V[4] 号。</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<div class="plain"><span style="--d:0em" class="line ">◆</span></div></div><p><a href="/special/OnlineDoc/all">▲ 回到页首</a></p>
+<h2 id="all-赛跑用的地图事件">赛跑用的地图事件</h2>
+<p><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NDQiIGhlaWdodD0iNDM2IiB2aWV3Qm94PSIwIDAgNTQ0IDQzNiIgZm9udC1mYW1pbHk9Ik1pY3Jvc29mdCBZYUhlaSwgTm90byBTYW5zIENKSyBTQywgc2Fucy1zZXJpZiI+Cjx0aXRsZT7otZvot5HlnLDlm74gMjAgw5cgMTUg5qC8PC90aXRsZT4KPGRlZnM+PHBhdHRlcm4gaWQ9ImciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSIjODZjNTY0Ii8+PHBhdGggZD0iTTQgN2gzdjNoM20xMiAxM2g0di0zIiBmaWxsPSJub25lIiBzdHJva2U9IiM2ZGFjNTkiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik0xNyAzaDRtLTcgMTJoM00zIDI2aDMiIHN0cm9rZT0iI2IzZGQ3NyIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9wYXR0ZXJuPjwvZGVmcz48cmVjdCB4PSIwIiB5PSIwIiB3aWR0aD0iNTQ0IiBoZWlnaHQ9IjQzNiIgZmlsbD0iIzEwMTgzMSIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMzQiIHdpZHRoPSI0ODAiIGhlaWdodD0iMzYwIiBmaWxsPSJ1cmwoI2cpIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIzNCIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSI1OCIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSI4MiIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIxMDYiIHdpZHRoPSI0ODEiIGhlaWdodD0iMSIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMTMwIiB3aWR0aD0iNDgxIiBoZWlnaHQ9IjEiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIiIHk9IjE1NCIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIxNzgiIHdpZHRoPSI0ODEiIGhlaWdodD0iMSIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMjAyIiB3aWR0aD0iNDgxIiBoZWlnaHQ9IjEiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIiIHk9IjIyNiIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIyNTAiIHdpZHRoPSI0ODEiIGhlaWdodD0iMSIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMjc0IiB3aWR0aD0iNDgxIiBoZWlnaHQ9IjEiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIiIHk9IjI5OCIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIzMjIiIHdpZHRoPSI0ODEiIGhlaWdodD0iMSIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMzQ2IiB3aWR0aD0iNDgxIiBoZWlnaHQ9IjEiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIiIHk9IjM3MCIgd2lkdGg9IjQ4MSIgaGVpZ2h0PSIxIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjMyIiB5PSIzOTQiIHdpZHRoPSI0ODEiIGhlaWdodD0iMSIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzMiIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSI0NCIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjA8L3RleHQ+PHRleHQgeD0iMTYiIHk9IjUxIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4wPC90ZXh0Pjx0ZXh0IHg9IjE2IiB5PSI3NSIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTwvdGV4dD48dGV4dCB4PSIxNiIgeT0iOTkiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjI8L3RleHQ+PHRleHQgeD0iMTYiIHk9IjEyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MzwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMTQ3IiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmYTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj40PC90ZXh0Pjx0ZXh0IHg9IjE2IiB5PSIxNzEiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjU8L3RleHQ+PHRleHQgeD0iMTYiIHk9IjE5NSIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+NjwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMjE5IiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj43PC90ZXh0Pjx0ZXh0IHg9IjE2IiB5PSIyNDMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmZhOTkiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjg8L3RleHQ+PHRleHQgeD0iMTYiIHk9IjI2NyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+OTwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMjkxIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xMDwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMzE1IiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmYTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xMTwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMzM5IiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmYTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xMjwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMzYzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xMzwvdGV4dD48dGV4dCB4PSIxNiIgeT0iMzg3IiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xNDwvdGV4dD48cmVjdCB4PSI1NiIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSI2OCIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjE8L3RleHQ+PHJlY3QgeD0iODAiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iOTIiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4yPC90ZXh0PjxyZWN0IHg9IjEwNCIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSIxMTYiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmYTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4zPC90ZXh0PjxyZWN0IHg9IjEwNCIgeT0iMTMwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMTA0IiB5PSIyMjYiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIxMjgiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMTQwIiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+NDwvdGV4dD48cmVjdCB4PSIxMjgiIHk9IjEzMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjEyOCIgeT0iMjI2IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMTUyIiB5PSIzNCIgd2lkdGg9IjEiIGhlaWdodD0iMzYwIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjE2NCIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjU8L3RleHQ+PHJlY3QgeD0iMTUyIiB5PSIxMzAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIxNTIiIHk9IjIyNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjE3NiIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSIxODgiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj42PC90ZXh0PjxyZWN0IHg9IjE3NiIgeT0iMTMwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMTc2IiB5PSIyMjYiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIyMDAiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMjEyIiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+NzwvdGV4dD48cmVjdCB4PSIyMDAiIHk9IjEzMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjIwMCIgeT0iMjI2IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMjI0IiB5PSIzNCIgd2lkdGg9IjEiIGhlaWdodD0iMzYwIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjIzNiIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjg8L3RleHQ+PHJlY3QgeD0iMjI0IiB5PSIxMzAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIyMjQiIHk9IjIyNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjI0OCIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSIyNjAiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmYTk5IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj45PC90ZXh0PjxyZWN0IHg9IjI0OCIgeT0iMTMwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMjQ4IiB5PSIyMjYiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIyNzIiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMjg0IiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTA8L3RleHQ+PHJlY3QgeD0iMjcyIiB5PSIxMzAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIyNzIiIHk9IjIyNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjI5NiIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSIzMDgiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xMTwvdGV4dD48cmVjdCB4PSIyOTYiIHk9IjEzMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjI5NiIgeT0iMjI2IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIwIiB5PSIzNCIgd2lkdGg9IjEiIGhlaWdodD0iMzYwIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjMzMiIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjEyPC90ZXh0PjxyZWN0IHg9IjMyMCIgeT0iMTMwIiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNlN2M2OGIiIHN0cm9rZT0iI2I5OTk2MyIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIwIiB5PSIyMjYiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzNDQiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMzU2IiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZmE5OSIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTM8L3RleHQ+PHJlY3QgeD0iMzQ0IiB5PSIxMzAiIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgZmlsbD0iI2U3YzY4YiIgc3Ryb2tlPSIjYjk5OTYzIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzNDQiIHk9IjIyNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSIjZTdjNjhiIiBzdHJva2U9IiNiOTk5NjMiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjM2OCIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSIzODAiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xNDwvdGV4dD48cmVjdCB4PSIzOTIiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iNDA0IiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTU8L3RleHQ+PHJlY3QgeD0iNDE2IiB5PSIzNCIgd2lkdGg9IjEiIGhlaWdodD0iMzYwIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjQyOCIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjE2PC90ZXh0PjxyZWN0IHg9IjQ0MCIgeT0iMzQiIHdpZHRoPSIxIiBoZWlnaHQ9IjM2MCIgZmlsbD0iIzY5OTc0ZiIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48dGV4dCB4PSI0NTIiIHk9IjIzIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj4xNzwvdGV4dD48cmVjdCB4PSI0NjQiIHk9IjM0IiB3aWR0aD0iMSIgaGVpZ2h0PSIzNjAiIGZpbGw9IiM2OTk3NGYiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iNDc2IiB5PSIyMyIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+MTg8L3RleHQ+PHJlY3QgeD0iNDg4IiB5PSIzNCIgd2lkdGg9IjEiIGhlaWdodD0iMzYwIiBmaWxsPSIjNjk5NzRmIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjUwMCIgeT0iMjMiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiPjE5PC90ZXh0Pgo8cmVjdCB4PSIxMDQiIHk9IjEzMCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhOTkiIHN0cm9rZS13aWR0aD0iMiIvPgo8ZyBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwNSAxMjkpIHNjYWxlKDIpIj48cGF0aCBmaWxsPSIjMjExZDM1IiBkPSJNMyAwaDF2MWgtMXpNNCAwaDF2MWgtMXpNNSAwaDF2MWgtMXpNNiAwaDF2MWgtMXpNNyAwaDF2MWgtMXpNMiAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNMSAyaDF2MWgtMXpNOSAyaDF2MWgtMXpNMSAzaDF2MWgtMXpNOSAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMyA0aDF2MWgtMXpNNSA0aDF2MWgtMXpNNyA0aDF2MWgtMXpNOSA0aDF2MWgtMXpNMSA1aDF2MWgtMXpNNCA1aDF2MWgtMXpNNyA1aDF2MWgtMXpNOSA1aDF2MWgtMXpNMiA2aDF2MWgtMXpNOCA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMiA3aDF2MWgtMXpNOCA3aDF2MWgtMXpNOSA3aDF2MWgtMXpNMSA4aDF2MWgtMXpNOSA4aDF2MWgtMXpNMSA5aDF2MWgtMXpNMyA5aDF2MWgtMXpNNyA5aDF2MWgtMXpNOSA5aDF2MWgtMXpNMiAxMGgxdjFoLTF6TTMgMTBoMXYxaC0xek00IDEwaDF2MWgtMXpNNSAxMGgxdjFoLTF6TTYgMTBoMXYxaC0xek03IDEwaDF2MWgtMXpNOCAxMGgxdjFoLTF6TTIgMTFoMXYxaC0xek01IDExaDF2MWgtMXpNOCAxMWgxdjFoLTF6TTIgMTJoMXYxaC0xek0zIDEyaDF2MWgtMXpNNCAxMmgxdjFoLTF6TTYgMTJoMXYxaC0xek03IDEyaDF2MWgtMXpNOCAxMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzhiNDUzMSIgZD0iTTMgMWgxdjFoLTF6TTQgMWgxdjFoLTF6TTUgMWgxdjFoLTF6TTYgMWgxdjFoLTF6TTcgMWgxdjFoLTF6TTIgMmgxdjFoLTF6TTMgMmgxdjFoLTF6TTQgMmgxdjFoLTF6TTggMmgxdjFoLTF6TTIgM2gxdjFoLTF6TTMgM2gxdjFoLTF6TTQgM2gxdjFoLTF6TTUgM2gxdjFoLTF6TTYgM2gxdjFoLTF6TTcgM2gxdjFoLTF6TTggM2gxdjFoLTF6TTIgNGgxdjFoLTF6TTggNGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2Y2YWE1OSIgZD0iTTUgMmgxdjFoLTF6TTYgMmgxdjFoLTF6TTcgMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZGE5ZCIgZD0iTTQgNGgxdjFoLTF6TTYgNGgxdjFoLTF6TTIgNWgxdjFoLTF6TTMgNWgxdjFoLTF6TTUgNWgxdjFoLTF6TTYgNWgxdjFoLTF6TTggNWgxdjFoLTF6TTMgNmgxdjFoLTF6TTQgNmgxdjFoLTF6TTUgNmgxdjFoLTF6TTYgNmgxdjFoLTF6TTcgNmgxdjFoLTF6TTIgOGgxdjFoLTF6TTggOGgxdjFoLTF6TTIgOWgxdjFoLTF6TTggOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2NmM2U0MSIgZD0iTTMgN2gxdjFoLTF6TTQgN2gxdjFoLTF6TTYgN2gxdjFoLTF6TTcgN2gxdjFoLTF6TTMgOGgxdjFoLTF6TTQgOGgxdjFoLTF6TTYgOGgxdjFoLTF6TTcgOGgxdjFoLTF6TTQgOWgxdjFoLTF6TTUgOWgxdjFoLTF6TTYgOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZmVkMiIgZD0iTTUgN2gxdjFoLTF6TTUgOGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzMzM2U2ZCIgZD0iTTMgMTFoMXYxaC0xek00IDExaDF2MWgtMXpNNiAxMWgxdjFoLTF6TTcgMTFoMXYxaC0xeiIvPjwvZz48cmVjdCB4PSIxMDQiIHk9IjIyNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhOTkiIHN0cm9rZS13aWR0aD0iMiIvPgo8ZyBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDEwNSAyMjUpIHNjYWxlKDIpIj48cGF0aCBmaWxsPSIjMjExZDM1IiBkPSJNMyAwaDF2MWgtMXpNNCAwaDF2MWgtMXpNNSAwaDF2MWgtMXpNNiAwaDF2MWgtMXpNNyAwaDF2MWgtMXpNMiAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNMSAyaDF2MWgtMXpNOSAyaDF2MWgtMXpNMSAzaDF2MWgtMXpNOSAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMyA0aDF2MWgtMXpNNSA0aDF2MWgtMXpNNyA0aDF2MWgtMXpNOSA0aDF2MWgtMXpNMSA1aDF2MWgtMXpNNCA1aDF2MWgtMXpNNyA1aDF2MWgtMXpNOSA1aDF2MWgtMXpNMiA2aDF2MWgtMXpNOCA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMiA3aDF2MWgtMXpNOCA3aDF2MWgtMXpNOSA3aDF2MWgtMXpNMSA4aDF2MWgtMXpNOSA4aDF2MWgtMXpNMSA5aDF2MWgtMXpNMyA5aDF2MWgtMXpNNyA5aDF2MWgtMXpNOSA5aDF2MWgtMXpNMiAxMGgxdjFoLTF6TTMgMTBoMXYxaC0xek00IDEwaDF2MWgtMXpNNSAxMGgxdjFoLTF6TTYgMTBoMXYxaC0xek03IDEwaDF2MWgtMXpNOCAxMGgxdjFoLTF6TTIgMTFoMXYxaC0xek01IDExaDF2MWgtMXpNOCAxMWgxdjFoLTF6TTIgMTJoMXYxaC0xek0zIDEyaDF2MWgtMXpNNCAxMmgxdjFoLTF6TTYgMTJoMXYxaC0xek03IDEyaDF2MWgtMXpNOCAxMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzhiNDUzMSIgZD0iTTMgMWgxdjFoLTF6TTQgMWgxdjFoLTF6TTUgMWgxdjFoLTF6TTYgMWgxdjFoLTF6TTcgMWgxdjFoLTF6TTIgMmgxdjFoLTF6TTMgMmgxdjFoLTF6TTQgMmgxdjFoLTF6TTggMmgxdjFoLTF6TTIgM2gxdjFoLTF6TTMgM2gxdjFoLTF6TTQgM2gxdjFoLTF6TTUgM2gxdjFoLTF6TTYgM2gxdjFoLTF6TTcgM2gxdjFoLTF6TTggM2gxdjFoLTF6TTIgNGgxdjFoLTF6TTggNGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2Y2YWE1OSIgZD0iTTUgMmgxdjFoLTF6TTYgMmgxdjFoLTF6TTcgMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZGE5ZCIgZD0iTTQgNGgxdjFoLTF6TTYgNGgxdjFoLTF6TTIgNWgxdjFoLTF6TTMgNWgxdjFoLTF6TTUgNWgxdjFoLTF6TTYgNWgxdjFoLTF6TTggNWgxdjFoLTF6TTMgNmgxdjFoLTF6TTQgNmgxdjFoLTF6TTUgNmgxdjFoLTF6TTYgNmgxdjFoLTF6TTcgNmgxdjFoLTF6TTIgOGgxdjFoLTF6TTggOGgxdjFoLTF6TTIgOWgxdjFoLTF6TTggOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzMxNTljZSIgZD0iTTMgN2gxdjFoLTF6TTQgN2gxdjFoLTF6TTYgN2gxdjFoLTF6TTcgN2gxdjFoLTF6TTMgOGgxdjFoLTF6TTQgOGgxdjFoLTF6TTYgOGgxdjFoLTF6TTcgOGgxdjFoLTF6TTQgOWgxdjFoLTF6TTUgOWgxdjFoLTF6TTYgOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZmVkMiIgZD0iTTUgN2gxdjFoLTF6TTUgOGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzMzM2U2ZCIgZD0iTTMgMTFoMXYxaC0xek00IDExaDF2MWgtMXpNNiAxMWgxdjFoLTF6TTcgMTFoMXYxaC0xeiIvPjwvZz48cmVjdCB4PSIyNDgiIHk9IjI5OCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhOTkiIHN0cm9rZS13aWR0aD0iMiIvPgo8ZyBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI0OSAyOTcpIHNjYWxlKDIpIj48cGF0aCBmaWxsPSIjMjExZDM1IiBkPSJNMyAwaDF2MWgtMXpNNCAwaDF2MWgtMXpNNSAwaDF2MWgtMXpNNiAwaDF2MWgtMXpNNyAwaDF2MWgtMXpNMiAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNMSAyaDF2MWgtMXpNOSAyaDF2MWgtMXpNMSAzaDF2MWgtMXpNOSAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMyA0aDF2MWgtMXpNNSA0aDF2MWgtMXpNNyA0aDF2MWgtMXpNOSA0aDF2MWgtMXpNMSA1aDF2MWgtMXpNNCA1aDF2MWgtMXpNNyA1aDF2MWgtMXpNOSA1aDF2MWgtMXpNMiA2aDF2MWgtMXpNOCA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMiA3aDF2MWgtMXpNOCA3aDF2MWgtMXpNOSA3aDF2MWgtMXpNMSA4aDF2MWgtMXpNOSA4aDF2MWgtMXpNMSA5aDF2MWgtMXpNMyA5aDF2MWgtMXpNNyA5aDF2MWgtMXpNOSA5aDF2MWgtMXpNMiAxMGgxdjFoLTF6TTMgMTBoMXYxaC0xek00IDEwaDF2MWgtMXpNNSAxMGgxdjFoLTF6TTYgMTBoMXYxaC0xek03IDEwaDF2MWgtMXpNOCAxMGgxdjFoLTF6TTIgMTFoMXYxaC0xek01IDExaDF2MWgtMXpNOCAxMWgxdjFoLTF6TTIgMTJoMXYxaC0xek0zIDEyaDF2MWgtMXpNNCAxMmgxdjFoLTF6TTYgMTJoMXYxaC0xek03IDEyaDF2MWgtMXpNOCAxMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzhiNDUzMSIgZD0iTTMgMWgxdjFoLTF6TTQgMWgxdjFoLTF6TTUgMWgxdjFoLTF6TTYgMWgxdjFoLTF6TTcgMWgxdjFoLTF6TTIgMmgxdjFoLTF6TTMgMmgxdjFoLTF6TTQgMmgxdjFoLTF6TTggMmgxdjFoLTF6TTIgM2gxdjFoLTF6TTMgM2gxdjFoLTF6TTQgM2gxdjFoLTF6TTUgM2gxdjFoLTF6TTYgM2gxdjFoLTF6TTcgM2gxdjFoLTF6TTggM2gxdjFoLTF6TTIgNGgxdjFoLTF6TTggNGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2Y2YWE1OSIgZD0iTTUgMmgxdjFoLTF6TTYgMmgxdjFoLTF6TTcgMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZGE5ZCIgZD0iTTQgNGgxdjFoLTF6TTYgNGgxdjFoLTF6TTIgNWgxdjFoLTF6TTMgNWgxdjFoLTF6TTUgNWgxdjFoLTF6TTYgNWgxdjFoLTF6TTggNWgxdjFoLTF6TTMgNmgxdjFoLTF6TTQgNmgxdjFoLTF6TTUgNmgxdjFoLTF6TTYgNmgxdjFoLTF6TTcgNmgxdjFoLTF6TTIgOGgxdjFoLTF6TTggOGgxdjFoLTF6TTIgOWgxdjFoLTF6TTggOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzI3Nzg0NyIgZD0iTTMgN2gxdjFoLTF6TTQgN2gxdjFoLTF6TTYgN2gxdjFoLTF6TTcgN2gxdjFoLTF6TTMgOGgxdjFoLTF6TTQgOGgxdjFoLTF6TTYgOGgxdjFoLTF6TTcgOGgxdjFoLTF6TTQgOWgxdjFoLTF6TTUgOWgxdjFoLTF6TTYgOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZmVkMiIgZD0iTTUgN2gxdjFoLTF6TTUgOGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzMzM2U2ZCIgZD0iTTMgMTFoMXYxaC0xek00IDExaDF2MWgtMXpNNiAxMWgxdjFoLTF6TTcgMTFoMXYxaC0xeiIvPjwvZz48cmVjdCB4PSIyNDgiIHk9IjMyMiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhOTkiIHN0cm9rZS13aWR0aD0iMiIvPgo8ZyBzaGFwZS1yZW5kZXJpbmc9ImNyaXNwRWRnZXMiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDI0OSAzMjEpIHNjYWxlKDIpIj48cGF0aCBmaWxsPSIjMjExZDM1IiBkPSJNMyAwaDF2MWgtMXpNNCAwaDF2MWgtMXpNNSAwaDF2MWgtMXpNNiAwaDF2MWgtMXpNNyAwaDF2MWgtMXpNMiAxaDF2MWgtMXpNOCAxaDF2MWgtMXpNMSAyaDF2MWgtMXpNOSAyaDF2MWgtMXpNMSAzaDF2MWgtMXpNOSAzaDF2MWgtMXpNMSA0aDF2MWgtMXpNMyA0aDF2MWgtMXpNNSA0aDF2MWgtMXpNNyA0aDF2MWgtMXpNOSA0aDF2MWgtMXpNMSA1aDF2MWgtMXpNNCA1aDF2MWgtMXpNNyA1aDF2MWgtMXpNOSA1aDF2MWgtMXpNMiA2aDF2MWgtMXpNOCA2aDF2MWgtMXpNMSA3aDF2MWgtMXpNMiA3aDF2MWgtMXpNOCA3aDF2MWgtMXpNOSA3aDF2MWgtMXpNMSA4aDF2MWgtMXpNOSA4aDF2MWgtMXpNMSA5aDF2MWgtMXpNMyA5aDF2MWgtMXpNNyA5aDF2MWgtMXpNOSA5aDF2MWgtMXpNMiAxMGgxdjFoLTF6TTMgMTBoMXYxaC0xek00IDEwaDF2MWgtMXpNNSAxMGgxdjFoLTF6TTYgMTBoMXYxaC0xek03IDEwaDF2MWgtMXpNOCAxMGgxdjFoLTF6TTIgMTFoMXYxaC0xek01IDExaDF2MWgtMXpNOCAxMWgxdjFoLTF6TTIgMTJoMXYxaC0xek0zIDEyaDF2MWgtMXpNNCAxMmgxdjFoLTF6TTYgMTJoMXYxaC0xek03IDEyaDF2MWgtMXpNOCAxMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzhiNDUzMSIgZD0iTTMgMWgxdjFoLTF6TTQgMWgxdjFoLTF6TTUgMWgxdjFoLTF6TTYgMWgxdjFoLTF6TTcgMWgxdjFoLTF6TTIgMmgxdjFoLTF6TTMgMmgxdjFoLTF6TTQgMmgxdjFoLTF6TTggMmgxdjFoLTF6TTIgM2gxdjFoLTF6TTMgM2gxdjFoLTF6TTQgM2gxdjFoLTF6TTUgM2gxdjFoLTF6TTYgM2gxdjFoLTF6TTcgM2gxdjFoLTF6TTggM2gxdjFoLTF6TTIgNGgxdjFoLTF6TTggNGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2Y2YWE1OSIgZD0iTTUgMmgxdjFoLTF6TTYgMmgxdjFoLTF6TTcgMmgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZGE5ZCIgZD0iTTQgNGgxdjFoLTF6TTYgNGgxdjFoLTF6TTIgNWgxdjFoLTF6TTMgNWgxdjFoLTF6TTUgNWgxdjFoLTF6TTYgNWgxdjFoLTF6TTggNWgxdjFoLTF6TTMgNmgxdjFoLTF6TTQgNmgxdjFoLTF6TTUgNmgxdjFoLTF6TTYgNmgxdjFoLTF6TTcgNmgxdjFoLTF6TTIgOGgxdjFoLTF6TTggOGgxdjFoLTF6TTIgOWgxdjFoLTF6TTggOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2IwNjBiNyIgZD0iTTMgN2gxdjFoLTF6TTQgN2gxdjFoLTF6TTYgN2gxdjFoLTF6TTcgN2gxdjFoLTF6TTMgOGgxdjFoLTF6TTQgOGgxdjFoLTF6TTYgOGgxdjFoLTF6TTcgOGgxdjFoLTF6TTQgOWgxdjFoLTF6TTUgOWgxdjFoLTF6TTYgOWgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iI2ZmZmVkMiIgZD0iTTUgN2gxdjFoLTF6TTUgOGgxdjFoLTF6Ii8+PHBhdGggZmlsbD0iIzMzM2U2ZCIgZD0iTTMgMTFoMXYxaC0xek00IDExaDF2MWgtMXpNNiAxMWgxdjFoLTF6TTcgMTFoMXYxaC0xeiIvPjwvZz48cmVjdCB4PSIzNTAiIHk9IjEyOCIgd2lkdGg9IjMiIGhlaWdodD0iMjYiIGZpbGw9IiM1MTM1MjQiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzUzIiB5PSIxMjkiIHdpZHRoPSIxMyIgaGVpZ2h0PSI5IiBmaWxsPSIjZmZlYzY4IiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjM1MyIgeT0iMTI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI1IiBmaWxsPSIjZGMzNDQyIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjM1OSIgeT0iMTM0IiB3aWR0aD0iNyIgaGVpZ2h0PSI1IiBmaWxsPSIjZGMzNDQyIiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjxyZWN0IHg9IjM1MCIgeT0iMjI0IiB3aWR0aD0iMyIgaGVpZ2h0PSIyNiIgZmlsbD0iIzUxMzUyNCIgc3Ryb2tlPSJub25lIiBzdHJva2Utd2lkdGg9IjEiLz48cmVjdCB4PSIzNTMiIHk9IjIyNSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjkiIGZpbGw9IiNmZmVjNjgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzUzIiB5PSIyMjUiIHdpZHRoPSI2IiBoZWlnaHQ9IjUiIGZpbGw9IiNkYzM0NDIiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzU5IiB5PSIyMzAiIHdpZHRoPSI3IiBoZWlnaHQ9IjUiIGZpbGw9IiNkYzM0NDIiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHJlY3QgeD0iMzIiIHk9IjM0IiB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzIyMiIgc3Ryb2tlLXdpZHRoPSIzIi8+PHRleHQgeD0iNDQiIHk9IjUyIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjMTYzMDczIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIj7il4Y8L3RleHQ+PHJlY3QgeD0iNjQiIHk9IjM1IiB3aWR0aD0iNDMiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iNjkiIHk9IjUzIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPui3keatpTwvdGV4dD48cmVjdCB4PSIxMDIiIHk9Ijk3IiB3aWR0aD0iNjAiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMTA3IiB5PSIxMTUiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJzdGFydCI+5LiK6YCJ5omLPC90ZXh0PjxyZWN0IHg9IjEwMiIgeT0iMTkzIiB3aWR0aD0iNjAiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMTA3IiB5PSIyMTEiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJzdGFydCI+5LiL6YCJ5omLPC90ZXh0PjxyZWN0IHg9IjM4MCIgeT0iMTI5IiB3aWR0aD0iNDQiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMzg1IiB5PSIxNDciIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJzdGFydCI+57uI54K5PC90ZXh0PjxyZWN0IHg9IjM4MCIgeT0iMjI1IiB3aWR0aD0iNDQiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMzg1IiB5PSIyNDMiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJzdGFydCI+57uI54K5PC90ZXh0PjxyZWN0IHg9IjI4NCIgeT0iMjk3IiB3aWR0aD0iNDQiIGhlaWdodD0iMjQiIGZpbGw9IiMxMTI1MzgiIHN0cm9rZT0ibm9uZSIgc3Ryb2tlLXdpZHRoPSIxIi8+PHRleHQgeD0iMjg5IiB5PSIzMTUiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI0MDAiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJzdGFydCI+6KOB5YikPC90ZXh0PjxyZWN0IHg9IjI4NCIgeT0iMzI3IiB3aWR0aD0iMTAyIiBoZWlnaHQ9IjI0IiBmaWxsPSIjMTEyNTM4IiBzdHJva2U9Im5vbmUiIHN0cm9rZS13aWR0aD0iMSIvPjx0ZXh0IHg9IjI4OSIgeT0iMzQ1IiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNDAwIiBmaWxsPSIjZmZmIiB0ZXh0LWFuY2hvcj0ic3RhcnQiPumYn+S8jeWIneWni+S9jee9rjwvdGV4dD48dGV4dCB4PSIyNzIiIHk9IjQyMiIgZm9udC1zaXplPSIxNSIgZm9udC13ZWlnaHQ9IjQwMCIgZmlsbD0iI2ZmZiIgdGV4dC1hbmNob3I9Im1pZGRsZSI+5qiq5Z2Q5qCH5LuO5bem5b6A5Y+z5pWw77yM57q15Z2Q5qCH5LuO5LiK5b6A5LiL5pWw44CC5bem5LiK6KeS5pivICgwLCAwKeOAgjwvdGV4dD4KPC9zdmc+DQo=" alt="跑步事件放在左上角，两名选手竖着排，裁判在下面"></p>
+<p>地图大小 20 × 15。四个事件都只用第一页，出现条件留空，移动类型固定。<br>
+上选手放在 (3, 4)，下选手放在 (3, 8)。两人都与普通角色同层，按确定键触发，选不同的人物图，事件执行内容留空。队伍初始位置放在 (9, 12)。</p>
+<h3 id="all-裁判">裁判</h3>
+<p class="sub">▼ 第 1 页　位置 (9, 11)<br>
+按确定键触发，与普通角色同层。选择项的取消处理选第 3 项「离开」。</p>
+<div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆显示选择项　自己练习／两人联机／离开</span><small> ← 取消时选第 3 项</small></summary><div class="setting"><b>第 1 页　显示选择项</b><br>从上到下各填一项。自己练习／两人联机／离开。取消处理选第 3 项。</div></details>
+<div class="plain"><span style="--d:0em" class="line branch">：[自己练习]的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　按左让上面跑，按右让下面跑。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">按左让上面跑，按右让下面跑。</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0009 参赛方式] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0009 参赛方式　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：[两人联机]的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　先到跑上道，后到跑下道。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">先到跑上道，后到跑下道。
+听到哨声后，连按确定键！</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line branch">：　　　　听到哨声后，连按确定键！</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆调用事件　公共事件 [0001 进房]</span></summary><div class="setting"><b>第 3 页　调用事件</b><br>选择公共事件，再选 [0001 进房]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0002 房间状态] 小于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　小于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆调用事件　公共事件 [0002 抽签]</span></summary><div class="setting"><b>第 3 页　调用事件</b><br>选择公共事件，再选 [0002 抽签]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0004 签号] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0004 签号]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0009 参赛方式] 代入 2</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0009 参赛方式　操作 → 代入　操作数 → 常数 2</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：[离开]的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0010 上横] 代入 3</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0010 上横　操作 → 代入　操作数 → 常数 3</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0012 上纵] 代入 4</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0012 上纵　操作 → 代入　操作数 → 常数 4</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆设置事件位置　上选手，变量 [0010 上横]、[0012 上纵]</span></summary><div class="setting"><b>第 2 页　设置事件位置</b><br>对象 → 上选手　位置 → 用变量指定　X → [0010 上横]　Y → [0012 上纵]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0011 下横] 代入 3</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0011 下横　操作 → 代入　操作数 → 常数 3</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0013 下纵] 代入 8</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0013 下纵　操作 → 代入　操作数 → 常数 8</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆设置事件位置　下选手，变量 [0011 下横]、[0013 下纵]</span></summary><div class="setting"><b>第 2 页　设置事件位置</b><br>对象 → 下选手　位置 → 用变量指定　X → [0011 下横]　Y → [0013 下纵]</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0014～0022] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>范围 → 0014～0022　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0009 参赛方式] 等于 2</span><small> ← 从这里开始分练习和联机</small></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0009 参赛方式]　等于　常数 2。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0007 缓冲] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0007 缓冲　操作 → 代入　操作数 → 常数 1</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay seed 4</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay seed 4</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay start 4 4 continue_rng 7 stall_exit finish_sync</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay start 4 4 continue_rng 7 stall_exit finish_sync</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆等待　0.0 秒</span></summary><div class="setting"><b>第 2 页　等待</b><br>时间 → 0.0 秒</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0015 比赛结束] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0015 比赛结束]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line label">◆跳转到标签　9</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 9</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆标签设置　4</span></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 4</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆等待　0.0 秒</span></summary><div class="setting"><b>第 2 页　等待</b><br>时间 → 0.0 秒</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay finish 8</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay finish 8</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0008 核对结果] 等于 1</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0008 核对结果]　等于　常数 1。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line label">◆跳转到标签　7</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 7</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0008 核对结果] 等于 -1</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0008 核对结果]　等于　常数 -1。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line label">◆跳转到标签　9</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 9</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay state 2</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay state 2</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0002 房间状态] 小于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0002 房间状态]　小于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line label">◆跳转到标签　9</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 9</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆跳转到标签　4</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 4</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line label">◆标签设置　3</span></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 3</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆等待　0.0 秒</span></summary><div class="setting"><b>第 2 页　等待</b><br>时间 → 0.0 秒</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0015 比赛结束] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0015 比赛结束]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆跳转到标签　3</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码 → 3</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line label">◆标签设置　7</span><small> ← 宣布胜负</small></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 7</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0009 参赛方式] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0009 参赛方式　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0010 上横] 大于 变量 [0011 下横]</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0010 上横] 大于 变量 [0011 下横]。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　上选手获胜！</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">上选手获胜！</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0011 下横] 大于 变量 [0010 上横]</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0011 下横] 大于 变量 [0010 上横]。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　下选手获胜！</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">下选手获胜！</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0010 上横] 等于 变量 [0011 下横]</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0010 上横] 等于 变量 [0011 下横]。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　平局！</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">平局！</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line label">◆标签设置　9</span></summary><div class="setting"><b>第 3 页　标签设置</b><br>标签号码 → 9</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0009 参赛方式] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0009 参赛方式　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay close</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay close</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆显示文章　比赛中断了。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏填写<pre class="copy">比赛中断了。</pre></div></details>
+<div class="plain"><span style="--d:0em" class="line ">◆</span></div></div><p><a href="/special/OnlineDoc/all">▲ 回到页首</a></p>
+<h3 id="all-跑步">跑步</h3>
+<p class="sub">▼ 第 1 页　位置 (0, 0)<br>
+并行处理，在普通角色下方，图像留空。「哨声」选游戏里的一声短音。「按键输入处理」勾方向键，去掉「等待按键输入」的勾。</p>
+<div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0009 参赛方式] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0009 参赛方式]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0015 比赛结束] 等于 1</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0015 比赛结束]　等于　常数 1。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0009 参赛方式] 等于 2</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0009 参赛方式]　等于　常数 2。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay active 16</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay active 16</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0016 同步中] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0016 同步中]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0014 时间] 加 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0014 时间　操作 → 加　操作数 → 常数 1</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0014 时间] 等于 60</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0014 时间]　等于　常数 60。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆播放音效　哨声</span></summary><div class="setting"><b>第 3 页　播放音效</b><br>挑选一个短音作为哨声。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0014 时间] 小于等于 60</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0014 时间]　小于等于　常数 60。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆中断事件处理</span></summary><div class="setting"><b>第 3 页　中断事件处理</b><br>选中后就会插入这一行。</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0009 参赛方式] 等于 1</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0009 参赛方式]　等于　常数 1。勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0021～0022] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>范围 → 0021～0022　操作 → 代入　操作数 → 常数 0</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆按键输入处理　[0018 方向键]　（只选方向，不等待）</span></summary><div class="setting"><b>第 3 页　按键输入处理</b><br>存入 [0018 方向键]。只勾方向键，去掉「等待按键输入」的勾。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0018 方向键] 等于 2</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0018 方向键]　等于　常数 2。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆变量操作　[0021 上按键] 代入 16</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0021 上按键　操作 → 代入　操作数 → 常数 16</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0018 方向键] 等于 3</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0018 方向键]　等于　常数 3。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆变量操作　[0022 下按键] 代入 16</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0022 下按键　操作 → 代入　操作数 → 常数 16</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：除此以外的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line comment">◆注释　@netplay input 21 22</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay input 21 22</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0021 上按键] 取余 32</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0021 上按键　操作 → 取余　操作数 → 常数 32</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0021 上按键] 大于等于 16</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0021 上按键]　大于等于　常数 16。勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0019 上按住] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0019 上按住]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆变量操作　[0010 上横] 加 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0010 上横　操作 → 加　操作数 → 常数 1</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆设置事件位置　上选手，变量 [0010 上横]、[0012 上纵]</span></summary><div class="setting"><b>第 2 页　设置事件位置</b><br>对象 → 上选手　位置 → 用变量指定　X → [0010 上横]　Y → [0012 上纵]</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0019 上按住] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0019 上按住　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：除此以外的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0019 上按住] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0019 上按住　操作 → 代入　操作数 → 常数 0</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0022 下按键] 取余 32</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0022 下按键　操作 → 取余　操作数 → 常数 32</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0022 下按键] 大于等于 16</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0022 下按键]　大于等于　常数 16。勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0020 下按住] 等于 0</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0020 下按住]　等于　常数 0。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆变量操作　[0011 下横] 加 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0011 下横　操作 → 加　操作数 → 常数 1</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line ">◆设置事件位置　下选手，变量 [0011 下横]、[0013 下纵]</span></summary><div class="setting"><b>第 2 页　设置事件位置</b><br>对象 → 下选手　位置 → 用变量指定　X → [0011 下横]　Y → [0013 下纵]</div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0020 下按住] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0020 下按住　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：除此以外的情况</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0020 下按住] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0020 下按住　操作 → 代入　操作数 → 常数 0</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0010 上横] 大于等于 13</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0010 上横]　大于等于　常数 13。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0015 比赛结束] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0015 比赛结束　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0011 下横] 大于等于 13</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0011 下横]　大于等于　常数 13。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0015 比赛结束] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0015 比赛结束　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0014 时间] 大于等于 660</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0014 时间]　大于等于　常数 660。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆变量操作　[0015 比赛结束] 代入 1</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → 0015 比赛结束　操作 → 代入　操作数 → 常数 1</div></details>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0015 比赛结束] 等于 1</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0015 比赛结束]　等于　常数 1。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line branch">◆条件分歧　变量 [0009 参赛方式] 等于 2</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0009 参赛方式]　等于　常数 2。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:2em" class="line comment">◆注释　@netplay stop 10 11</span></summary><div class="setting"><b>第 3 页　注释</b><br>在第一行填入<pre class="copy">@netplay stop 10 11</pre></div></details>
+<div class="plain"><span style="--d:2em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:1em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:1em" class="line ">◆</span></div>
+<div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div>
+<div class="plain"><span style="--d:0em" class="line ">◆</span></div></div><p><a href="/special/OnlineDoc/all">▲ 回到页首</a></p>
+<h2 id="all-变量一览">变量一览</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>编号</th>
+<th>名称</th>
+<th>用在什么地方</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0001</td>
+<td>房号</td>
+<td>玩家输入的四位数</td>
+</tr>
+<tr>
+<td>0002</td>
+<td>房间状态</td>
+<td>3 是第一位，4 是第二位</td>
+</tr>
+<tr>
+<td>0003</td>
+<td>可以联机</td>
+<td>1 时可以进房</td>
+</tr>
+<tr>
+<td>0004</td>
+<td>签号</td>
+<td>先到的人抽的数。赛跑时也用它给比赛编号</td>
+</tr>
+<tr>
+<td>0005</td>
+<td>收到签号</td>
+<td>第二位收到签号时为 1</td>
+</tr>
+<tr>
+<td>0006</td>
+<td>等人时的按键</td>
+<td>6 时离房</td>
+</tr>
+<tr>
+<td>0007</td>
+<td>缓冲</td>
+<td>开赛前设为 1，预留一帧画面</td>
+</tr>
+<tr>
+<td>0008</td>
+<td>核对结果</td>
+<td>等待为 0，成功为 1，中断为 -1</td>
+</tr>
+<tr>
+<td>0009</td>
+<td>参赛方式</td>
+<td>0 休息，1 练习，2 联机</td>
+</tr>
+<tr>
+<td>0010、0011</td>
+<td>上横、下横</td>
+<td>从 3 开始，加到 13 就到终点</td>
+</tr>
+<tr>
+<td>0012、0013</td>
+<td>上纵、下纵</td>
+<td>上跑道为 4，下跑道为 8</td>
+</tr>
+<tr>
+<td>0014</td>
+<td>时间</td>
+<td>60 响哨，660 结束</td>
+</tr>
+<tr>
+<td>0015</td>
+<td>比赛结束</td>
+<td>有人到达或时间用完时为 1</td>
+</tr>
+<tr>
+<td>0016</td>
+<td>同步中</td>
+<td>联机比赛进行中为 1</td>
+</tr>
+<tr>
+<td>0017</td>
+<td>空</td>
+<td>清零时一起清掉</td>
+</tr>
+<tr>
+<td>0018</td>
+<td>方向键</td>
+<td>练习时，2 是左，3 是右</td>
+</tr>
+<tr>
+<td>0019、0020</td>
+<td>上按住、下按住</td>
+<td>按住为 1，松开为 0</td>
+</tr>
+<tr>
+<td>0021、0022</td>
+<td>上按键、下按键</td>
+<td>两名选手按的键，单独按确定是 16</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="/special/OnlineDoc/all">▲ 回到页首</a>　【<a href="/special/OnlineDoc/how">事件指令的设置方法</a>】　【<a download="EasyRPG.ini" href="data:application/octet-stream;base64,W05ldHBsYXldCkVuYWJsZWQ9MQo=">下载 EasyRPG.ini</a>】</p>
+<footer><a href="/special/OnlineDoc/all">▲ 本篇开头</a>　<a href="/special/OnlineDoc/how">指令的设置 ▶</a></footer></article></body></html>

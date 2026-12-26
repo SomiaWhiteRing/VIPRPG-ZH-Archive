@@ -1,0 +1,148 @@
+<!doctype html><html class="js" lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>由游戏管理的联机传输 ｜ EasyRPG Kai</title><style>*{box-sizing:border-box}html{background:#000039;color:#fcfcfc;scroll-padding-top:12px}body{max-width:780px;padding:8px 18px 60px;margin:auto;font:16px/1.76 "Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif}header{font-size:15px;margin-top:3px;padding-bottom:7px;border-bottom:1px solid #9fa4cb;color:#b9daff}header nav{display:inline}a,.how span,summary:before{color:#7bff91}a{text-underline-offset:3px}a:hover,summary:hover .line{color:#ffde7c}a:focus-visible,summary:focus-visible{outline:2px solid #ffe680}h1{color:#ffff69;font-size:25px;margin:12px 0 0;line-height:1.55}h1:before,h2:before{content:'■';margin-right:.4em}h2{border-top:1px solid #8a93bc;color:#ff9e9e;font-size:21px;padding-top:12px;margin:32px 0 15px}h3{font-size:18px;color:#ffbe72;margin:24px 0 7px}h3:before{content:'▼ '}p{margin:12px 0}h1+p{font-size:14px;color:#b7d9ff;margin-top:0}p strong,.new,.index b{color:#fffb64}.index{padding:9px 16px 11px;background:#000;display:table;border:1px solid #b1b5d4;line-height:1.65;margin:18px 0}.index b{display:block;color:#78cfff;margin-bottom:3px}.index ul{list-style:none;padding:0;margin:0}.index li:before{content:'■ ';color:#ff9393}.memo,.how{color:#94dbff;font-size:.95em}.sub,.eventname{color:#ffbf7f;margin-bottom:0;font-weight:bold}.eventname{color:#ffacbd}.how{margin:2px 0 3px}.event{background:#040405;border:1px solid #aeb3cc;padding:8px 10px;color:#f8f8ff;margin:3px 0 14px;line-height:1.62;font-size:15px}.plain,summary{padding-left:1.2em;position:relative;overflow-wrap:anywhere;list-style:none}.line{display:inline-block;vertical-align:top;max-width:100%;padding-left:var(--d);white-space:pre-wrap}summary{cursor:pointer}summary::-webkit-details-marker{display:none}summary:before{content:'■';font-size:13px;position:absolute;left:1px;top:2px}details[open] summary:before{color:yellow}summary:hover{background:#222451}small{color:#7eefff;font-size:14px;display:inline-block;margin-left:12px}.branch{color:#ffbbda}.comment{color:#adffbe}.label{color:#8fceff}.old{color:#b0b0bb}.setting{background:#e5e3df;color:#111;max-width:520px;padding:8px 13px;border:2px outset #ddd;margin:4px 0 8px 1.25em}.setting b{color:#132983}.setting pre{background:#fff;color:#111;border:1px inset #bbb;margin:3px 0}.scroll{max-width:100%;overflow-x:auto;margin:8px 0 14px}table{border-collapse:collapse;line-height:1.6;background:#090940;font-size:15px}th,td{border:1px solid #a7aed4;padding:4px 10px;text-align:left}th{background:#242665;color:#ffff9f}td:first-child{color:#b6e3ff}code,pre{font:1em/1.6 Consolas,"Microsoft YaHei",monospace;color:#fffa99;overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#040405;border:1px solid #9aa8cc;padding:6px 12px}.copy{user-select:all;cursor:text}img{max-width:100%;display:block;height:auto;margin:10px 0}footer{margin:24px 0;border-top:1px solid #7283ae;padding:10px 0}.page+ .page{margin-top:42px}.js .page{display:none;margin-top:0}.js .page.current{display:block}header a[aria-current]{color:#fffb82;text-decoration:none}ul{padding-left:22px}@media(max-width:600px){body{padding:6px 11px;font-size:16px}header nav{display:block}h1{font-size:21px}h2{font-size:19px}.event{font-size:14px;padding:6px 4px}small{display:block;margin-left:1em}td,th{padding:4px 6px}table{font-size:14px}}@media print{body,html{background:white;max-width:none}body *{color:black!important;background:white!important}header,footer,.how,.index,.setting,summary:before{display:none}.page{break-before:page}.event,.scroll,table{overflow:visible}img,tr,summary{break-inside:avoid}h2,h3,.sub{break-after:avoid}.new{font-weight:bold;text-decoration:underline}.old{color:#666!important}}article[data-page=ref] .index{columns:2;display:block;max-width:620px;column-gap:25px}article[data-page=ref] .index b{column-span:all}article[data-page=ref] td code{overflow-wrap:normal;word-break:normal}article[data-page=ref] .return{text-align:right;font-size:.92em;margin:20px 0 0}.return+h2{margin-top:5px}@media(max-width:580px){article[data-page=ref] .index{columns:1}article[data-page=ref] td code{overflow-wrap:anywhere}article[data-page=ref] td:first-child{min-width:7em}}</style><body><header>EasyRPG Kai　／　联机事件　<nav><a href="/special/OnlineDoc/draw">两人抽签</a>　<a href="/special/OnlineDoc/race">两人赛跑</a>　<a href="/special/OnlineDoc/all">全部事件</a>　<a href="/special/OnlineDoc/how">指令的设置</a>　<a aria-current="page" href="/special/OnlineDoc/ref">接口参考</a>　<a href="/special/OnlineDoc/netplay.zip" download>下载 ZIP</a></nav></header><article class="page current" data-page="ref"><h1 id="ref">由游戏管理的联机传输</h1><nav class="index"><b>快捷目录</b><a href="/special/OnlineDoc/ref#ref-由游戏管理的会话数据">由游戏管理的会话数据</a><br><a href="/special/OnlineDoc/ref#ref-房间指令">房间指令</a><br><a href="/special/OnlineDoc/ref#ref-由游戏控制的画面呈现">由游戏控制的画面呈现</a><br><a href="/special/OnlineDoc/ref#ref-同步地图事件">同步地图事件</a><br><a href="/special/OnlineDoc/ref#ref-实时观战网页版">实时观战（网页版）</a><br><a href="/special/OnlineDoc/ref#ref-Windows局域网和游戏文件">Windows 局域网和游戏文件</a></nav>
+<p>将以下声明放在工程根目录中，与 RPG_RT.ldb 同级。</p>
+<pre class="copy">[Netplay]
+Enabled=1</pre><p>启用联机的工程默认在失去焦点时继续运行。如果明确设置了<code>Pause when focus lost</code>（失去焦点时暂停），仍以该设置为准。</p>
+<p>游戏使用 RPG Maker 的普通注释指令控制房间。查询联机功能是否可用之前，先用普通事件指令将表示可用性的变量初始化为零，这样忽略这些注释的播放器就会执行离线事件流程。</p>
+<h2 id="ref-由游戏管理的会话数据">由游戏管理的会话数据</h2>
+<p>将 <code>resources/netplay/session.js</code> 的一个发行版本随游戏一起纳入游戏仓库（当前 SDK 版本为 2.1.0，会话传输格式版本为 2）。启动时先加载这份文件，再加载工程的适配器。<code>KaiSession(adapter)</code> 提供用于录制、观战输入、终局校验和回滚的辅助方法。每个适配器都提供固定的 <code>id</code>、<code>valid(initialState)</code>、<code>projected(start)</code>、<code>legacy(start)</code>、<code>result(observed)</code> 和 <code>winner(result)</code>。传输层应独立于角色编号、地图、菜单布局、出战配置、版本和计分规则。</p>
+<ul>
+<li>在实时对局开始前调用 <code>begin(initialState)</code>。双方序列化的 JSON 数据及字段顺序必须一致。可选的 <code>start.session</code> 字符串保存 <code>{version:2, game, initialState}</code>，按 UTF-8 编码最多占 4096 字节。外层录像格式仍为 v1。种子、地图和随机数状态仍由引擎管理。</li>
+<li>在最后一个模拟帧中，先调用 <code>finish(result)</code>，再执行 <code>@netplay stop</code>。结果归属于该帧，回滚时也随该帧一起还原。可选的结果字符串保存 <code>{version:2, winner, result}</code>，按 UTF-8 编码最多占 512 字节。胜者编号 0 表示平局，1 和 2 分别指两个席位。<code>terminal[0]</code> 仍为最后一帧的帧号。</li>
+<li>新作品可以使用 <code>@netplay start ID SEED continue_rng BUFFER stall_exit finish_sync</code>和 <code>@netplay stop</code>，无需提供分数或出战配置变量。为了让旧版客户端仍可参与对局，已有作品仍需提供原来的开局参数和两个结果变量。缺少扩展字段时按旧版数据处理，拒绝与扩展数据冲突的旧版投影。只有解码结果为 <code>undefined</code> 才表示失败，因此在适配器允许的情况下，<code>false</code>、<code>0</code> 和 <code>null</code> 都是有效值。没有按参数位置映射的旧版投影时，双方都必须选择使用游戏自定义的结果。使用 <code>matches(data, {frame, result})</code> 比对这些结果。有旧版投影时，双方确认同一对分数，分数高者获胜，同分平局，结果数组由这两个分数组成。输入修复数据与结算结果应分开传输。WebSocket 结算消息的大小上限为 2048 字节，包括前缀和 JSON 转义所占的字节。宿主只转发大小受限的消息包，绝不执行游戏脚本。实时观战和录像回放使用同一个适配器。</li>
+<li>对于可变的模拟数据，每次实时对局、观战或回放都要在第 0 帧之前用 <code>save(value)</code> 初始化。<code>load()</code> 每次读取都会得到一个新的 JSON 值。底层的 <code>rm2k3.netplayState([text])</code>按 UTF-8 编码最多存储 65536 字节，后台线程用于跳转的检查点也遵循这一上限。在旧版引擎上使用 RPG 变量和字符串。界面、网络和 JavaScript 堆中的其余数据都不参与回滚。捕获或还原快照时不会执行额外的游戏逻辑。</li>
+</ul>
+<h2 id="ref-房间指令">房间指令</h2>
+<ul>
+<li><code>@netplay available V</code><br>
+网页宿主提供中继服务时，将变量 V 设为 1，否则设为 0。在末尾加上 <code>local</code> 可让同一事件也支持 Windows 局域网联机。</li>
+<li><code>@netplay open V</code><br>
+按 V 中的房号打开房间。有效房号范围为 1～999999。</li>
+<li><code>@netplay create V</code><br>
+按 V 中的房号创建新房间。房号已被占用时，创建请求会被拒绝。</li>
+<li><code>@netplay join V [T]</code><br>
+加入 V 指定的已有房间，可选用 Maniac 字符串 T 中的密码。占用席位前会先检查是否允许加入。</li>
+<li><code>@netplay rooms T</code><br>
+将最新的房间列表读入 Maniac 字符串 T。每一项都包含数字房号 <code>id</code>、<code>players</code> 数组（每位玩家有 <code>name</code> 和 <code>avatar</code> 字段），以及可选的 <code>locked</code> 标志。</li>
+<li><code>@netplay room_settings T</code><br>
+将最新的房间私有设置读入 Maniac 字符串 T。密码设置为 <code>{enabled, code}</code>。离开房间时用空字符串清除设置。</li>
+<li><code>@netplay password V T</code><br>
+请求房间服务根据 V 的值决定是否要求密码，并使用 Maniac 字符串 T 中的密码。只有当前房主可以修改这项设置。等收到房间设置快照后再更新显示。</li>
+<li><code>@netplay identity T</code><br>
+以包含 <code>name</code> 和 <code>avatar</code> 字段的 JSON 对象读取本机在大厅中的个人资料。</li>
+<li><code>@netplay online V</code><br>
+读取大厅当前的会话数，无法获取时为 -1。请求房间列表时会开始订阅大厅更新。</li>
+<li><code>@netplay stop_directory</code><br>
+离开联机菜单时停止接收大厅更新。</li>
+<li><code>@netplay fade_transfer OUT IN [DELAY]</code><br>
+以帧为单位设置淡出和淡入的时长，以及下一张地图淡入前可选的黑屏等待时间。如果画面已经消失，则直接从等待和淡入开始。</li>
+<li><code>@netplay state V</code><br>
+将连接状态读入 V。0 表示空闲，1 表示连接中，2 表示等待中，3 表示已配对且本机为第一席，4 表示已配对且本机为第二席，-1 表示已断开连接。</li>
+<li><code>@netplay join_result V</code><br>
+读取上一次加入房间失败的原因。0 表示原因未指定，1 表示房间已满，2 表示房间已关闭，3 表示传输不可用，4 表示需要密码，5 表示密码错误。</li>
+<li><code>@netplay seat V</code><br>
+读取本机席位。已配对时为 1 或 2，未配对时为 0。</li>
+<li><code>@netplay send V</code><br>
+已配对时，将 V 的值发送给对方。</li>
+<li><code>@netplay receive V R</code><br>
+取出一条消息，将其值写入 V，并将 R 设为 1。收件箱为空时，只将 R 设为 0。</li>
+<li><code>@netplay close</code><br>
+离开当前房间并丢弃尚未处理的消息。</li>
+</ul>
+<p>V 和 R 是数据库中的变量编号。数值以有符号 32 位整数的形式按顺序传输。游戏可以在自身变量允许的范围内决定取值范围。一方离开后，留下的一方回到等待状态。最后一方离开时，房间关闭。房间服务在比较传输方式期间可以让加入请求保持待处理状态。播放器测量每条线路并采用已确认的选线结果后，才报告已配对状态。</p>
+<h2 id="ref-由游戏控制的画面呈现">由游戏控制的画面呈现</h2>
+<p>启用联机后，Maniac JavaScript 事件可以通过 <code>rm2k3.setNetplayOverlay(draw)</code> 注册绘制回调。回调接收画布、画布宽度、画布高度和当前单调时钟读数（毫秒）。退出联机流程时传入 null。事件和模拟的更新应放在事件指令中。叠加层通常绘制在原生窗口下方，这样 RPG Maker 的数值输入事件就能显示在房间菜单上方。<code>rm2k3.setNetplayOverlay(draw, true)</code> 会分两次绘制。绘制原生窗口之前，回调收到的第五个参数是 <code>false</code>，绘制之后则是 <code>true</code>。结算画面可以在第一次绘制时还原比赛场地的快照，在第二次绘制时压暗画面并画出结算面板。</p>
+<p>在数值输入事件执行前，可以用 <code>rm2k3.setNextNumberInput(value)</code> 指定初始数值。下一个原生数值输入事件会取得该值，将它限制在指定位数能表示的范围内，并且只使用一次。其他数值输入事件仍从零开始。即使没有启用联机，也可以使用这个脚本接口。</p>
+<h3 id="ref-画布方法">画布方法</h3>
+<ul>
+<li><code>fill(x, y, width, height, rgba)</code><br>
+使用打包为 <code>0xRRGGBBAA</code> 的颜色混合绘制矩形。</li>
+<li><code>textWidth(value)</code><br>
+用默认字体测量文本宽度，单位为像素。</li>
+<li><code>text(value, x, y, rgba, scale)</code><br>
+用默认字体绘制文本，缩放倍率为 1 或 2。</li>
+<li><code>picture(file, sx, sy, sw, sh, x, y, w, h, opacity, flip)</code><br>
+按源矩形和目标矩形绘制工程中的图片。源矩形的宽高设为零时使用整张图，翻转参数设为 1 时水平翻转。</li>
+<li><code>capture()</code> 和 <code>restore()</code><br>
+保存当前帧，供叠加层再次用作背景。</li>
+<li><code>avatar(path, x, y, w, h)</code><br>
+网页房间列表提供的头像加载完成后，将其绘制出来。</li>
+<li><code>peerLatency(probe, reset)</code><br>
+读取最近一次与对方通信的往返时间，单位为毫秒。相应参数传入 true 可发起探测或重置。没有测量样本时返回 -1。</li>
+</ul>
+<p><code>rm2k3.netplayTime()</code> 在事件处理期间读取同一个单调时钟。<code>rm2k3.netplayButtons(repeat)</code> 返回刚按下的按键，传入 true 时返回引擎判定为连按的按键。下、左、右、上、确定、取消和 Shift 依次使用第 1～7 位。按下 Escape 的瞬间使用第 8 位，数字键使用第 10～19 位。<code>rm2k3.netplayFade(frames, show)</code> 以指定的时长开始淡入或淡出。省略两个参数可读取状态，0 表示可见，1 表示过渡中，2 表示画面已消失。</p>
+<p>输入时间线沿用最近已知的按键状态，预测缺失的远端输入帧。预测绝不会重复已经确认的单帧事件信号（第 7 位）。实际输入和需要确认时的重演仍保持原有语义。INP1 立即发送每个新输入，并附带确认信息，表明从起始帧起已连续收到对方的输入至哪一帧。经不同线路发送的副本共用一个待发送的确认（ACK）。如果 20 毫秒内没有出站数据包携带该确认，客户端就会单独发送 ACK。最后一次确认丢失、远端因此重试时也一样。</p>
+<p>当两个客户端都声明 <code>routeInputAssist=1</code> 时，支持自动选线的兼容中继可以在保留 WebSocket控制通道的同时，保留已经连通的直连线路，冗余传送输入。从第一次出现至少 100 毫秒的收包间隔算起，若 5 秒内出现 3 次这样的间隔，就会请求通过 UDP 443 端口建立独立的 TURN 关联。仅在发往报告方客户端的方向上，才会将输入历史分散到两个可用的 TURN 关联上传输。WebSocket 仍传送每个数据包。开局和结算都无需等待额外线路就绪。原有的对端探测方式保持不变。诊断分别报告最新已确认输入的 ACK 耗时、各线路首达帧数、收包间隔，以及 RTC 数据从宿主交给工作线程的耗时。</p>
+<p>当一批追赶计算已经耗费两个帧周期时，网页播放器还会在实时模拟的两次更新之间处理完积压的浏览器事件。这一步无需等待下一次屏幕刷新，不会跳过模拟步骤，也不会强制额外绘制。离线输入流仍按正常的播放时间表运行。</p>
+<p>一批计算中本机按键第一次变化时，播放器会标记该变化实际入队的帧。当画面投影推进到这一帧，且实际经过的时间已达到一个游戏更新周期时，播放器可以正常绘制一次，结束这一批计算。剩余时间留到下一次回调。持续按住同一个方向或仅发送用于确认的事件位，都不会触发额外绘制。</p>
+<p>收到新的远端输入历史时，将确认帧号与该数据包中的最新输入帧号相减。差值为正时，它给出了本机至少领先的输入帧数，无需将不同设备的时钟读数相减。领先超过 2 帧后，领先一方每多领先 1 帧就将时钟速率降低 1%，降幅上限为 6%。超过 250 毫秒的样本不影响时钟。这项调整只改变下一次本机更新的执行时间，不会改变帧号或结果。诊断字段 <code>inputPeerBuffered</code> 报告采样所得的差值。</p>
+<p>网页实时模拟期间，Maniac 公共事件返回时可以把指令列表留在本场对局中，供下次调用复用。这样就无需在每次游戏更新时复制每条指令的参数。只有指令列表可以复用。调用栈帧、实参、变量、等待状态和回滚快照仍各自独立。递归调用没有可用的备用列表时，会从数据库重新复制一份。这些列表随对局一同释放。离线播放不使用这些列表。</p>
+<h2 id="ref-同步地图事件">同步地图事件</h2>
+<p>双方进入同一张比赛地图，完成初始设置后执行 <code>@netplay start ID SEED</code>。这两个数据库变量分别保存新的正整数场次编号和双方相同的随机种子。双方都通报了本场对局后，播放器从第 0 帧开始运行。</p>
+<p><code>@netplay seed V</code> 在进入同步地图前设置游戏随机数生成器的种子。在地图切换前执行 <code>@netplay prepare MAP FADE [SEED]</code>，可让本机的开场流程使用同步地图的更新方式。MAP 是保存目标地图编号的变量。如果指定了正数的淡入时长 FADE，地图会在第一次更新后淡入，否则由工程控制何时显示地图。在积累首批已确认帧期间，开场时跟踪的图片保持可见。如果指定了可选变量 SEED，其值会在目标地图第一次开场更新前生效。执行 <code>prepare</code> 后，可以用 <code>@netplay track</code> 设置目标地图上即时显示的图片变换。这些变换会保留到 <code>start</code>。当游戏在同步模拟中登记跟踪项时，才开始捕获已确认的画面。双方用同一种子执行相同的初始设置时，<code>@netplay start ID SEED continue_rng</code>会沿用初始设置产生的随机数序列。只带两个参数的启动指令会在第 0 帧设置随机种子。</p>
+<p>随机数生成器模式后面可以加一个可选变量，以帧为单位设置已确认画面的缓冲长度。例如，<code>@netplay start ID SEED continue_rng BUFFER</code>允许游戏选择在开始或恢复播放前积累多少个已确认帧。默认为 1 帧。</p>
+<h3 id="ref-同步指令">同步指令</h3>
+<ul>
+<li><code>@netplay active V</code><br>
+同步模拟期间将 V 设为 1，普通游戏期间设为 0。</li>
+<li><code>@netplay input A B</code><br>
+将两个席位的输入位掩码分别读入变量 A 和 B，两台设备上的顺序相同。左、右、上、下、确定、取消和 Shift 依次使用第 0～6 位。已确认的事件信号使用第 7 位。</li>
+<li><code>@netplay frame V</code><br>
+读取从 0 开始的模拟帧号。</li>
+<li><code>@netplay known V</code><br>
+读取双方的输入及其历史是否均已知。在预测帧上调用这条指令时，即使预测相符，也会要求在输入到达后重演该帧。</li>
+<li><code>@netplay signal V</code><br>
+若 V 非零，则在本帧确认后，向本机席位下一次发出的输入中加入一个持续一帧的脉冲。</li>
+<li><code>@netplay present V</code><br>
+从已确认的帧流中显示编号存于 V 的资源图片或预先渲染好的文字图片。这项设置归属于图片槽位。</li>
+<li><code>@netplay live V</code><br>
+将编号存于 V 的图片槽位恢复为即时绘制。</li>
+<li><code>@netplay birth V</code><br>
+为编号存于 V 的图片槽位开启一个新的显示生命周期。</li>
+<li><code>@netplay retire V</code><br>
+当本帧呈现时，从即时画面中隐藏图片 V 的当前实例。此后同一槽位中新建的图片仍可立即绘制。</li>
+<li><code>@netplay track A B FLAGS [X [Y [U [V]]]]</code><br>
+为一段连续的图片槽位设置显示方式。起止编号分别存于 A 和 B，范围包含两端。加 1 表示按已确认帧绘制，加 8 表示仅在即时图片不可见时使用已确认的图片。加 16 表示在即时绘制的同时捕获已确认的姿态，以便以后切换时使用已缓冲的姿态。加 32 表示将显示设置与捕获的姿态一起保留，即使槽位被复用也仍然有效。加 64 同样保留显示设置，并且只有在没有可见的即时图片、该次新建的图片也尚未预览过时，才使用已确认的新建图片。加 2 表示水平镜像翻转，加 4 表示仅对位置做镜像翻转。X 和 Y 给出镜像翻转前的偏移量。U 和 V 是回退到已确认图片时额外加上的偏移量。</li>
+<li><code>@netplay sample V COUNT</code><br>
+将一段连续变量的值附加到当前帧，供画面呈现使用。</li>
+<li><code>@netplay motion V</code><br>
+将本帧标记为一系列可相互替代的姿态中的一帧。值为零或省略这条指令时，本帧受保护。相同的非零值允许合并已确认的姿态。只有第 1 组还允许提前预览最多两帧的位置。</li>
+<li><code>@netplay shown V D COUNT</code><br>
+将最近一次呈现的、从 V 开始的采样值复制到从 D 开始的变量中。缺失的采样值按零读取。</li>
+<li><code>@netplay upcoming V D R U</code><br>
+在队列中查找采样值 V 非零的第一个已确认帧。将距播放该帧还有多少帧写入 D，将该帧的采样值 R 写入 U。没有匹配帧时，两个输出均为零。</li>
+<li><code>@netplay drawn P X Y</code><br>
+读取编号存于 P 的图片槽位上次绘制时的坐标，取应用偏移后、镜像翻转前的值。缺失的坐标按零读取。</li>
+<li><code>@netplay stop</code><br>
+本帧确认后结束同步地图。下一次地图更新时，从已确认的状态恢复普通事件处理。</li>
+</ul>
+<p>并行地图事件和并行公共事件按同步时钟推进。游戏规则应使用同步输入变量。同步对局期间暂停快进。快照涵盖地图事件、开关、变量、字符串、独立变量、由种子确定的随机数状态、上下两个可变图块层、天气粒子、已登记的脚本状态和资源图片。画面过渡、前台事件、交互式消息、存档读写和可变图像应放在同步地图之外处理。播放背景音乐、淡出背景音乐和播放音效的事件指令按模拟顺序从已确认帧中各执行一次。图片可以在出现前就开始跟踪。即时显示轨道只应用于可以安全展示其预测位置和预测生命周期的效果。已显示的采样值和坐标只用于决定如何呈现画面。</p>
+<p>动作分组适用于实时对局。应保护攻击起手、影响闪避的方向变化、接触瞬间和其他时机提示。播放器会保持声音、信号、显式的图片创建与退场、结果和停止指令的先后顺序。只有在同一组内，且下一个姿态使用相同的可见槽位、生命周期和资源时，才可以跳过中间姿态。随着队列长度接近按近期抖动预留的余量，追赶速率会降低。已确认帧不足以维持播放时，对于已经存在且游戏没有为其指定投影的图片，预览只从当前分支借用坐标，不会改变已确认的采样值，也不会触发效果。本地输入播放和录像跳转仍会逐帧处理驱动程序提供的每一帧。</p>
+<p>如果实时对局客户端连续 24 次更新都已完全确认，且每次都已收到下一帧的远端输入，便可以在绘制负担较轻时补做一次逻辑更新。当前和下一个画面呈现组必须相同且非零。每次更新仍分别采集、发送并模拟自己的输入。回放期间，或同一次绘制已经执行过另一次追赶更新时，都不会进行这项调整。</p>
+<p>网页客户端使用 <code>diagnostics=1</code> 请求诊断。兼容的房间服务回复 <code>room:diagnostics:1</code>，并接受以 <code>room:diagnostic:</code> 为前缀、大小受限的 JSON 消息。实际等待输入的时间达到 100 毫秒时，会产生等待开始和结束事件。更短的等待计入每场对局的计数器。每 5 秒采集的样本包括模拟帧、确认帧、重演帧和已收到输入的帧、未获确认的输入、重复发送的帧、通道队列、页面可见性、暂停状态，以及宿主和工作线程的调度间隔。通过场次编号、各客户端的序号和单调时钟测得的时长来关联双方的记录。客户端的系统时间仍受设备时钟差异影响。控制连接重连期间，客户端最多保留 32 个待发送事件，并报告丢弃的事件数。</p>
+<p>客户端使用 <code>routeIceDiagnostics=1</code> 声明支持自动选线的 ICE 诊断。房间服务通过设置 <code>diagnostics</code> 字段来启用快照，该字段位于 <code>start</code> 消息中。每条 RTC 候选线路在第 2 秒、第 6 秒、被选中时，以及失败或释放前上报快照。快照保留候选 IP 地址、端口、关联地址、IPv6 作用域、STUN 服务器及错误摘要、关键阶段的时间记录、候选地址对检查结果和两个数据通道的状态。快照不包含完整的 SDP 或 TURN 凭据。快照按选线轮次和线路区分。即使已经确定采用另一条线路，被舍弃的候选线路仍可完成上报。释放时的采集时间上限为 250 毫秒，不会阻塞选线或游戏。工作线程最多保留上报端口 500 毫秒。控制连接关闭可能导致上报无法送达，缺少最后一份快照并不能证明 ICE 失败。</p>
+<p>诊断快照还包含各对端的 <code>connectionId</code>、快照序号 <code>sequence</code>、固定的候选地址对编号，以及统计时间戳递增时各计数器的差值。100 毫秒内的状态变化合并上报，每个连接最多产生 12 份<code>state</code> 快照。最终快照和失败快照仍按原有的时间限制完成清理。当浏览器提供来源 URL 时，STUN/TURN 端点摘要会包含协议、主机、端口和传输方式，也包括直接以 IPv4 和 IPv6 地址表示的香港节点。配置的服务器与实际观测到的候选来源分开列出，不包含凭据和完整的 SDP。</p>
+<p>工作线程在关闭可用的控制套接字前，会发送诊断标记 <code>room:leaving:REASON:ROUND</code>。本机离开、更换连接和传输结束分别使用不同的原因。离房时无需为此额外确认或等待。控制套接字不可用时无法发送该标记。释放候选线路时，如果最后一份快照仍能送达，也会记录选中、替换或对方离开的原因。缺少标记并不能证明发生了网络故障。房间服务根据筛选后的快照还原观测到的连接阶段，不据此诊断 NAT 或运营商故障。</p>
+<p>在同步地图更新期间，<code>rm2k3.netplayContinuePicture(id)</code> 捕获该槽位的最终姿态，以便在原生图片不存在时即时绘制。<code>netplayContinuePicture(id, x, y, angle)</code>更新其位置和旋转角度，<code>netplayContinuePicture(id, null)</code> 将其移除。副本随回滚快照一同还原。当这次创建的图片在已确认的呈现时间线上退场，或被较新的图片替换时，副本停止绘制。</p>
+<p><code>rm2k3.setNetplayProjection(callback)</code> 在预测和重演之后运行只负责绘制的回调，每次同步地图更新调用一次。回调接收从 0 开始的席位编号，以及对局是否正在停止。回调可以通过 <code>netplaySample(variable, shown)</code>、<code>netplayUpcoming(variable, related)</code>和 <code>netplayPosition(picture, source)</code> 读取数据。位置来源 0、1 和 2 分别读取即时坐标、已确认坐标和上次实际绘制的坐标。<code>netplayProject(first, last, source, x, y, shownX, shownY)</code>为已经跟踪的一段槽位选择绘制来源并添加偏移。来源 0 保持轨道当前的策略，1 选择即时绘制，2 选择按已确认帧绘制。最后两个参数为可选项，指定按已确认帧绘制时的额外偏移。这些覆盖设置不会改变模拟或捕获过程。</p>
+<h2 id="ref-实时观战网页版">实时观战（网页版）</h2>
+<p>工程在进入大厅时通过 <code>rm2k3.netplayWatch?.({op: 'enable'})</code> 启用观战。对于公布了 <code>watch</code> 实例的房间，游戏可以提供观战席。参加对局仍使用原有的入房流程。使用 <code>{op: 'join', id, instance, code}</code> 开始观战，使用 <code>{op: 'exit'}</code> 结束观战，观战期间使用普通的加入指令即可占用空闲的选手席。参赛者在等候室提交 <code>{op: 'setup', stage, format, ready}</code>，尚未准备好时可以请求 <code>{op: 'bench'}</code>。中继服务在选角前确认参赛名单。旧版配对仍使用原有的准备消息。</p>
+<p>轮询 <code>rm2k3.netplayWatch()</code> 获取变化。更新包含 <code>room</code>（不在房间时为 null，观众的席位编号为 0，选手为 1 或 2），还可包含拒绝原因 <code>rejected</code> 和数据流 <code>stream</code>。数据流标识对应的对局，提供一次 <code>start</code> 和 <code>players</code>，按原始席位顺序追加打包后的 <code>frames</code>，并以双方确认的 <code>terminal</code> 或 <code>aborted</code> 标志结束。暂时没有新帧并不表示对局结束。使用 <code>{op: 'played', match}</code> 释放已播放完的数据流。大厅的输入分发、重连和慢速观众的发送队列独立于选手席的传输。观众无法确认或修复选手的输入。</p>
+<p>使用 <code>prepare_local</code>、<code>start_local</code> 和录像帧驱动程序。设置 <code>live: true</code> 可限定为只向前播放。返回空批次表示等待，返回大小受限的批次并设置<code>silent: true</code> 可追赶进度，返回 <code>close: true</code> 并指定地图切换即可返回。引擎可能提前结束一个批次，因此帧号以下一次回调给出的值为准。实时追赶时省略回退用的检查点和中间画面的呈现。普通录像跳转和视频导出工作线程仍沿用原有流程。</p>
+<h2 id="ref-Windows局域网和游戏文件">Windows 局域网和游戏文件</h2>
+<p>Windows 通过 IPv4 的 UDP 39219 端口发现房间，并通过 TCP 连接房主选定的端口加入房间。兼容版本相同的工程才能在列表中看到该房间。游戏在打开房间列表前设置兼容版本和本机的显示资料。</p>
+<p>对于已解压的游戏，Maniac JavaScript 可以使用以下接口。</p>
+<h3 id="ref-文件和录像接口">文件和录像接口</h3>
+<ul>
+<li><code>rm2k3.netplayFiles.read(path, binary = false)</code><br>
+返回 UTF-8 字符串，启用 <code>binary</code> 时返回 ArrayBuffer。无法读取文件时返回 undefined。</li>
+<li><code>rm2k3.netplayFiles.write(path, data)</code><br>
+写入 UTF-8 字符串或 ArrayBuffer，返回是否写入成功。必要时创建父目录。</li>
+<li><code>rm2k3.netplayFiles.list(path)</code><br>
+返回目录中普通文件的文件名列表，或空数组。</li>
+<li><code>rm2k3.setNetplayProfile(version, name, avatar)</code><br>
+设置游戏的兼容版本和本机的显示资料。头像传入 <code>default</code> 或以十六进制编码的 PNG，图片尺寸不超过 256 × 256 像素，大小不超过 64 KiB。</li>
+<li><code>rm2k3.takeNetplayReplay()</code><br>
+双方确认终局帧和分数后，以 JSON 形式返回已完成的对局。没有可取出的已完成对局时返回 undefined。</li>
+</ul>
+<p>文件路径相对于游戏目录下的 <code>Netplay/</code>，使用正斜线。单个文件最大为 8 MiB。玩家文件和已完成对局的录像如何命名和存储，由游戏自行决定。Windows 上也可以使用相同的 <code>rm2k3.setInputFrameDriver</code>、<code>@netplay prepare_local</code>和 <code>@netplay start_local</code> 接口进行回放。</p>
+<footer><a href="/special/OnlineDoc/ref">▲ 本篇开头</a>　<a href="/special/OnlineDoc/draw">两人抽签 ▶</a></footer></article></body></html>

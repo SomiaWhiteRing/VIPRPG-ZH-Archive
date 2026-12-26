@@ -135,6 +135,15 @@ app.use("*", async (c, next) => {
     c.header("X-Robots-Tag", "noindex, follow");
   }
 });
+app.get("/special", c => c.notFound());
+app.get("/special/", c => c.notFound());
+const onlineDoc = "/special/OnlineDoc";
+for (const page of ["", "/", "/draw", "/race", "/all", "/how", "/ref"]) {
+  const file = page.length > 1 ? page : "/draw";
+  app.get(onlineDoc + page, c => c.env.ASSETS.fetch(new URL(onlineDoc + file + ".html", c.req.url)));
+}
+app.get(onlineDoc + "/netplay.zip", c => c.env.ASSETS.fetch(c.req.raw));
+app.get(onlineDoc + "/*", c => c.notFound());
 app.get("/robots.txt", (c) => c.text(c.env.SITE_NOINDEX === "true"
   ? "User-agent: *\nDisallow: /\n"
   : publicRobots(c.get("runtime").origin)));
