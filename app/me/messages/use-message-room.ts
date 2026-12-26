@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isAndroidClient } from "@/lib/browser/client-environment";
 
 export function useMessageRoom(peerId: number, refresh: () => Promise<void>) {
   useEffect(() => {
@@ -8,9 +9,11 @@ export function useMessageRoom(peerId: number, refresh: () => Promise<void>) {
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let attempts = 0;
     let receivedAt = Date.now();
-    const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent)
-      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    const active = () => !disposed && document.visibilityState === "visible" && (!mobile || document.hasFocus());
+    // The app can resume a visible WebView without restoring focus until the next tap.
+    const androidApp = isAndroidClient();
+    const requiresFocus = !androidApp && (/Android|iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+    const active = () => !disposed && document.visibilityState === "visible" && (!requiresFocus || document.hasFocus());
     function disconnect() {
       clearTimeout(reconnect);
       clearInterval(heartbeat);
@@ -56,7 +59,7 @@ export function useMessageRoom(peerId: number, refresh: () => Promise<void>) {
     connect();
     document.addEventListener("visibilitychange", update);
     window.addEventListener("focus", update);
-    window.addEventListener("blur", update);
+    if (!androidApp) window.addEventListener("blur", update);
     window.addEventListener("pageshow", update);
     window.addEventListener("pagehide", disconnect);
     return () => {
