@@ -2,6 +2,10 @@
 // duel rooms: seat numbers only address a single, frozen match roster.
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { PartyRoutes } from "./netplay-party-routes.mjs";
+import { createWorld } from "./netplay-party-world.mjs";
+import { Turns } from "./netplay-party-turns.mjs";
+
 const missing = 1, full = 2, incompatible = 3, denied = 4, invalid = 5;
 const unready = 6, stale = 7, conflict = 8, timeout = 9, exhausted = 10;
 const integer = (n, low = -2147483648, high = 2147483647) => Number.isInteger(n) && n >= low && n <= high;
@@ -27,6 +31,10 @@ function send(member, data) {
   if (socket?.readyState !== 1) return;
   if (socket.bufferedAmount > 512 * 1024) return close(socket);
   try { socket.send(JSON.stringify(data)); } catch { close(socket); }
+}
+
+function emit(peer, name, values) {
+  if (peer.ext) send(peer, {op: "update", name, values, epoch: peer.epoch});
 }
 
 function error(member, code, fatal = false) {
@@ -72,6 +80,7 @@ class PartyRoom {
     this.players = [];
     this.viewers = new Set();
     this.records = new Set();
+    if (mode === 2) this.turns = new Turns(this, emit);
     this.store = mode === 2 ? pool.store : undefined;
     this.shared = this.store ? loadShared(this.store, id, rules) : new Map();
   }
@@ -100,7 +109,9 @@ class PartyRoom {
     let phase = m?.phase ?? 2;
     if (p.role && phase >= 3) phase = !p.loaded ? 3 :
       phase === 5 && p.cursor === m.through ? 5 : Math.min(4, phase);
-    send(p, {op: "room", phase, host: Number(p === this.players[0]), self: p.seat,
+    send(p, {op: "room", phase,
+      ...(p.ext && {world: 1, team: p.team, archive: Number(!!this.pool.archive && !!p.account),
+        persistent: Number(!!this.pool.store)}), host: Number(p === this.players[0]), self: p.seat,
       count: m?.count ?? this.players.length, mode: this.mode, rules: this.rules,
       match: m?.id ?? 0, seed: m?.seed ?? 0, map: m?.map ?? 0, error: m?.error ?? 0,
       ready: this.players.map(player => player.ready), result: phase === 5 ? m.result : 0,
@@ -114,6 +125,7 @@ class PartyRoom {
   }
 
   roster() {
+    this.turns?.cancel();
     // Lobby seats are contiguous. Any change invalidates readiness and poses.
     this.players.forEach((p, i) => {
       p.seat = i + 1;
@@ -122,6 +134,13 @@ class PartyRoom {
       send(p, {op: "clear", roster: true});
     });
     this.publish();
+    if (this.mode === 2) for (const p of this.players) this.syncWorld(p);
+  }
+
+  syncWorld(p) {
+    if (!p.ext) return;
+    try { this.pool.world.sync(this, p, emit); }
+    catch { error(p, exhausted, true); }
   }
 
   join(p, request) {
@@ -138,7 +157,8 @@ class PartyRoom {
     }
     if (this.current || this.players.length >= Math.min(this.max || this.pool.limit, this.pool.limit))
       return error(p, full, true);
-    Object.assign(p, {room: this, role: 0, zone: 0});
+    Object.assign(p, {room: this, role: 0, zone: 0, epoch: 0, serial: 0,
+      ext: this.mode === 2 && request.ext === 1, hybrid: this.mode === 1 && request.hybrid === 1});
     this.players.push(p);
     this.roster();
     for (const [key, value] of this.shared) send(p, {op: "shared", key, value});
@@ -147,6 +167,7 @@ class PartyRoom {
   abort(code) {
     const m = this.current;
     m.phase = -1;
+    m.routes = undefined;
     m.error = code;
     for (const p of [...this.players]) error(p, code, true);
     for (const p of this.viewers) if (p.record === m) error(p, code, true);
@@ -157,6 +178,10 @@ class PartyRoom {
     else {
       if (this.current?.phase === 4) this.abort(timeout);
       this.players.splice(this.players.indexOf(p), 1);
+      if (this.mode === 2) {
+        this.pool.archive?.leave(this, p);
+        this.pool.world.leave(this, p, emit);
+      }
       if (!this.current || this.current.phase === 3) {
         if (this.current) {
           for (const v of this.viewers) if (v.record === this.current)
@@ -180,6 +205,7 @@ class PartyRoom {
     for (const p of this.players) Object.assign(p, {loaded: false, report: null, token: randomUUID(), retry: null});
     for (const v of this.viewers) if (!v.record) v.record = m;
     this.publish();
+    if (this.mode === 1 && this.players.some(p => p.hybrid)) m.routes = new PartyRoutes(m.id, this.players, send);
     return true;
   }
 
@@ -249,6 +275,7 @@ class PartyRoom {
     // match resumable until they return, or abort it on expiry for everyone.
     if (!this.players.every(player => player.report && player.socket?.readyState === 1)) return;
     m.phase = 5;
+    m.routes = undefined;
     m.result = m.report.value;
     m.through = m.report.frame + 1;
     // Speculative input sent beyond the agreed end is not part of the replay.
@@ -292,13 +319,16 @@ class PartyRoom {
     if (op === "send" && integer(to, 0, this.players.length) && integer(value)) {
       for (const peer of this.players) if (!to || peer.seat === to) send(peer, {op: "message", from: p.seat, value});
     } else if (op === "zone" && integer(value, 0)) {
-      send(p, {op: "clear"});
+      if (p.ext && !integer(data.epoch, 1)) return error(p, invalid);
+      if (p.ext) p.epoch = data.epoch;
+      send(p, {op: "clear", epoch: p.epoch});
       for (const peer of this.players) if (peer !== p) {
         if (peer.zone === p.zone) send(peer, {op: "gone", seat: p.seat});
         if (peer.zone === value && peer.pose) send(p, peer.pose);
       }
       p.zone = value;
       p.pose = null;
+      this.syncWorld(p);
     } else if (op === "pose" && integer(x) && integer(y) && integer(dir, 0, 9)) {
       p.pose = {op, seat: p.seat, x, y, dir};
       for (const peer of this.players) if (peer !== p && peer.zone === p.zone) send(peer, p.pose);
@@ -329,8 +359,32 @@ class PartyRoom {
     } else error(p, invalid);
   }
 
+  command(p, data, now) {
+    const {serial, name, args} = data;
+    const reply = (status, values = []) => send(p, {op: "reply", serial, status, values});
+    if (!p.ext || !integer(serial, 1) || serial !== p.serial + 1) return reply(-stale);
+    p.serial = serial;
+    if (typeof name !== "string" || !Array.isArray(args) || args.length > 6 ||
+        !args.every(arg => integer(arg))) return reply(-invalid);
+    try {
+      let values = this.turns.command(p, name, args, now);
+      if (values === null) values = this.pool.archive?.command(this, p, name, args, emit) ?? null;
+      if (values === null) values = this.pool.world.command(this, p, name, args, emit);
+      if (values === null) return reply(-incompatible);
+      if (!Array.isArray(values)) return reply(-denied);
+      reply(1, values);
+    } catch (cause) {
+      reply(cause instanceof RangeError ? -invalid : -denied);
+    }
+  }
+
   receive(p, data, now) {
     const m = this.current;
+    if (data.op === "route") {
+      if (!p.role && (m?.phase === 3 || m?.phase === 4)) m.routes?.receive(p, data, now);
+      return;
+    }
+    if (data.op === "command" && this.mode === 2 && !p.role) return this.command(p, data, now);
     if (data.op === "loaded") return this.loaded(p, data, now);
     if (p.role) {
       const r = p.record;
@@ -364,19 +418,21 @@ class PartyRoom {
 // The caller already checked the URL, space access, origin and (where
 // available) signed identity. The JSON handshake cannot change any of them.
 export class PartyPool {
-  constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store} = {}) {
+  constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive} = {}) {
     this.limit = limit;
     this.maxBytes = maxBytes;
     this.clock = clock;
     this.store = store;
+    this.world = world ?? createWorld({clock});
+    this.archive = archive;
     this.rooms = new Map();
     this.connections = new Set();
     this.bytes = 0;
   }
 
-  connect(id, socket, account = "") {
+  connect(id, socket, account = "", team = 0) {
     if (this.connections.size >= 512 || !integer(id, 1, 999999)) return close(socket);
-    const c = {id, socket, account, seen: this.clock(), budget: 240};
+    const c = {id, socket, account, team, seen: this.clock(), budget: 240};
     this.connections.add(c);
     if (!this.timer) {
       this.timer = setInterval(() => this.sweep(), 1000);
@@ -409,7 +465,9 @@ export class PartyPool {
     for (const c of this.connections) {
       if (now - c.seen >= (c.member ? 15000 : 5000)) this.disconnect(c);
     }
+    if (!this.store) this.world.tick();
     for (const room of this.rooms.values()) {
+      room.turns?.tick(now);
       const m = room.current;
       if (m && ((m.phase === 3 && now - m.progress >= 30000) ||
           (m.phase === 4 && now - (m.report?.at ?? m.progress) >= 30000))) room.abort(timeout);
@@ -459,7 +517,7 @@ export class PartyPool {
       catch { return error(c, exhausted, true); }
       this.rooms.set(c.id, target);
     }
-    const member = {connection: c, socket: c.socket, account: c.account};
+    const member = {connection: c, socket: c.socket, account: c.account, team: c.team};
     target.join(member, data);
     if (member.room) c.member = member;
   }

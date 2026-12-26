@@ -285,3 +285,49 @@ test("different terminal reports abort instead of creating a replay", t => {
   assert.ok(players.every(p => p.latest("error").error === 8));
   assert.equal(connect({role: 2}).latest("error").error, 1);
 });
+
+test("host rulings are ordered, rejected ballots do not apply and an old ballot cannot be replayed", t => {
+  const {connect, tick} = harness(t);
+  function actor(account) {
+    const client = connect({mode: 2, ext: 1}, account);
+    let serial = 0;
+    return Object.assign(client, {
+      call(name, ...args) {
+        client.write({op: "command", serial: ++serial, name, args});
+        return client.latest("reply").status;
+      },
+      get(name) { return client.mail.findLast(x => x.op === "update" && x.name === name)?.values; },
+    });
+  }
+  const a = actor("one"), b = actor("two"), c = actor("three");
+  assert.equal(a.room().world, 1);
+  assert.equal(a.room().archive, 0);
+  assert.equal(b.call("turns", 1, 3, 1, 4), -4);
+  assert.equal(a.call("turns", 1, 3, 1, 4), 1);
+  assert.deepEqual(c.get("turn"), [1, 1, 1]);
+  assert.equal(c.call("act", 1, 2, 200), -4);
+  assert.equal(a.call("act", 1, 9, 200), -4);
+  assert.equal(a.call("act", 1, 2, 30), 1);
+  assert.equal(a.call("act", 1, 2, 50), -4);
+  assert.deepEqual(a.get("request"), [1, 1, 2, 30]);
+  assert.equal(b.get("request"), undefined);
+  assert.equal(c.get("event"), undefined);
+  assert.equal(b.call("decide", 1, 1, 9), -4);
+  assert.equal(a.call("decide", 1, 1, 27), 1);
+  for (const p of [a, b, c]) assert.deepEqual(p.get("event"), [1, 1, 2, 30, 27, 1]);
+  assert.equal(a.call("decide", 1, 1, 27), -4);
+  assert.equal(b.call("act", 2, 4, 11), 1);
+  assert.equal(a.call("decide", 2, 0, 999), 1);
+  assert.deepEqual(c.get("event"), [2, 2, 4, 11, 0, 0]);
+  tick(3001);
+  assert.deepEqual(b.get("event"), [3, 3, 0, 0, 0, -1]);
+  a.drop();
+  assert.deepEqual(b.get("event"), [4, 1, 0, 0, 0, -2]);
+  assert.equal(b.get("turn")[2], 0);
+  assert.equal(b.call("turns", 2, 0, 0, 50), 1);
+  assert.equal(b.call("act", 5, 9, 27), 1);
+  b.write({op:"command", serial:5, name:"act", args:[5,9,27]});
+  assert.equal(b.latest("reply").status, -7);
+  assert.deepEqual(c.get("event"), [5, 1, 9, 27, 27, 1]);
+  assert.deepEqual(c.get("turn"), [6, 2, 2]);
+});
