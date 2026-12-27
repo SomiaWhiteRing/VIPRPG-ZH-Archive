@@ -923,9 +923,8 @@ async function scanAndHash(
     }
     const resourceCleanup = references.finish();
     const easyIni = easyIniBytes ?? (includedFiles.some(file => file.pathSortKey === "easyrpg.ini") ? undefined : null);
-    if (!applyPartyReview(easyRpg, easyIni, partyRoom.result)) {
-      throw new UiFeedbackError("upload.error.partyReviewPending");
-    }
+    // Inconclusive auto-detection leaves the original offline settings intact.
+    applyPartyReview(easyRpg, easyIni, partyRoom.result);
     if (missing.scanner.hasRpg2kV150Input) {
       const index = includedFiles.findIndex(file => file.pathSortKey === "easyrpg.ini");
       const existing = includedFiles[index];

@@ -377,7 +377,7 @@ export async function verifyArchiveSourceManifest(
   await validateCorePackReferences(runtime, manifest, objectLedger.corePacks,
     scan || manifest.archiveVersion.easyRpg ? (path, bytes, sha256) => {
       const observed = scan?.consume(path, bytes);
-      // Verify both directions, including a missing claim in a new manifest.
+      // Verify declared capabilities independently of browser-side inference.
       partyRoom?.consume(path, bytes, sha256, observed);
       if (manifest.archiveVersion.easyRpg && isEasyRpgDetectionFile(path)) detectionBytes.set(path.toLowerCase(), bytes);
     } : undefined);
@@ -410,7 +410,9 @@ export async function verifyArchiveSourceManifest(
         return bytes;
       },
     })));
-    if (!applyPartyReview(detected, easyIni, partyRoom.result)) {
+    // Never infer a capability the uploader omitted. A positive claim still
+    // requires a verified command or an explicit INI declaration.
+    if (manifest.archiveVersion.easyRpg.netplay && !applyPartyReview(detected, easyIni, partyRoom.result)) {
       throw new HttpError(409, "多人联机指令尚未完成复核", "party_review_pending", "upload.error.partyReviewPending");
     }
     if (stableJson(detected) !== stableJson(manifest.archiveVersion.easyRpg)) {

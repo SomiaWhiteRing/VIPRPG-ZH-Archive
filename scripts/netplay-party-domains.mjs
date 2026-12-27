@@ -275,7 +275,7 @@ export class Domains {
       }
       sendEncoded(p,encoded);
     };
-    const options = {clock:pool.clock, limit:pool.limit, emit:this.emit};
+    const options = {clock:pool.clock, limit:pool.limit, zoneLimit:pool.budget.perZone, emit:this.emit};
     this.realms = pool.store?.realms?.(options) ?? createRealms(options);
     this.records = pool.store?.records;
   }
@@ -293,10 +293,12 @@ export class Domains {
       if (this.rooms.size + this.pool.rooms.size >= 128) return -10;
       room = {pool:this.pool,key,connected:0};
       this.pool.budget.open(room);
-      if (scope === "table") room.channel = new Channel(scope,this.pool.limit,this.emit);
+      if (scope === "table") room.channel = new Channel(scope,this.pool.matchLimit,this.emit);
       if (scope === "map") {
         room.versions = new Map();
-        room.policy = this.policies.get(id);
+        room.policy = this.policies.get(id) ?? {
+          zoneCapacity: Math.min(this.pool.limit, this.pool.budget.perZone), caps: new Map(),
+        };
         room.occupants = 0;
       }
       this.rooms.set(key,room);

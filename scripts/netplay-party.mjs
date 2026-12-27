@@ -37,9 +37,11 @@ function send(member, data) {
 function sendEncoded(member, text, settlement = false) {
   const socket = member.socket;
   if (socket?.readyState !== 1) return;
-  if (socket.bufferedAmount > queueLimit) return close(socket);
   const peer = member.member ?? member;
   const room = peer.room;
+  const queued = socket.bufferedAmount ?? 0;
+  if (room && queued > room.pool.budget.metrics.queuePeak) room.pool.budget.metrics.queuePeak = queued;
+  if (queued > queueLimit) return close(socket);
   let marker;
   if (room) {
     // Only typed protocol values leave the server. Count UTF-8 exactly for
@@ -123,7 +125,7 @@ class PartyRoom {
     this.id = id;
     this.mode = mode;
     this.v2 = typeof id === "string";
-    this.viewLimit = pool.limit;
+    this.viewLimit = pool.viewerLimit;
     this.delay = mode ? 0 : 2;
     this.window = mode ? 4 : 0;
     this.min = min;
@@ -154,7 +156,7 @@ class PartyRoom {
     for (const record of this.records) {
       if (keep.has(record)) continue;
       this.pool.budget.release(record);
-      this.pool.bytes -= record.chunks.length * chunkSize * record.count;
+      this.pool.budget.bytes -= record.chunks.length * chunkSize * record.count;
       this.records.delete(record);
     }
   }
@@ -168,7 +170,7 @@ class PartyRoom {
     if (p.role && phase >= 3) phase = !p.loaded ? 3 :
       phase === 5 && p.cursor === m.through ? 5 : Math.min(4, phase);
     return {op: "room", phase,
-      ...(this.v2 && {v2:1, min:this.min, max:Math.min(this.max || this.pool.limit,this.pool.limit),
+      ...(this.v2 && {v2:1, min:this.min, max:Math.min(this.max || this.pool.matchLimit,this.pool.matchLimit),
         delay:m?.delay ?? this.delay, window:m?.window ?? this.window, audience:this.viewLimit}),
       ...(p.rosterDelta && removed !== undefined && {roster: this.version, removed}),
       ...(repair && {repair: 1}),
@@ -237,15 +239,17 @@ class PartyRoom {
     p.flow = this.pool.deliveryAcks && request.flow === 1;
     if (request.role) {
       if (this.viewers.size >= this.viewLimit) return error(p, full, true);
+      if (this.pool.budget.viewers >= this.pool.budget.maxViewers) return error(p, exhausted, true);
       const record = request.role === 2 ? this.last : this.current;
       if (this.mode === 2 || (request.role === 2 && !record) || record?.phase === -1) return error(p, missing, true);
       if (!this.pool.budget.audience(this, record, 1)) return error(p, exhausted, true);
       Object.assign(p, {room: this, role: request.role, seat: 0, record, cursor: 0});
       this.viewers.add(p);
+      this.pool.budget.viewers++;
       this.state(p);
       return;
     }
-    if (this.current || this.players.length >= Math.min(this.max || this.pool.limit, this.pool.limit))
+    if (this.current || this.players.length >= Math.min(this.max || this.pool.matchLimit, this.pool.matchLimit))
       return error(p, full, true);
     Object.assign(p, {room: this, role: 0, zone: 0, epoch: 0, serial: 0,
       ext: this.mode === 2 && request.ext === 1, hybrid: this.mode === 1 && request.hybrid === 1});
@@ -276,7 +280,10 @@ class PartyRoom {
 
   remove(p) {
     if (p.role) {
-      if (this.viewers.delete(p)) this.pool.budget.audience(this, p.record, -1);
+      if (this.viewers.delete(p)) {
+        this.pool.budget.viewers--;
+        this.pool.budget.audience(this, p.record, -1);
+      }
     } else {
       if (this.current?.phase === 4) this.abort(timeout);
       this.players.splice(this.players.indexOf(p), 1);
@@ -388,9 +395,8 @@ class PartyRoom {
     if (frame >= 216000) return this.abort(exhausted);
     if (frame === m.chunks.length * chunkSize) {
       const bytes = chunkSize * m.count;
-      if (this.pool.bytes + bytes > this.pool.maxBytes) return this.abort(exhausted);
+      if (this.pool.budget.bytes + bytes > this.pool.budget.maxBytes) return this.abort(exhausted);
       this.pool.budget.allocate(m, bytes);
-      this.pool.bytes += bytes;
       m.chunks.push(new Uint8Array(bytes));
     }
     m.row(frame)[i] = keys;
@@ -641,7 +647,7 @@ class PartyRoom {
     } else if (!m && ["lock delay","roll window","match audience"].includes(name)) {
       if (name === "lock delay" && this.mode === 0 && integer(v,0,8)) this.delay = v;
       else if (name === "roll window" && this.mode === 1 && integer(v,1,8)) this.window = v;
-      else if (name === "match audience" && integer(v,this.viewers.size,this.pool.limit)) this.viewLimit = v;
+      else if (name === "match audience" && integer(v,this.viewers.size,this.pool.limit)) this.viewLimit = Math.min(v,this.pool.viewerLimit);
       else return reply(-invalid);
       for (const q of this.players) q.ready = 0;
       this.publish();
@@ -710,29 +716,35 @@ class PartyRoom {
 // available) signed identity. The JSON handshake cannot change any of them.
 export class PartyPool {
   constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive,
-    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic, mapLimits} = {}) {
+    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic, mapLimits, budget} = {}) {
     this.deliveryAcks = deliveryAcks;
     this.batch = batch;
     this.rollbackBatch = rollbackBatch;
     this.snapshots = snapshots;
-    this.budget = new PartyBudget(traffic);
+    this.budget = budget ?? new PartyBudget({...traffic, maxBytes});
     this.limit = limit;
-    this.maxBytes = maxBytes;
+    this.matchLimit = Math.min(limit, this.budget.perMatch);
+    this.viewerLimit = Math.min(limit, this.budget.perRoomViewers);
     this.clock = clock;
     this.store = store;
     this.world = world ?? createWorld({clock});
     this.archive = archive;
     this.rooms = new Map();
     this.connections = new Set();
-    this.bytes = 0;
     this.domains = new Domains(this,send,sendEncoded,mapLimits);
     this.recordSessions = new Map();
     this.recordCount = 0;
   }
 
+  get bytes() { return this.budget.bytes; }
+
   connect(id, socket, account = "", team = 0, grant) {
-    if (this.connections.size >= 512 || !integer(id, 1, 999999)) return close(socket);
+    if (!integer(id, 1, 999999)) return close(socket);
     const c = {id, socket, account, team, grant, seen: this.clock(), budget: 240};
+    if (this.budget.connected >= this.budget.maxConnections) {
+      this.budget.metrics.rejected++;
+      return error(c, exhausted, true);
+    }
     // Count authenticated sockets before link, including idle handshakes.
     // Keep at least half the pool available for interactive sessions.
     if (grant?.records) {
@@ -743,6 +755,7 @@ export class PartyPool {
       this.recordCount++;
     }
     this.connections.add(c);
+    this.budget.connected++;
     if (!this.timer) {
       this.timer = setInterval(() => this.sweep(), 1000);
       this.timer.unref?.();
@@ -756,6 +769,7 @@ export class PartyPool {
 
   disconnect(c, leave = false) {
     if (!this.connections.delete(c)) return;
+    this.budget.connected--;
     if (c.grant?.records) {
       const count = this.recordSessions.get(c.account) - 1;
       if (count) this.recordSessions.set(c.account, count);
@@ -770,7 +784,7 @@ export class PartyPool {
       else p.room.remove(p);
     }
     close(c.socket);
-    if (!this.connections.size && !this.rooms.size) {
+    if (!this.connections.size && !this.rooms.size && !this.domains.receipts.size) {
       clearInterval(this.timer);
       this.timer = null;
     }
@@ -793,7 +807,7 @@ export class PartyPool {
         else if (p.expires && (now >= p.expires || m?.phase !== 4)) room.remove(p);
       }
     }
-    if (!this.connections.size && !this.rooms.size) {
+    if (!this.connections.size && !this.rooms.size && !this.domains.receipts.size) {
       clearInterval(this.timer);
       this.timer = null;
     }
@@ -829,6 +843,10 @@ export class PartyPool {
       }
       return c.member.room.receive(c.member, data, now);
     }
+    if (this.budget.admissionPaused && data.op !== "resume" && data.op !== "resume2") {
+      this.budget.metrics.rejected++;
+      return error(c, exhausted, true);
+    }
     if (data.op === "link") {
       if (c.grant?.expires !== undefined && now >= c.grant.expires) return error(c,denied,true);
       const status = this.domains.attach(c,data.scope);
@@ -855,7 +873,7 @@ export class PartyPool {
     if (data.op !== "join" || !integer(kind, 0, 2) || !integer(mode, 0, 2) ||
         !integer(role, 0, 2) || !integer(min, 1) || !integer(max, 0) ||
         (max && min > max) || !integer(rules, 0)) return error(c, invalid, true);
-    if (min > this.limit) return error(c, exhausted, true);
+    if (min > this.matchLimit) return error(c, exhausted, true);
     if (!room && (kind === 2 || role)) return error(c, missing, true);
     if (room && (kind === 1 || !room.players.length)) return error(c, full, true);
     if (!room && this.rooms.size + this.domains.rooms.size >= 128) return error(c, exhausted, true);

@@ -28,15 +28,23 @@ export class Traffic {
 }
 
 export class PartyBudget {
-  constructor({roomRate = 100000, roomBandwidth = 8 * MiB, rate = 256000, bandwidth = 20 * MiB} = {}) {
+  constructor({roomRate = 100000, roomBandwidth = 8 * MiB, rate = 256000, bandwidth = 20 * MiB,
+    maxBytes = 32 * MiB, maxConnections = 512, maxMatches = Infinity, maxViewers = Infinity,
+    perMatch = Infinity, perRoomViewers = Infinity, perZone = Infinity, background = false} = {}) {
     for (const limit of [roomRate, roomBandwidth, rate, bandwidth]) {
       if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError("Invalid party traffic limit");
     }
     this.shared = new Traffic(rate, bandwidth);
+    // The HK relay shares this instance across every path and space. Bound
+    // non-match traffic separately so it cannot consume live reservations.
+    if (background) this.background = new Traffic(rate / 4, bandwidth / 4);
+    Object.assign(this, {maxBytes, maxConnections, maxMatches, maxViewers, perMatch, perRoomViewers, perZone});
+    this.connected = this.viewers = this.matches = this.bytes = 0;
+    this.admissionPaused = false;
     this.roomRate = roomRate;
     this.roomBandwidth = roomBandwidth;
     this.reserved = this.rate = this.bandwidth = 0;
-    this.metrics = {received: 0, receivedBytes: 0, sent: 0, bytes: 0, limited: 0, rejected: 0};
+    this.metrics = {received: 0, receivedBytes: 0, sent: 0, bytes: 0, limited: 0, rejected: 0, queuePeak: 0};
   }
 
   open(room) {
@@ -47,7 +55,9 @@ export class PartyBudget {
 
   take(room, member, now, size) {
     const local = member.out ??= new Traffic(seatRate, seatBandwidth);
+    const live = member.role ? member.record?.reservation : room.current?.reservation;
     if (!local.take(now, size) || (member.role && !room.audience.take(now, size)) ||
+        (this.background && !live && !this.background.take(now, size)) ||
         !room.out.take(now, size) || !this.shared.take(now, size)) {
       this.metrics.limited++;
       return false;
@@ -68,15 +78,17 @@ export class PartyBudget {
     const rate = target * (packets + rows + viewers);
     const bandwidth = target * packets * 80 + (rows + viewers) * viewerBytes;
     const bytes = Math.ceil(216000 / chunkSize) * chunkSize * n;
-    if ((packets && (target * n > seatRate || target * n * 80 > seatBandwidth)) ||
+    if (this.admissionPaused || this.matches >= this.maxMatches ||
+        (packets && (target * n > seatRate || target * n * 80 > seatBandwidth)) ||
         (rows && viewerBytes > seatBandwidth) ||
         target * viewers > room.audience.rate || viewerBytes * viewers > room.audience.bandwidth ||
         rate > this.roomRate || this.rate + rate > this.shared.rate ||
         bandwidth > this.roomBandwidth || this.bandwidth + bandwidth > this.shared.bandwidth ||
-        room.pool.bytes + this.reserved + bytes > room.pool.maxBytes) {
+        this.bytes + this.reserved + bytes > this.maxBytes) {
       this.metrics.rejected++;
       return false;
     }
+    this.matches++;
     this.reserved += bytes;
     this.rate += rate;
     this.bandwidth += bandwidth;
@@ -108,10 +120,12 @@ export class PartyBudget {
   allocate(match, bytes) {
     match.reservation.bytes -= bytes;
     this.reserved -= bytes;
+    this.bytes += bytes;
   }
 
   release(match) {
     if (!match.reservation) return;
+    this.matches--;
     const {bytes, rate, bandwidth} = match.reservation;
     this.reserved -= bytes;
     this.rate -= rate;

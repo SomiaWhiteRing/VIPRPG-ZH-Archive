@@ -151,7 +151,7 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
   const db = new DatabaseSync(database);
   db.exec(`
     PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 1000;
+    PRAGMA busy_timeout = 0;
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS party_values (
       work TEXT NOT NULL, room INTEGER NOT NULL, rules INTEGER NOT NULL,
@@ -171,7 +171,7 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
   const records = createRecords({db, work, chargeRead});
   let realms;
   return {
-    archive, world, read, records,
+    archive, world, read, records, chargeRead,
     realms(options) {
       return realms ??= createRealms({...options,db,work,owner,roomVersions});
     },
@@ -222,6 +222,8 @@ export async function startPartyServer(env = process.env) {
     try {
       if (target.grant.rules !== undefined && target.grant.rules !== Number(rules))
         return response.writeHead(403).end();
+      if (!store.chargeRead(target.user, 1))
+        return response.writeHead(429, {"Retry-After": "1", "Access-Control-Allow-Origin": config.origin}).end();
       const value = store.read(target.room, Number(rules), Number(key));
       response.writeHead(200, {"Content-Type": "application/json", "Access-Control-Allow-Origin": config.origin});
       response.end(JSON.stringify({value}));

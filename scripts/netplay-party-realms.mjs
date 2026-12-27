@@ -186,7 +186,7 @@ const hero = a => [0, a.id, a.rev, a.x, a.y, a.dir, 1];
 const meta = a => [a.id, a.team, a.w.people.size, a.z.players.size, a.z.model.id,
   a.z.model.cap, a.z.revision, a.z.instance, Number(a.w.persistent)];
 
-export function createRealms({db, work, owner, roomVersions = 4, clock = Date.now, limit = 32, emit}) {
+export function createRealms({db, work, owner, roomVersions = 4, clock = Date.now, limit = 32, zoneLimit = Infinity, emit}) {
   const store = db ? realmsStore(db, work, roomVersions) : null;
   const online = new Map(), drafts = new Map(), active = new Map(), reserved = new Set();
   // One synchronous SQLite writer is shared by every active realm. Charge
@@ -284,6 +284,7 @@ export function createRealms({db, work, owner, roomVersions = 4, clock = Date.no
     }
     requireValue(clock() < draft.expires, -7);
     if (op !== "build publish") {
+      if (op === "build zone" && args[1] > zoneLimit) return [-10];
       edit(draft, op, args);
       return [1];
     }
@@ -609,5 +610,5 @@ export function createRealms({db, work, owner, roomVersions = 4, clock = Date.no
     instanceIds.clear();
     online.clear();
   }
-  return {command, leave, tick, close};
+  return {command, leave, tick, close, get idle() { return !active.size && !drafts.size; }};
 }

@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer, STATUS_CODES } from "node:http";
 import { createRequire } from "node:module";
 import { Readable } from "node:stream";
@@ -12,6 +13,7 @@ import { createRoomPassword, parseJoinPassword, parseRoomPassword } from "./netp
 import { roomProfile } from "./netplay-session.mjs";
 import { seatMember, SpectatorRoom, watchDirectoryClient } from "./netplay-spectators.mjs";
 import { PartyPool } from "./netplay-party.mjs";
+import { PartyBudget } from "./netplay-party-budget.mjs";
 
 const { WebSocket, WebSocketServer } = createRequire(import.meta.url)("ws");
 const origin = process.env.NETPLAY_SITE_ORIGIN ?? "https://staging.viprpg.org";
@@ -51,6 +53,87 @@ const toySpaces = new Map([...spaces].filter(([id]) => toyPaths.includes(id)));
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64, perMessageDeflate: false });
 const rtcWss = new WebSocketServer({ noServer: true, maxPayload: 50_000, perMessageDeflate: false });
 const partyWss = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
+// One allowance per process, shared by fixed and dynamic spaces and all
+// route modes. Leave headroom on the shared host for duels, HTTPS and TURN.
+const partyBudget = new PartyBudget({
+  maxConnections: 48, maxMatches: 2, perMatch: 8, perRoomViewers: 2, maxViewers: 4, perZone: 8,
+  maxBytes: 8 * 1024 ** 2, rate: 16000, bandwidth: 2 * 1024 ** 2,
+  roomRate: 8000, roomBandwidth: 1024 ** 2, background: true,
+});
+const partyPaths = new Set();
+const monthLimit = Number(process.env.NETPLAY_PARTY_MONTH_GIB ?? 0) * 1024 ** 3;
+const usagePath = process.env.STATE_DIRECTORY && process.env.STATE_DIRECTORY + "/party-usage.json";
+const monthKey = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 7);
+let usage = {month: monthKey(), bytes: 0};
+let lastMeter = 0, savedBytes = 0;
+let meterReady = false;
+try {
+  if (!Number.isSafeInteger(monthLimit) || monthLimit < 0 || (monthLimit && !usagePath))
+    throw new Error("Missing or invalid party budget configuration");
+  if (monthLimit && existsSync(usagePath)) {
+    const prior = JSON.parse(readFileSync(usagePath, "utf8"));
+    if (!Number.isSafeInteger(prior.bytes) || prior.bytes < 0) throw new Error("Invalid party usage counter");
+    if (prior.month === usage.month) usage.bytes = savedBytes = prior.bytes;
+  }
+  meterReady = true;
+} catch {
+  // A meter fault must not bring down the existing two-seat relay.
+  partyBudget.admissionPaused = true;
+  console.error("Party admissions paused: cannot initialize monthly counter");
+}
+
+function meterParties() {
+  if (!meterReady) return;
+  const {receivedBytes, bytes, received, sent} = partyBudget.metrics;
+  // Accounting estimate, not a provider bill. Include both directions and
+  // a framing allowance. Rotation follows the site's UTC+8 calendar.
+  const total = receivedBytes + bytes + 100 * (received + sent);
+  const month = monthKey();
+  if (month !== usage.month) usage = {month, bytes: 0};
+  usage.bytes += total - lastMeter;
+  lastMeter = total;
+  partyBudget.admissionPaused = monthLimit > 0 && usage.bytes >= monthLimit * 0.9;
+  if (monthLimit && usage.bytes >= monthLimit) {
+    // Long-lived map and table sessions need not end on their own. Leave
+    // already admitted matches and their recovery window intact.
+    for (const path of partyPaths) {
+      const pool = path.parties;
+      for (const c of pool.connections) {
+        if (!c.member || c.member.room?.current?.reservation) continue;
+        pool.disconnect(c, true);
+      }
+    }
+  }
+  if (!monthLimit || usage.bytes === savedBytes) return;
+  try {
+    writeFileSync(usagePath + ".tmp", JSON.stringify(usage), {mode: 0o600});
+    renameSync(usagePath + ".tmp", usagePath);
+    savedBytes = usage.bytes;
+  } catch (error) {
+    partyBudget.admissionPaused = true;
+    console.error("Cannot save party usage", error.code);
+  }
+}
+meterParties();
+setInterval(meterParties, 30000).unref();
+process.on("exit", meterParties);
+process.once("SIGTERM", () => process.exit(0));
+
+setInterval(() => {
+  for (const path of partyPaths) {
+    const pool = path.parties;
+    if (pool.connections.size || pool.rooms.size || pool.domains.receipts.size || !pool.domains.realms.idle) continue;
+    pool.domains.realms.close();
+    pool.world.close();
+    path.parties = undefined;
+    partyPaths.delete(path);
+  }
+  for (const [id, modes] of spaces) {
+    if (!profileByPath.has(id) && Object.values(modes).every(p => !p.parties && !p.rooms.size && !p.directory.size))
+      spaces.delete(id);
+  }
+}, 10000).unref();
+
 const heartbeatIntervalMs = 5_000;
 const heartbeatHideMs = 10_000;
 const heartbeatTimeoutMs = 15_000;
@@ -840,16 +923,28 @@ const server = createServer(async (request, response) => {
   const fromToy = request.headers.origin === toyOrigin && toySpaces.size > 0;
   if (request.method === "GET" && request.url === "/healthz") {
     let activeRooms = 0, activePartyConnections = 0;
+    const party = {pools: partyPaths.size, rooms: 0, domains: 0, matches: partyBudget.matches,
+      viewers: partyBudget.viewers, seats: 0, channels: {map: 0, table: 0, realm: 0},
+      reserved: partyBudget.reserved, records: partyBudget.bytes,
+      ...partyBudget.metrics, month: usage.month, estimatedBytes: usage.bytes, monthLimit,
+      admissionPaused: partyBudget.admissionPaused};
     for (const pools of spaces.values()) {
       for (const pool of Object.values(pools)) {
-        activeRooms += pool.rooms.size + (pool.parties?.rooms.size ?? 0);
+        activeRooms += pool.rooms.size;
+        const service = pool.parties;
+        if (!service) continue;
+        party.rooms += service.rooms.size;
+        party.domains += service.domains.rooms.size;
+        for (const room of service.rooms.values()) party.seats += room.players.length;
+        for (const c of service.connections) if (c.member?.scope) party.channels[c.member.scope]++;
         // A viewer can still be reading a replay after the last player left.
-        activePartyConnections += pool.parties?.connections.size ?? 0;
+        activePartyConnections += service.connections.size;
       }
     }
+    activeRooms += party.rooms + party.domains;
     json(response, { ok: true, route: "hong_kong_websocket", direct: true, turnUdp: Boolean(turnKey), roomPassword: true,
       archiveVersionId: spacePathId, spacePathIds, profileIdentity: Boolean(identityKey),
-      dynamicSpaces: Boolean(identityKey), activeRooms, activePartyConnections });
+      dynamicSpaces: Boolean(identityKey), activeRooms, activePartyConnections, party });
   } else if (request.headers.origin && request.headers.origin !== origin && !fromToy) {
     response.writeHead(403).end();
   } else if (request.method === "GET" && (request.url === defaultAvatar ||
@@ -930,9 +1025,18 @@ server.on("upgrade", (request, socket, head) => {
     }
     partyWss.handleUpgrade(request, socket, head, client => {
       client.on("error", () => client.terminate());
-      const parties = target.pool.parties ??= new PartyPool();
+      if (!target.pool.parties) {
+        if (partyPaths.size >= 16 || partyBudget.admissionPaused) {
+          partyBudget.metrics.rejected++;
+          client.send(JSON.stringify({op: "error", error: 10, fatal: 1}));
+          client.close(1000);
+          return;
+        }
+        target.pool.parties = new PartyPool({budget: partyBudget});
+        partyPaths.add(target.pool);
+      }
       const source = target.account?.toy ? "toy" : "site";
-      parties.connect(target.roomId, client, source + "/" + (target.account?.userId ?? 0));
+      target.pool.parties.connect(target.roomId, client, source + "/" + (target.account?.userId ?? 0));
     });
     return;
   }
