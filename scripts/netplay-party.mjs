@@ -179,6 +179,7 @@ class PartyRoom {
       count: m?.count ?? this.players.length, mode: this.mode, rules: this.rules,
       match: m?.id ?? 0, seed: m?.seed ?? 0, map: m?.map ?? 0, error: m?.error ?? 0,
       ready: this.players.map(player => player.ready), result: phase === 5 ? m.result : 0,
+      ...(this.v2 && p.role === 1 && phase >= 4 && {watchCursor: p.cursor}),
       ...(m?.phase === 5 && {endFrame: m.through - 1}),
       ...(phase === 4 && !p.role && {token: p.token})};
   }
@@ -242,11 +243,19 @@ class PartyRoom {
       if (this.pool.budget.viewers >= this.pool.budget.maxViewers) return error(p, exhausted, true);
       const record = request.role === 2 ? this.last : this.current;
       if (this.mode === 2 || (request.role === 2 && !record) || record?.phase === -1) return error(p, missing, true);
+      // A live viewer rejoins through normal admission, never through a
+      // player's resume token. Only the same simulation can keep its cursor.
+      const resume = request.watchCursor !== undefined;
+      if (resume && (!this.v2 || request.role !== 1 || !record || record.phase < 4 ||
+          record.id !== request.match || record.seed !== request.seed || record.map !== request.map ||
+          !integer(request.watchCursor, 0, record.through))) return error(p, stale, true);
       if (!this.pool.budget.audience(this, record, 1)) return error(p, exhausted, true);
-      Object.assign(p, {room: this, role: request.role, seat: 0, record, cursor: 0});
+      Object.assign(p, {room: this, role: request.role, seat: 0, record,
+        cursor: resume ? request.watchCursor : 0, loaded: resume ? record.map : 0});
       this.viewers.add(p);
       this.pool.budget.viewers++;
       this.state(p);
+      if (resume) this.pool.report?.("viewer_resume", this, p);
       return;
     }
     if (this.current || this.players.length >= Math.min(this.max || this.pool.matchLimit, this.pool.matchLimit))
@@ -716,7 +725,8 @@ class PartyRoom {
 // available) signed identity. The JSON handshake cannot change any of them.
 export class PartyPool {
   constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive,
-    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic, mapLimits, budget} = {}) {
+    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic, mapLimits, budget, report} = {}) {
+    this.report = report;
     this.deliveryAcks = deliveryAcks;
     this.batch = batch;
     this.rollbackBatch = rollbackBatch;
@@ -763,11 +773,11 @@ export class PartyPool {
     socket.addEventListener("message", ({data}) => {
       if (this.connections.has(c)) this.receive(c, data);
     });
-    socket.addEventListener("close", () => this.disconnect(c));
-    socket.addEventListener("error", () => this.disconnect(c));
+    socket.addEventListener("close", event => this.disconnect(c, false, "socket_close", event.code));
+    socket.addEventListener("error", () => this.disconnect(c, false, "socket_error"));
   }
 
-  disconnect(c, leave = false) {
+  disconnect(c, leave = false, reason = "disconnect", closeCode) {
     if (!this.connections.delete(c)) return;
     this.budget.connected--;
     if (c.grant?.records) {
@@ -779,6 +789,7 @@ export class PartyPool {
     const p = c.member;
     if (p?.scope) this.domains.leave(p);
     else if (p?.room && p.connection === c) {
+      if ((p.role ? p.record : p.room.current)?.phase === 4) this.report?.(reason, p.room, p, closeCode);
       p.connection = p.socket = null;
       if (!leave && !p.role && p.room.current?.phase === 4) p.expires = this.clock() + 10000;
       else p.room.remove(p);
@@ -793,7 +804,7 @@ export class PartyPool {
   sweep() {
     const now = this.clock();
     for (const c of this.connections) {
-      if (now - c.seen >= (c.member ? 15000 : 5000)) this.disconnect(c);
+      if (now - c.seen >= (c.member ? 15000 : 5000)) this.disconnect(c, false, "heartbeat_timeout");
     }
     if (!this.store) this.world.tick();
     this.domains.tick(now);
@@ -801,10 +812,16 @@ export class PartyPool {
       room.turns?.tick(now);
       const m = room.current;
       if (m && ((m.phase === 3 && now - m.progress >= 30000) ||
-          (m.phase === 4 && now - (m.report?.at ?? m.progress) >= 30000))) room.abort(timeout);
+          (m.phase === 4 && now - (m.report?.at ?? m.progress) >= 30000))) {
+        this.report?.(m.report ? "settlement_timeout" : m.phase === 3 ? "load_timeout" : "input_timeout", room);
+        room.abort(timeout);
+      }
       for (const p of [...room.players]) {
         if (m?.phase === -1 && p.connection) this.disconnect(p.connection, true);
-        else if (p.expires && (now >= p.expires || m?.phase !== 4)) room.remove(p);
+        else if (p.expires && (now >= p.expires || m?.phase !== 4)) {
+          if (m?.phase === 4) this.report?.("resume_timeout", room, p);
+          room.remove(p);
+        }
       }
     }
     if (!this.connections.size && !this.rooms.size && !this.domains.receipts.size) {
@@ -816,7 +833,8 @@ export class PartyPool {
   receive(c, text) {
     const now = this.clock();
     c.budget = Math.min(240, c.budget + Math.max(0, now - c.seen) * 0.12) - 1;
-    if (c.budget < 0 || typeof text !== "string" || text.length > 2048) return this.disconnect(c, true);
+    if (c.budget < 0) return this.disconnect(c, true, "input_rate");
+    if (typeof text !== "string" || text.length > 2048) return this.disconnect(c, true, "invalid_packet");
     const size = /[\u0080-\uffff]/.test(text) ? encoder.encode(text).length : text.length;
     if (size > 2048) return this.disconnect(c, true);
     this.budget.metrics.received++;
@@ -824,7 +842,7 @@ export class PartyPool {
     let data;
     try { data = JSON.parse(text); } catch { return this.disconnect(c, true); }
     if (!data || typeof data.op !== "string") return this.disconnect(c, true);
-    if (data.op === "leave") return this.disconnect(c, true);
+    if (data.op === "leave") return this.disconnect(c, true, "leave");
     if (c.member) {
       c.seen = now;
       // The Kai worker waits for the resume response before sending again.

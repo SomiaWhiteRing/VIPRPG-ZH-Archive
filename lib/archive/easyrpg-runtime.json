@@ -1,10 +1,10 @@
 {
-  "version": "2026.12.27-kai-online.1",
-  "revision": "943dcb07ee60cde6686b8a84958565116bacf8cb",
-  "build": "kai-web-emsdk-5.0.5-943dcb07ee60",
+  "version": "2026.12.27-kai-online.2",
+  "revision": "c01828b7e73f0982157253320c062eefd6c4491b",
+  "build": "kai-web-emsdk-5.0.5-c01828b7e73f",
   "emscriptenVersion": "5.0.5",
   "buildscriptsRevision": "e32f89b02864dbbca81d317575839668f18e7f57",
-  "archiveSha256": "7a696b30da2d8fa0aa89e8357007a18b409379c70509cfce46d7e0ddf868abf0",
+  "archiveSha256": "8a7f17f9acb5355a11d3dfab97680d992e28085ce5111895a3d53e3b0e411734",
   "soundfontSha256": "6c2ff6e9219989e0a2d39e633cbdc7d8f8a575903985160495aeab5d01cc48e6",
   "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
   "movieDecoder": {

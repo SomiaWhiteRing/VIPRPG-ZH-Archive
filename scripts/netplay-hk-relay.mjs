@@ -1032,7 +1032,16 @@ server.on("upgrade", (request, socket, head) => {
           client.close(1000);
           return;
         }
-        target.pool.parties = new PartyPool({budget: partyBudget});
+        const space = target.pool.id;
+        target.pool.parties = new PartyPool({
+          budget: partyBudget,
+          report(reason, room, peer, closeCode) {
+            const round = peer?.role ? peer.record : room.current;
+            console.log(JSON.stringify({event: "netplay_party_connection", space, room: room.id,
+              match: round.id, phase: round.phase, reason, closeCode, through: round.through,
+              ...(peer && {seat: peer.seat, role: peer.role, cursor: peer.role ? peer.cursor : round.next[peer.seat - 1]})}));
+          },
+        });
         partyPaths.add(target.pool);
       }
       const source = target.account?.toy ? "toy" : "site";
