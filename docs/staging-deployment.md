@@ -60,6 +60,8 @@ DefaultSpace=1.1.0
 
 预生产玉露弹（作品 18）的联机空间使用 `netplay-hk-staging.viprpg.org`，Cloudflare 仅解析香港服务器的公网 IP。[香港联机服务](../scripts/netplay-hk-relay.mjs) 以 Debian 的 Node.js 和 `node-ws` 运行。`NETPLAY_SPACE_PATH` 对应中继地址的固定数字路径，兼容既有配置中的 `NETPLAY_ARCHIVE_VERSION`。Caddy 将 HTTPS 和 WebSocket 转发到本机 8787 端口。预生产 Worker 和香港服务使用同一份 `NETPLAY_HK_IDENTITY_KEY` 签发及验证昵称和头像，访客使用默认头像。
 
+若当前网络在香港预生产域名的 TLS 握手阶段重置连接，访客可在网页游玩地址或 `/api/works/18/web-play` 上加 `?netplayHkBackup=1`，使用同一台服务器已配置的 `85-189-41-214.sslip.io`。该选项只改变香港预生产的访客入口，保留空间、房间池和签名校验。登录用户、Toy 和正式网站沿用原入口。它不会改变设备代理或启用玩家间直连。复测时核对两域名的解析、证书和 Caddy 目标，确认联机套接字直达香港公网地址。服务器更换 IP 时同步核对备用域名。
+
 ### 玉露弹日语版 1.2 候选
 
 1. 从独立仓库用 1.2 和 1.1 两份日文原版生成 `Gyokurodama-Netplay-ja-1.2.0.zip`，上传根目录为工程根的整包，保留 `GyokuroRules.ini`、两组地图和版本专用素材。当前单工程共用大厅地图 22，回放场地号由清单映射。

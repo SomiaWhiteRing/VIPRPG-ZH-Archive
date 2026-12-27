@@ -8,7 +8,7 @@ import { workReadCondition } from "@/app/.server/db/work-visibility";
 import type { AppRuntime } from "@/app/.server/runtime";
 import {
   productionNetplayHongKongOrigin, productionNetplayHongKongWork, productionNetplaySiteOrigin,
-  stagingNetplayEdgeOrigin, stagingNetplayHongKongOrigin, stagingNetplaySiteOrigin,
+  stagingNetplayEdgeOrigin, stagingNetplayHongKongBackupOrigin, stagingNetplayHongKongOrigin, stagingNetplaySiteOrigin,
 } from "@/lib/archive/netplay-ingress";
 import { getUserAvatarSrc } from "@/lib/user-profile";
 
@@ -97,7 +97,10 @@ export async function getArchiveNetplayEndpoint(
       user?.id ?? null, record.workId, null, record.netplaySpaceId, ...(identity?.toy ? [ruleset, "toy"] : ruleset ? [ruleset] : [])];
     const payload = Buffer.from(JSON.stringify(profile)).toString("base64url");
     const signature = createHmac("sha256", key).update(payload).digest("base64url");
-    return new URL(`identity/${payload}.${signature}/`, external).href;
+    // Both staging hosts reach the same relay. Keep account and Toy tickets on the site domain.
+    const destination = staging && !user && options.get("netplayHkBackup") === "1"
+      ? new URL(external.pathname, stagingNetplayHongKongBackupOrigin) : external;
+    return new URL(`identity/${payload}.${signature}/`, destination).href;
   }
   if (!runtime.env.NETPLAY_ROOM) return;
   const useStagingEdge = runtime.origin === stagingNetplaySiteOrigin &&
