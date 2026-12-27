@@ -243,6 +243,57 @@ test("abort instead of crediting a disconnected player", t => {
   assert.equal(connect({kind: 1}).room().self, 1);
 });
 
+function loadedMatch(t, mode, modern) {
+  const {pool, connect, tick} = harness(t);
+  const request = {...join, op: modern ? "match2" : "join", mode, batch: 1};
+  const players = ["a", "b"].map(user => connect(request, user));
+  let serial = 0;
+  function control(p, name, args, legacy) {
+    if (!modern) return p.write(legacy);
+    p.write({op: "control", name, args, serial: ++serial});
+    assert.equal(p.latest("control").status, 1);
+  }
+  for (const p of players) control(p, "match ready", [1], ready);
+  control(players[0], "match start", [], launch);
+  const {match} = players[0].room();
+  tick(5000); // The play deadline starts when the last map finishes loading.
+  for (const p of players) control(p, "match loaded", [5], {op: "loaded", match, map: 5});
+  assert.ok(players.every(p => p.room().phase === 4));
+  function heartbeat(ms) {
+    for (let left = ms; left > 0; left -= 5000) {
+      for (const p of players) p.write({op: "ping"});
+      tick(Math.min(left, 5000));
+    }
+  }
+  const input = (seat, frame) => players[seat].write({op: "input", frame, match, keys: 1});
+  function expectTimeout(frame) {
+    heartbeat(10000);
+    input(0, frame); // One player's input cannot advance the clock.
+    heartbeat(19999);
+    assert.ok(players.every(p => !p.latest("error")));
+    assert.ok(pool.budget.reserved > 0);
+    heartbeat(1);
+    for (const p of players) assert.deepEqual(p.latest("error"), {op: "error", error: 9, fatal: 1});
+    assert.deepEqual([pool.connections.size, pool.rooms.size, pool.bytes], [0, 0, 0]);
+    assert.deepEqual([pool.budget.reserved, pool.budget.rate, pool.budget.bandwidth], [0, 0, 0]);
+  }
+  return {heartbeat, input, expectTimeout};
+}
+
+for (const [name, mode, modern] of [["lock", 0, true], ["roll", 1, true], ["legacy party", 1, false]]) {
+  test(name + ": heartbeats cannot keep an incomplete first frame alive", t => {
+    loadedMatch(t, mode, modern).expectTimeout(0);
+  });
+
+  test(name + ": only a complete frame restarts the play deadline", t => {
+    const {heartbeat, input, expectTimeout} = loadedMatch(t, mode, modern);
+    heartbeat(15000);
+    input(0, 0);
+    input(1, 0);
+    expectTimeout(1);
+  });
+}
+
 test("duplicate bytes are idempotent, conflicts abort, excessive lead is rejected", t => {
   const {play} = harness(t);
   const {match, players: [a, b]} = play(2);

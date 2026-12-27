@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { makeAsyncPlay } from "./netplay-party-async.mjs";
+import { createReadBudget, makeAsyncPlay } from "./netplay-party-async.mjs";
 import { createRealms } from "./netplay-party-realms.mjs";
 import { createRecords } from "./netplay-party-records.mjs";
 import { createWorld } from "./netplay-party-world.mjs";
@@ -165,9 +165,10 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
   const remove = db.prepare("DELETE FROM party_values WHERE work=? AND room=? AND rules=? AND key=?");
   const size = db.prepare("SELECT count(*) AS n FROM party_values");
   const read = (room, rules, key) => find.get(work, room, rules, key)?.value ?? 0;
-  const archive = makeAsyncPlay(db, work);
+  const chargeRead = createReadBudget();
+  const archive = makeAsyncPlay(db, work, Date.now, chargeRead);
   const world = createWorld({db, work, owner, requireOwner, roomVersions});
-  const records = createRecords({db,work});
+  const records = createRecords({db, work, chargeRead});
   let realms;
   return {
     archive, world, read, records,
@@ -197,10 +198,17 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
 
 export async function startPartyServer(env = process.env) {
   const config = options(env);
+  const mapLimits = env.KAI_PARTY_MAPS === undefined ? {} : JSON.parse(env.KAI_PARTY_MAPS);
   const store = openWorld(config);
-  const pool = new PartyPool({limit: config.limit, traffic: config.traffic, store, world: store.world, archive: store.archive,
-    batch: env.KAI_PARTY_BATCH !== "0", rollbackBatch: env.KAI_PARTY_ROLLBACK_BATCH !== "0",
-    snapshots: env.KAI_PARTY_SNAPSHOTS !== "0"});
+  let pool;
+  try {
+    pool = new PartyPool({limit: config.limit, traffic: config.traffic, mapLimits, store,
+      world: store.world, archive: store.archive, batch: env.KAI_PARTY_BATCH !== "0",
+      rollbackBatch: env.KAI_PARTY_ROLLBACK_BATCH !== "0", snapshots: env.KAI_PARTY_SNAPSHOTS !== "0"});
+  } catch (error) {
+    store.close();
+    throw error;
+  }
   const ws = new WebSocketServer({noServer: true, maxPayload: 2048, perMessageDeflate: false});
   const server = createServer((request, response) => {
     response.setHeader("Cache-Control", "no-store");

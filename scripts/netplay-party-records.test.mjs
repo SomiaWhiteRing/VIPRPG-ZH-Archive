@@ -4,7 +4,7 @@ import {DatabaseSync} from "node:sqlite";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {makeAsyncPlay} from "./netplay-party-async.mjs";
+import {createReadBudget, makeAsyncPlay} from "./netplay-party-async.mjs";
 import {createRecords} from "./netplay-party-records.mjs";
 
 function setup(t, work = "42", path = ":memory:") {
@@ -18,7 +18,7 @@ function setup(t, work = "42", path = ":memory:") {
     const send = (op, ...args) => records.command(peer, op, args);
     return Object.assign(send, {peer, leave: () => records.leave(peer)});
   }
-  return {use, db, close, tick: () => { now += 32000; }};
+  return {use, db, close, tick: (ms = 32000) => { now += ms; }};
 }
 
 function trace(offset, count) {
@@ -185,4 +185,103 @@ test("a writer cannot avoid per-account limits by changing boards, sockets, seas
   c("ghost chunk", 17, 4, 1, 0, ...trace(0, 1));
   assert.deepEqual(c("ghost publish", 17, 4, 1), [-10]);
   assert.deepEqual(c("ghost find", 17, 4, 0), [1, 0, 0]);
+});
+
+test("read tokens follow an account across sockets and selectors, before any SQLite access", t => {
+  const {use, db, tick} = setup(t);
+  for (let i = 0; i < 14; i++) {
+    const s = use("alice");
+    assert.equal(s("rank read", 1 + i, i, 1024)[0], 1);
+    s.leave();
+  }
+  const s = use("alice");
+  // 8 points remain. Increasing offsets cost more, and even a miss touched SQLite.
+  assert.equal(s("rank read", 2, 1, 257)[0], 1);
+  assert.equal(s("rank read", 2, 1, 513)[0], 1);
+  assert.equal(s("rank read", 2, 1, 256)[0], 1);
+  assert.equal(s("ghost find", 1, 1, 0)[0], 1);
+  assert.deepEqual(s("notes words", 1, 1, 1), [-1]);
+  for (let i = 0; i < 1024; i++) assert.deepEqual(use("alice")("notes read", 1, i, 0), [-10]);
+  // An overloaded reader cannot drain another reader's allowance or the write budget.
+  assert.equal(use("bob")("notes read", 1, 0, 0)[0], 1);
+  assert.deepEqual(s("rank submit", 9, 1, 7), [1, 7, 1]);
+  tick(1000);
+  for (let i = 0; i < 6; i++) assert.deepEqual(s("rank mine", 9, 1), [1, 1, 7, 1]);
+  db.close(); // An accidental query here would throw, even for an empty result.
+  for (const args of [
+    ["rank mine", 2, 1], ["rank read", 2, 1, 1], ["notes read", 1, 2, 0],
+    ["notes words", 3, 1, 5], ["ghost find", 2, 4, 0], ["ghost load", 5, 4, 1, 0],
+  ]) assert.deepEqual(use("alice")(...args), [-10]);
+  assert.deepEqual(s("rank read", 2, 1, 1025), [-5]);
+});
+
+test("record service bounds aggregate database reads and refills without consuming blocked accounts", t => {
+  const {use, tick} = setup(t);
+  const burst = s => {
+    for (let i = 0; i < 16; i++) assert.equal(s("notes read", 1, i, 0)[0], 1);
+  };
+  for (let i = 0; i < 32; i++) burst(use("player" + i));
+  const s = use("other");
+  for (let i = 0; i < 128; i++) assert.deepEqual(s("rank mine", i + 1, 0), [-10]);
+  tick(250); // 256 new pool tokens
+  for (const name of ["other", "next", "new", "last"]) burst(use(name));
+  assert.deepEqual(use("fresh")("ghost find", 7, 1, 0), [-10]);
+  tick(-250);
+  assert.deepEqual(s("rank read", 1, 0, 1), [-10]);
+  tick(250);
+  assert.deepEqual(use("fresh")("rank read", 1, 0, 1), [-10]);
+});
+
+test("cached ghost pages finish after the SQL budget is spent, without reloading the BLOB", t => {
+  const {use, db} = setup(t);
+  const s = use("player");
+  const id = run(s, 1, 3600);
+  assert.equal(s("ghost load", 1, 4, id, 0)[0], 1);
+  for (let i = 0; i < 15; i++) assert.deepEqual(s("ghost load", 1, 4, id + 1, 0), [-1]);
+  db.close();
+  assert.deepEqual(s("ghost load", 1, 4, id, 0), [-10]);
+  for (let i = 40; i < 3600; i += 40) {
+    assert.deepEqual(s("ghost load", 1, 4, id, i), [1, 3600, 215940, ...trace(i, 40)]);
+  }
+  assert.deepEqual(s("ghost load", 1, 4, id, 40), [-6]);
+});
+
+test("account churn never evicts a still-depleted read bucket", t => {
+  const {use, tick} = setup(t);
+  const s = use("first");
+  for (let i = 0; i < 16; i++) assert.equal(s("notes read", 1, 1, 0)[0], 1);
+  for (let i = 1; i < 4096; i++) {
+    if (i === 1985) tick(2100);
+    if (i === 4033) tick(100);
+    assert.equal(use("actor" + i)("ghost find", 1, 1, 0)[0], 1);
+  }
+  assert.deepEqual(use("new")("ghost find", 1, 1, 0), [-10]);
+  tick(500);
+  assert.equal(use("new")("ghost find", 1, 1, 0)[0], 1);
+});
+
+test("old party queries and v2 use the same service and account budget, with cached playback exempt", t => {
+  const db = new DatabaseSync(":memory:");
+  const clock = () => 0;
+  const chargeRead = createReadBudget(clock);
+  const legacy = makeAsyncPlay(db, "31", clock, chargeRead);
+  const records = createRecords({db, work:"31", clock, chargeRead});
+  t.after(() => { legacy.close(); records.close(); if (db.isOpen) db.close(); });
+  const room = {id: 3, rules: 1, mode: 2};
+  const reader = {account: "reader", zone: 2, grant: {records: true}};
+  const prior = (name, ...args) => legacy.command(room, reader, name, args);
+  prior("record", 1);
+  prior("sample", 0, 2, 3, 4);
+  const [id] = prior("publish");
+  assert.deepEqual(prior("point", id, 0), [0, 2, 3, 4]);
+  for (let i = 0; i < 14; i++) assert.deepEqual(prior("rank", 1, 1024), []);
+  assert.deepEqual(records.command(reader, "rank mine", [7, 2]), [1, 0, 0, 0]);
+  assert.deepEqual(records.command({...reader, account: "visitor"}, "rank read", [7, 2, 1]), [1, 0, 0]);
+  db.close(); // A new SQL statement after exhaustion would throw.
+  assert.deepEqual(prior("point", id, 0), [0, 2, 3, 4]);
+  assert.equal(prior("point", id + 1, 0), -10);
+  assert.equal(prior("notes", 0), -10);
+  assert.equal(prior("ghost", 1, 0), -10);
+  assert.equal(prior("rank", 1, 1), -10);
+  assert.deepEqual(records.command({...reader}, "ghost find", [4, 2, 0]), [-10]);
 });

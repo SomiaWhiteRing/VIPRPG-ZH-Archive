@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { issuePath, startPartyServer } from "./netplay-party-server.mjs";
+import { issueAccess, issuePath, startPartyServer } from "./netplay-party-server.mjs";
 
 const { WebSocket } = createRequire(import.meta.url)("ws");
 const origin = "http://127.0.0.1:3000";
@@ -191,4 +191,31 @@ test("same-origin reads require a scoped ticket, trusted proxy, fetch metadata a
   const resume = await connect(server, play + room + suffix, env.KAI_PARTY_ORIGIN);
   resume.send({op:"resume", token:"absent", frame:0, match:1});
   assert.ok([4, 7].includes((await resume.next("error")).error));
+});
+
+test("a signed map uses the host profile even when the first client requests one seat", {timeout: 10000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), "kai-map-"));
+  const env = {KAI_PARTY_PORT: "0", KAI_PARTY_SECRET: secret, KAI_PARTY_DB: join(root, "map.sqlite"),
+    KAI_PARTY_MAPS: JSON.stringify({7: {capacity: 3, zoneCapacity: 2, zones: {5: 1}, rules: 9}})};
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  await assert.rejects(startPartyServer({...env, KAI_PARTY_MAPS: '{"7":{"capacity":0}}'}), /capacity/);
+  const server = await startPartyServer(env);
+  try {
+    async function visit(user, zone, max = 32, rules = 9) {
+      const path = issueAccess(env, user, [{scope:"map",id:7,rules}]);
+      const client = await connect(server, path + "7" + suffix + "&kaiDomain=map");
+      client.send({op:"link", scope:"map"});
+      await client.next("linked");
+      client.send({op:"call", serial:1, name:"map enter", args:[7, rules, max, zone, max]});
+      return (await client.next("answer")).result;
+    }
+    assert.deepEqual(await visit("wrongVersion", 1, 32, 10), [-3]);
+    assert.deepEqual(await visit("first", 1, 1), [1]);
+    assert.deepEqual(await visit("second", 1), [1]);
+    assert.deepEqual(await visit("roomy", 1), [-2]);
+    assert.deepEqual(await visit("third", 5), [1]);
+    assert.deepEqual(await visit("fourth", 6), [-2]);
+  } finally {
+    await server.close();
+  }
 });

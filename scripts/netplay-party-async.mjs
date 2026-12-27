@@ -25,7 +25,42 @@ function write(db, job) {
   }
 }
 
-export function makeAsyncPlay(db, work, clock = Date.now) {
+// A burst covers a simultaneous first page, feed and rank lookup for
+// 128 distinct players. Only the first ghost page reads its SQLite BLOB.
+const readBurst = 64, readRate = 24, poolBurst = 2048, poolRate = 1024;
+const refill = (bucket, now, burst, rate) => Math.min(burst, bucket.balance + (now - bucket.at) * rate / 1000);
+
+// Both protocols share a single SQLite connection per service. Keep the
+// identity independent of protocol version, room, board, socket and ticket.
+export function createReadBudget(clock = Date.now) {
+  const readers = new Map();
+  const pool = {at: clock(), balance: poolBurst};
+  function chargeRead(owner, cost) {
+    // Share both budgets across connections, boards, seasons and courses.
+    // Account denials consume no pool tokens, and vice versa.
+    const now = Math.max(clock(), pool.at);
+    const prev = readers.get(owner);
+    const balance = prev ? refill(prev, now, readBurst, readRate) : readBurst;
+    if (balance < cost) return false;
+    const available = refill(pool, now, poolBurst, poolRate);
+    if (available < cost) return false;
+    if (!prev && readers.size >= 4096) {
+      // Oldest successful read first. Never evict a depleted identity to
+      // make space for a new one or scan the map in the request path.
+      const key = readers.keys().next().value;
+      if (refill(readers.get(key), now, readBurst, readRate) < readBurst) return false;
+      readers.delete(key);
+    }
+    pool.at = now;
+    pool.balance = available - cost;
+    readers.delete(owner);
+    readers.set(owner, {at: now, balance: balance - cost});
+    return true;
+  }
+  return chargeRead;
+}
+
+export function makeAsyncPlay(db, work, clock = Date.now, chargeRead = createReadBudget(clock)) {
   ensure(/^[1-9]\d{0,8}$/.test(work));
   db.exec(`
     CREATE TABLE IF NOT EXISTS party_notes (
@@ -117,16 +152,19 @@ export function makeAsyncPlay(db, work, clock = Date.now) {
     const [a, b, c, d] = args;
     if (name === "notes") {
       ensure(valid(a));
+      if (!chargeRead(account, 4)) return -10;
       const row = notes.get(account, scope, a || maxInt + 1, account);
       return row ? [row.id, row.template, row.a, row.b, row.mine] : [];
     }
     if (name === "rank") {
       ensure(valid(a, 1, 999999) && valid(b, 1, 1024));
+      if (!chargeRead(account, Math.ceil(b / 256))) return -10;
       const row = rank.get(account, scope, a, b - 1);
       return row ? [row.id, row.score, row.mine] : [];
     }
     if (name === "ghost") {
       ensure(valid(a, 1, 999999) && valid(b));
+      if (!chargeRead(account, 1)) return -10;
       const row = ghosts.get(account, scope, a, b || maxInt + 1);
       return row ? [row.id, row.last, row.samples, row.mine] : [];
     }
@@ -136,6 +174,7 @@ export function makeAsyncPlay(db, work, clock = Date.now) {
       // run being played. A sparse recording holds the last known position.
       let run = playback.get(p);
       if (!run || run.scope !== scope || run.id !== a) {
+        if (!chargeRead(account, 4)) return -10;
         const row = load.get(scope, a);
         if (!row) return [-1];
         ensure(valid(row.samples, 1, maxSamples) && row.trace.length === row.samples * stride);

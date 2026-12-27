@@ -1,6 +1,6 @@
 // Dedicated service only. Reuse the v1 tables and database-wide quotas, but
 // never the v1 numeric work/room/rules/zone namespace or its account keys.
-import {makeAsyncPlay} from "./netplay-party-async.mjs";
+import {makeAsyncPlay, createReadBudget} from "./netplay-party-async.mjs";
 
 const max = 2147483647, limit = 3600, page = 40;
 const int = (x, lo = 0, hi = max) => Number.isInteger(x) && x >= lo && x <= hi;
@@ -10,7 +10,7 @@ const arity = new Map([
   ["ghost find", 3], ["ghost load", 4], ["ghost publish", 3],
 ]);
 
-export function createRecords({db, work, clock = Date.now}) {
+export function createRecords({db, work, clock = Date.now, chargeRead = createReadBudget(clock)}) {
   if (!/^[1-9]\d{0,8}$/.test(work)) throw new TypeError("Invalid record work");
   const prepare = sql => db.prepare(sql);
   if (!prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='party_notes'").get()) {
@@ -109,6 +109,7 @@ export function createRecords({db, work, clock = Date.now}) {
     if (!int(id, 1) || !int(offset, 0, limit - 1) || offset % page) return [-5];
     let cached = downloads.get(peer);
     if (!offset) {
+      if (!chargeRead(peer.account, 4)) return [-10];
       const row = load.get(scope, course, id);
       if (!row) return [-1];
       if (!int(row.samples, 1, limit) || row.trace.length !== 16 * row.samples) return [-8];
@@ -138,25 +139,31 @@ export function createRecords({db, work, clock = Date.now}) {
     switch (op) {
       case "notes read": {
         if (!int(a)) return [-5];
+        // Visibility may require walking all 256 moderated entries.
+        if (!chargeRead(peer.account, 4)) return [-10];
         const row = read.get(scope, a || max + 1, owner);
         return row ? [1, row.id, row.template] : [1, 0, 0];
       }
       case "notes words": {
         if (!int(a, 1)) return [-5];
+        if (!chargeRead(peer.account, 1)) return [-10];
         const row = words.get(scope, a, owner);
         return row ? [1, row.a, row.b] : [-1];
       }
       case "rank read": {
         if (!int(a, 1, 1024)) return [-5];
+        if (!chargeRead(peer.account, Math.ceil(a / 256))) return [-10];
         const row = rank.get(scope, key, a - 1);
         return row ? [1, 1, row.score] : [1, 0, 0];
       }
       case "rank mine": {
+        if (!chargeRead(peer.account, 4)) return [-10];
         const row = best.get(scope, owner, key);
         return row ? [1, 1, row.score, lookup(row)] : [1, 0, 0, 0];
       }
       case "ghost find": {
         if (!int(a)) return [-5];
+        if (!chargeRead(peer.account, 1)) return [-10];
         const row = find.get(scope, key, a || max + 1);
         return row ? [1, row.id, row.last] : [1, 0, 0];
       }
