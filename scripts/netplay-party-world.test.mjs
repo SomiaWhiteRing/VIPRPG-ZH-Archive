@@ -9,17 +9,18 @@ function setup(t, persistent = false) {
   const clock = () => now;
   const db = persistent ? new DatabaseSync(":memory:") : undefined;
   let world;
-  function start(work = "1", owner) {
+  function start(work = "1", owner, roomVersions) {
     world?.close();
-    world = createWorld({db, work, clock, owner});
+    world = createWorld({db, work, clock, owner, roomVersions});
   }
   start();
   t.after(() => { world.close(); db?.close(); });
   function room(id = 8, rules = 1) {
     const r = {id, rules, players: [], mode: 2};
     const emit = (peer, name, values) => peer.inbox.push({name, values});
-    function join(account, zone = 5) {
+    function join(account, zone = 5, grant) {
       const p = {zone, account, seat: r.players.length + 1, inbox: []};
+      if (grant) p.connection = {grant};
       r.players.push(p);
       world.sync(r, p, emit);
       return {
@@ -79,6 +80,31 @@ test("only the host can define NPCs and fields, scoped snapshots follow zone and
   b.leave();
   c.leave();
   assert.equal(room().join("a").last("entity"), undefined);
+});
+
+test("delta rosters remove and rebind heroes atomically; zone changes still notify all peers", t => {
+  const world = createWorld();
+  t.after(() => world.close());
+  const [legacy, leaving, delta] = [1, 2, 3].map(seat => ({seat, zone: 1, rosterDelta: seat !== 1, inbox: []}));
+  const room = {mode: 2, id: 4, rules: 1, players: [legacy, leaving, delta]};
+  const emit = (p, name, values) => p.inbox.push([name, values]);
+  const calls = [];
+  const snapshot = (p, name, values) => calls.push([p.seat, name, values]);
+  for (const p of room.players) world.sync(room, p, emit, snapshot);
+  assert.deepEqual(calls, [[1, "wallet", [0]], [2, "wallet", [0]], [3, "wallet", [0]]]);
+  for (const p of room.players) world.command(room, p, "hero", [1, 1], emit);
+  assert.equal(calls.length, 3);
+  legacy.inbox.length = delta.inbox.length = 0;
+  room.players.splice(1, 1);
+  world.leave(room, leaving, emit);
+  delta.seat = 2;
+  world.reseat(room);
+  assert.deepEqual(legacy.inbox, [["entity", [-2, 0, 0, 0, 0, 0]]]);
+  assert.deepEqual(delta.inbox, []);
+  assert.equal(world.command(room, delta, "step", [0, 1], emit)[0], -2);
+  legacy.zone = 2;
+  world.sync(room, legacy, emit, snapshot);
+  assert.deepEqual(delta.inbox.at(-1), ["entity", [-1, 0, 0, 0, 0, 0]]);
 });
 
 test("authoritative boundaries, movement cooldowns, one reward per defeat and timed respawn", t => {
@@ -198,40 +224,136 @@ test("radius two patrol faces the direction of travel through both turns and bac
   }
 });
 
-test("an empty world runs without connections and catches up from an absolute deadline after downtime",
-  {timeout: 5000}, async t => {
-    const {room, tick, db, restart} = setup(t, true);
-    const a = room().join("a");
-    a.call("spawn", 1, 5, 2, 1, 2, 7);
-    a.call("patrol", 1, 2, 1);
-    a.call("timer", 3, 1, 5);
-    a.call("hero", 4, 2);
-    a.call("hit", 1);
-    a.leave();
-    tick(4000, false);
-    const read = () => JSON.parse(db.prepare("SELECT body FROM party_worlds").get().body);
-    assert.equal(read().clocks[0].total, 0);
-    // No players, no world commands, no explicit call to tick().
-    const deadline = Date.now() + 3000;
-    while (!read().clocks[0].total && Date.now() < deadline) await wait(50);
-    assert.equal(read().clocks[0].total, 20);
-    assert.equal(read().entities[0].hp, 1);
-    assert.equal(read().entities[0].x, 7);
-    tick(2000, false);
+test("a play grant cannot initialize a world; each room has a transactional version quota", t => {
+  const {db, room, restart} = setup(t, true);
+  const init = {init: true};
+  const play = {init: false};
+  const build = p => p.call("spawn", 1, 5, 2, 1, 2, 7);
+  const count = () => db.prepare("SELECT COUNT(*) AS n FROM party_worlds").get().n;
+  for (const roomVersions of [0, -1, 1.5, 129, "3"]) {
+    assert.throws(() => createWorld({db, work: "1", roomVersions}));
+  }
+  restart("1", "a");
+  for (let rules = 1; rules <= 4; rules++) {
+    const r = room(8, rules);
+    assert.throws(() => build(r.join("a", 5, play)));
+    assert.throws(() => build(r.join("a", 5, {init: true, expires: 100000})));
+    assert.throws(() => build(r.join("a", 5, {init: true, rules: rules + 1})));
+    assert.throws(() => build(r.join("b", 5, init)));
+    assert.equal(count(), rules - 1);
+    build(r.join("a", 5, init));
+    r.join("b", 5, play).call("hero", 4, 2);
+  }
+  assert.throws(() => build(room(8, 5).join("a", 5, init)));
+  assert.equal(count(), 4);
+  restart("1", "a", 1);
+  // Lowering the limit does not disable previously admitted versions.
+  room(8, 4).join("a", 5, play).call("attr", 1, 1, 2);
+  build(room(9).join("a", 5, init));
+  assert.throws(() => build(room(9, 2).join("a", 5, init)));
+  assert.equal(count(), 5);
+  for (let id = 10; id < 133; id++) build(room(id).join("a", 5, init));
+  assert.equal(count(), 128);
+  assert.throws(() => build(room(133).join("a", 5, init)));
+  restart("2", "a");
+  build(room(8, 5).join("a", 5, init));
+  assert.equal(count(), 129);
+});
+
+test("sleep and restart skip idle transactions and wake once with exact revisions and no duplicate events", t => {
+  const {room, tick, db, restart} = setup(t, true);
+  const a = room().join("a");
+  a.call("spawn", 1, 5, 2, 1, 5, 7);
+  a.call("patrol", 1, 2, 1);
+  a.call("timer", 3, 1, -2);
+  a.call("hero", 4, 2);
+  a.call("hit", 1);
+  a.leave();
+  const read = () => db.prepare("SELECT generation,due,body FROM party_worlds").get();
+  let seconds = 0;
+  for (const interval of [60, 3600, 604800, 86400 * 365]) {
+    const before = read();
+    tick(interval * 500);
     restart();
-    assert.equal(read().entities[0].x, 5);
-    const back = room().join("a");
-    assert.deepEqual(back.last("clock"), [3, 30, 6]);
-    assert.equal(back.last("entity", 1)[3], 4);
-    assert.deepEqual(back.call("timer", 3, 1, 5), [3, 30, 6]);
-    tick(86400000 * 365);
-    assert.deepEqual(back.last("clock"), [3, 999999, 999999]);
-    back.call("timer", 3, 0, 0);
-    back.call("patrol", 1, 0, 0);
-    tick(86400000);
-    assert.deepEqual(back.last("clock"), [3, 0, 0]);
-    assert.equal(back.last("entity", 1)[1], 5);
-  });
+    tick(interval * 500);
+    seconds += interval;
+    assert.deepEqual(read(), before);
+    const r = room();
+    const back = r.join("a");
+    const after = read();
+    assert.equal(after.generation, before.generation + 1);
+    assert.equal(after.due, 100000 + (seconds + 1) * 1000);
+    assert.deepEqual(back.p.inbox.map(m => m.name), ["entity", "clock", "wallet"]);
+    assert.deepEqual(back.last("clock"), [3, Math.max(-999999, -2 * seconds), Math.min(999999, seconds)]);
+    assert.deepEqual(back.last("wallet"), [7]);
+    const revision = (2 + 1 + seconds - 5) % 999999 + 1;
+    // All additional intervals are multiples of the eight-step patrol cycle.
+    assert.deepEqual(back.last("entity", 1), [1, 4, 2, 6, 1, revision]);
+    assert.equal(JSON.parse(after.body).entities[0].at, after.due);
+    const second = r.join("b");
+    assert.deepEqual(second.last("entity", 1), back.last("entity", 1));
+    assert.deepEqual(second.last("wallet"), [0]);
+    tick(-500);
+    tick(500);
+    assert.equal(back.p.inbox.length, 3);
+    assert.equal(second.p.inbox.length, 3);
+    assert.deepEqual(read(), after);
+    second.leave();
+    back.leave();
+  }
+});
+
+test("active worlds checkpoint derived progress together and flush on leave, closing or durable mutation", t => {
+  const {room, tick, db, restart} = setup(t, true);
+  const read = () => db.prepare("SELECT generation,due,body FROM party_worlds").get();
+  const r = room();
+  const a = r.join("a");
+  a.call("timer", 3, 1, 5);
+  a.call("spawn", 1, 5, 2, 1, 1, 9);
+  a.call("patrol", 1, 2, 1);
+  const start = read();
+  for (let n = 0; n < 59; n++) tick(1000);
+  assert.deepEqual(a.last("clock"), [3, 295, 59]);
+  assert.equal(a.last("entity", 1)[5], 61);
+  assert.deepEqual(read(), start);
+  tick(1000, false);
+  const b = r.join("b");
+  assert.deepEqual(b.p.inbox.map(m => m.name), ["entity", "clock", "wallet"]);
+  assert.deepEqual(a.last("clock"), b.last("clock"));
+  assert.deepEqual(a.last("entity", 1), b.last("entity", 1));
+  assert.equal(read().generation, start.generation + 1);
+  tick(1000);
+  a.call("attr", 1, 1, 3);
+  assert.equal(JSON.parse(read().body).clocks[0].count, 61);
+  tick(1000);
+  b.leave();
+  assert.equal(read().generation, start.generation + 2);
+  a.leave();
+  assert.equal(read().generation, start.generation + 3);
+  assert.equal(JSON.parse(read().body).clocks[0].count, 62);
+  room().join("a");
+  tick(1000);
+  restart();
+  assert.equal(JSON.parse(read().body).clocks[0].count, 63);
+  const back = room().join("a");
+  back.call("timer", 3, 0, 0);
+  back.call("patrol", 1, 0, 0);
+  tick(86400000);
+  assert.deepEqual(back.last("clock"), [3, 0, 0]);
+  assert.equal(back.last("entity", 1)[1], 5);
+});
+
+test("active scheduler restarts after the last participant leaves", {timeout: 5000}, async t => {
+  const {room, tick} = setup(t, true);
+  const a = room().join("a");
+  a.call("timer", 3, 1, 5);
+  a.leave();
+  const b = room().join("b");
+  tick(4000, false);
+  const deadline = Date.now() + 3000;
+  while (!b.last("clock")[1] && Date.now() < deadline) await wait(50);
+  assert.deepEqual(b.last("clock"), [3, 20, 4]);
+});
 
 test("bounded, validated rules; entity IDs and clocks can be reused in a different zone", t => {
   const {room, tick} = setup(t);

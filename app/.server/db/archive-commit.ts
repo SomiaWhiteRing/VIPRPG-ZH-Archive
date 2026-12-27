@@ -31,7 +31,7 @@ import { readNewCharacterFaceSheets, registerUserCharacterFaceSheets } from "@/a
 import { type CorePackMetadata, validateCorePackMetadata, validateCorePackReferences } from "@/app/.server/storage/core-pack-validation";
 
 import { FILE_POLICY_VERSION, PACKER_VERSION } from "@/lib/archive/file-policy";
-import { hasPartyRoomInEntry } from "@/lib/archive/lcf-reference-scan";
+import { PartyRoomScan } from "@/lib/archive/lcf-reference-scan";
 import { ResourceReferenceScan, validateResourceCleanupReport } from "@/lib/archive/resource-cleanup";
 import { gameRelativePath } from "@/lib/archive/manifest";
 import { includeSelectedSaves, remainingExcludedTypes } from "@/lib/archive/bundled-saves";
@@ -49,7 +49,7 @@ import { hasPermission } from "@/lib/authz/permissions";
 import type { ArchiveUser } from "@/lib/dto/db/user-access";
 import { HttpError } from "@/lib/http";
 import { isArchiveEngineFamily, isLanguageCode } from "@/lib/labels";
-import { detectEasyRpgConfig, isEasyRpgDetectionFile, parseEasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { applyPartyReview, detectEasyRpgConfig, isEasyRpgDetectionFile, parseEasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import {
   ORIGINAL_RELEASE_DATE_FORMAT_ERROR,
   parseOriginalReleaseDate,
@@ -320,6 +320,10 @@ export async function commitArchiveImport(
   };
 }
 
+// A retry in a warm isolate resumes at unverified entries. This cache cannot
+// bypass ZIP, CRC, digest, resource or manifest verification.
+const partyReviews = new WeakMap<R2Bucket, Map<string, boolean>>();
+
 export async function verifyArchiveSourceManifest(
   runtime: AppRuntime,
   manifest: ArchiveSourceManifest,
@@ -361,15 +365,25 @@ export async function verifyArchiveSourceManifest(
     ? new ResourceReferenceScan([...manifest.files, ...cleanup.excluded], (manifest.archiveVersion.easyRpg?.patches.maniac ?? 0) > 0)
     : null;
   const detectionBytes = new Map<string, Uint8Array>();
-  let partyRoom = false;
+  let reviews = partyReviews.get(runtime.bucket);
+  if (!reviews) partyReviews.set(runtime.bucket, reviews = new Map());
+  const partyRoom = manifest.archiveVersion.easyRpg ? new PartyRoomScan(reviews) : null;
+  // The browser packer puts the database and maps in the verified core pack.
+  // A blob in their place would bypass the entry observer entirely.
+  if (partyRoom && manifest.archiveVersion.sourceType !== "preindexed_manifest" &&
+      manifest.files.some(file => file.storage.kind !== "core_pack" && partyRoom.needsEntry(file.path))) {
+    throw new HttpError(400, "联机检测文件不在核心包中", undefined, "upload.error.engineConfigReview");
+  }
   await validateCorePackReferences(runtime, manifest, objectLedger.corePacks,
-    scan || manifest.archiveVersion.easyRpg ? (path, bytes) => {
-      scan?.consume(path, bytes);
+    scan || manifest.archiveVersion.easyRpg ? (path, bytes, sha256) => {
+      const observed = scan?.consume(path, bytes);
       // Verify both directions, including a missing claim in a new manifest.
-      if (manifest.archiveVersion.easyRpg) partyRoom ||= hasPartyRoomInEntry(path, bytes);
+      partyRoom?.consume(path, bytes, sha256, observed);
       if (manifest.archiveVersion.easyRpg && isEasyRpgDetectionFile(path)) detectionBytes.set(path.toLowerCase(), bytes);
     } : undefined);
-  if (manifest.archiveVersion.easyRpg) {
+  if (manifest.archiveVersion.easyRpg && partyRoom) {
+    let easyIni: Uint8Array | null | undefined = manifest.files.some(file => file.path.toLowerCase() === "easyrpg.ini")
+      ? undefined : null;
     const detected = await detectEasyRpgConfig([...manifest.files, ...(cleanup?.excluded ?? [])].map(file => ({
       path: file.path, size: file.size,
       bytes: async () => {
@@ -378,6 +392,7 @@ export async function verifyArchiveSourceManifest(
         if (archived.storage.kind === "core_pack") {
           const bytes = detectionBytes.get(file.path.toLowerCase());
           if (!bytes) throw new HttpError(400, `引擎检测文件缺失：${file.path}`, undefined, "upload.error.engineFileMissing", { path: file.path });
+          if (file.path.toLowerCase() === "easyrpg.ini") easyIni = bytes;
           return bytes;
         }
         const object = await getBlob(runtime, file.sha256);
@@ -388,10 +403,16 @@ export async function verifyArchiveSourceManifest(
         if (storedSha !== null && storedSha !== file.sha256) throw new HttpError(400, `引擎检测文件校验失败：${file.path}`, undefined, "upload.error.engineFileInvalid", { path: file.path });
         const bytes = new Uint8Array(await object.arrayBuffer());
         if (storedSha === null && await sha256Hex(bytes.buffer) !== file.sha256) throw new HttpError(400, `引擎检测文件校验失败：${file.path}`, undefined, "upload.error.engineFileInvalid", { path: file.path });
-        if (file.path.toLowerCase() === "easyrpg.ini") scan?.consume(file.path, bytes);
+        if (file.path.toLowerCase() === "easyrpg.ini") {
+          easyIni = bytes;
+          scan?.consume(file.path, bytes);
+        }
         return bytes;
       },
-    })), partyRoom);
+    })));
+    if (!applyPartyReview(detected, easyIni, partyRoom.result)) {
+      throw new HttpError(409, "多人联机指令尚未完成复核", "party_review_pending", "upload.error.partyReviewPending");
+    }
     if (stableJson(detected) !== stableJson(manifest.archiveVersion.easyRpg)) {
       throw new HttpError(400, "EasyRPG 运行配置未通过服务器复核，请重新选择原始游戏文件上传", undefined, "upload.error.engineConfigReview");
     }

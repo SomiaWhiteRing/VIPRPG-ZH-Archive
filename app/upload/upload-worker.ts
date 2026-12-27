@@ -12,11 +12,11 @@ import { enumerateUploadSourceFiles, inspectUploadSource, type UploadSourceEntry
 import { includeSelectedSaves, remainingExcludedTypes, selectedGameSaves } from "@/lib/archive/bundled-saves";
 import { crc32 } from "@/lib/archive/crc32";
 import { ResourceReferenceScan } from "@/lib/archive/resource-cleanup";
-import { hasPartyRoomInEntry } from "@/lib/archive/lcf-reference-scan";
+import { PartyRoomScan } from "@/lib/archive/lcf-reference-scan";
 import { MissingResourceScan } from "@/lib/archive/missing-resources";
 import { createRtpResolver } from "@/lib/archive/rtp-restore";
 import { isSharedPlayerPath } from "@/lib/archive/shared-player";
-import { addDetectedManiacPf, addRpg2kV150Engine, detectEasyRpgConfig, enablePartyRoom, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
+import { addDetectedManiacPf, addRpg2kV150Engine, applyPartyReview, detectEasyRpgConfig, type EasyRpgConfig } from "@/lib/archive/easyrpg-config";
 import type { ArchiveCommitMetadata, ArchiveManifest, ArchiveManifestFile, ArchiveSourceManifest, ExcludedFileTypeSummary } from "@/lib/archive/manifest";
 import type { BrowserUploadTaskSnapshot, MetadataBlobUpload, PreparedArchiveSource, UploadRecoveryDraft, UploadFormDraft, UploadSourceKind, UploadTaskCommitResult, UploadTaskPhase, UploadTaskStats, UploadWorkerInput, UploadWorkerOutput } from "@/app/upload/upload-types";
 import { deleteUploadDraft, draftKey, putUploadDraft } from "@/app/upload/upload-drafts";
@@ -106,6 +106,9 @@ const maxUploadConcurrency = 16;
 const minUploadConcurrency = 6;
 const uploadConcurrencyPerHardwareThread = 2;
 const hashByteBudgetBytes = 256 * 1024 * 1024;
+// Reuse only verdicts for content hashed by this worker. The scanner bounds
+// the map and never stores unresolved candidates or original game bytes.
+const partyReviews = new Map<string, boolean>();
 
 self.onmessage = (event: MessageEvent<UploadWorkerInput>) => {
   const message = event.data;
@@ -898,29 +901,30 @@ async function scanAndHash(
     );
     missingScan = missing;
     let easyIniBytes: Uint8Array | null = null;
-    let partyRoom = false;
+    const partyRoom = new PartyRoomScan(partyReviews);
     for (let index = 0; index < includedFiles.length; index++) {
       const file = includedFiles[index];
-      // If the cumulative resource scan budget ran out, use the same bounded
-      // per-entry check as the server. Still respect an explicit INI opt-out.
+      // Reuse completed resource visits. A single bounded fallback covers all
+      // remaining candidates, including files skipped by resource analysis.
       if (!references.needsScan && !missing.scanner.needsScan && file.pathSortKey !== "easyrpg.ini" &&
-          (partyRoom || !/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i.test(file.path) || file.size > 64 * 1024 ** 2)) continue;
+          !partyRoom.needsEntry(file.path)) continue;
       if (/\.(?:ldb|lmt|lmu)$/i.test(file.path) || /^rpg_rt\.ini$/i.test(file.path) ||
           (/^easyrpg\.ini$/i.test(file.path) && file.size <= 1024 ** 2)) {
         assertRuntimeActive(task.localTaskId);
         const bytes = file.cachedBytes ?? await file.source.bytes();
         if (file.pathSortKey === "easyrpg.ini") easyIniBytes = bytes;
         references.consume(file.path, bytes);
-        missing.scanner.consume(file.path, bytes);
-        partyRoom ||= missing.scanner.hasPartyRoom || (!missing.scanner.needsScan && hasPartyRoomInEntry(file.path, bytes));
+        const observed = missing.scanner.consume(file.path, bytes);
+        partyRoom.consume(file.path, bytes, file.sha256, observed);
         task = emitTask(setPhase(task, "analyzing_resources", (index + 1) / includedFiles.length, file.path));
         // Let cancellation messages run even when all core bytes are already cached.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     }
     const resourceCleanup = references.finish();
-    if (partyRoom && (easyIniBytes || !includedFiles.some(file => file.pathSortKey === "easyrpg.ini"))) {
-      enablePartyRoom(easyRpg, easyIniBytes);
+    const easyIni = easyIniBytes ?? (includedFiles.some(file => file.pathSortKey === "easyrpg.ini") ? undefined : null);
+    if (!applyPartyReview(easyRpg, easyIni, partyRoom.result)) {
+      throw new UiFeedbackError("upload.error.partyReviewPending");
     }
     if (missing.scanner.hasRpg2kV150Input) {
       const index = includedFiles.findIndex(file => file.pathSortKey === "easyrpg.ini");

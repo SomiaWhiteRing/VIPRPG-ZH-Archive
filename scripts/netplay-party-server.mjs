@@ -15,6 +15,7 @@ import { PartyPool } from "./netplay-party.mjs";
 const { WebSocketServer } = createRequire(import.meta.url)("ws");
 const validId = text => /^[1-9]\d{0,5}$/.test(text);
 const validUser = text => typeof text === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(text);
+const validRules = n => Number.isInteger(n) && n >= 0 && n <= 2147483647;
 function options(env) {
   const url = new URL(env.KAI_PARTY_ORIGIN ?? "http://127.0.0.1:3000");
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -26,6 +27,12 @@ function options(env) {
   if (!/^[1-9]\d{0,8}$/.test(work) || !Number.isInteger(port) || port < 0 || port > 65535 ||
       !Number.isInteger(limit) || limit < 1 || limit > 512)
     throw new Error("Invalid KAI_PARTY_WORK, KAI_PARTY_PORT or KAI_PARTY_CAPACITY");
+  const roomVersions = Number(env.KAI_PARTY_ROOM_VERSIONS ?? "4");
+  if (!Number.isInteger(roomVersions) || roomVersions < 1 || roomVersions > 128)
+    throw new Error("Invalid KAI_PARTY_ROOM_VERSIONS");
+  const rules = env.KAI_PARTY_RULES;
+  if (rules !== undefined && (!/^(0|[1-9]\d{0,9})$/.test(rules) || !validRules(Number(rules))))
+    throw new Error("Invalid KAI_PARTY_RULES");
   const guests = env.KAI_PARTY_GUESTS === "1";
   const secret = env.KAI_PARTY_SECRET;
   const owner = env.KAI_PARTY_OWNER;
@@ -33,8 +40,18 @@ function options(env) {
   if (guests && !local) throw new Error("Guest mode requires a loopback origin");
   if ((!guests || secret !== undefined) && (!secret || Buffer.byteLength(secret) < 32))
     throw new Error("Configure a dedicated KAI_PARTY_SECRET of at least 32 bytes");
+  const traffic = {};
+  for (const [key, name] of Object.entries({roomRate: "ROOM_PACKETS", roomBandwidth: "ROOM_BYTES",
+    rate: "POOL_PACKETS", bandwidth: "POOL_BYTES"})) {
+    const raw = env["KAI_PARTY_" + name];
+    if (raw === undefined) continue;
+    if (!Number.isSafeInteger(Number(raw)) || Number(raw) < 1) throw new Error("Invalid KAI_PARTY_" + name);
+    traffic[key] = Number(raw);
+  }
   const database = resolve(env.KAI_PARTY_DB ?? join(homedir(), ".kai-party", "world.sqlite"));
-  return {origin: url.origin, work, port, limit, guests, secret, database, owner, requireOwner: !local, prefix: "/api/netplay/v1/" + work + "/"};
+  return {origin: url.origin, host: url.host, https: url.protocol === "https:", local, roomVersions,
+    rules: rules === undefined ? undefined : Number(rules), work, port, limit, guests, secret, database,
+    owner, traffic, requireOwner: !local, prefix: "/api/netplay/v1/" + work + "/"};
 }
 
 function signature(config, payload) {
@@ -43,17 +60,31 @@ function signature(config, payload) {
 }
 
 // Call only from a trusted host. No public ticket issuing endpoint exists.
-export function issuePath(env, user, room, access = "play", team = 0) {
+export function issuePath(env, user, room, access = "play", team = 0, rules) {
   const config = options(env);
-  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !config.secret || !validUser(user) || !validId(String(room)) || !["play", "read"].includes(access))
-    throw new Error("Expected ticket USER ROOM [play|read] [TEAM] and a server secret");
+  if (rules === undefined) rules = config.rules;
+  if ((!config.local || rules !== undefined || access === "build") && !validRules(rules))
+    throw new Error("Specify a rule version for the ticket");
+  if (access === "build" && user !== config.owner) throw new Error("Expected KAI_PARTY_OWNER");
+  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !config.secret || !validUser(user) ||
+      !validId(String(room)) || !["play", "read", "build"].includes(access))
+    throw new Error("Expected ticket USER ROOM [play|read|build] [TEAM] [RULES] and a server secret");
   const data = [user, Number(room), access, Date.now() + 600000, team];
+  if (rules !== undefined) data.push(rules);
   const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
   return config.prefix + "identity/" + payload + "." + signature(config, payload).toString("base64url") + "/";
 }
 
 function authorize(config, request, reading) {
-  if (request.method !== "GET" || request.headers.origin !== config.origin ||
+  // Plain same-origin fetch can omit Origin. This server listens only on
+  // loopback. The TLS terminator must replace X-Forwarded-Proto and keep Host.
+  const headers = request.headers;
+  const sameRead = reading && headers.origin === undefined && headers.host === config.host &&
+    headers["sec-fetch-site"] === "same-origin" &&
+    ["cors", "same-origin"].includes(headers["sec-fetch-mode"]) &&
+    (config.https ? headers["x-forwarded-proto"] === "https" :
+      !headers["x-forwarded-proto"] || headers["x-forwarded-proto"] === "http");
+  if (request.method !== "GET" || (!sameRead && headers.origin !== config.origin) ||
       !request.url?.startsWith(config.prefix) || request.url.length > 2048) return;
   const url = new URL(request.url, config.origin);
   const path = url.pathname.slice(config.prefix.length);
@@ -62,20 +93,26 @@ function authorize(config, request, reading) {
   if (!reading && (url.searchParams.get("kaiParty") !== "1" || url.searchParams.get("roomAccess") !== "1")) return;
   const [, payload, mac, room] = match;
   if (!payload) {
-    if (config.guests) return {room: Number(room), user: "", url};
+    if (config.guests && !sameRead)
+      return {room: Number(room), user: "", url, grant: {rules: config.rules, init: false}};
     return;
   }
   if (!config.secret) return;
   const received = Buffer.from(mac, "base64url");
   const expected = signature(config, payload);
   if (received.length !== expected.length || !timingSafeEqual(expected, received)) return;
-  const [user, boundRoom, access, expires, team = 0] = JSON.parse(Buffer.from(payload, "base64url").toString());
-  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !validUser(user) || boundRoom !== Number(room) || (access !== "play" && !(reading && access === "read")) ||
+  const [user, boundRoom, access, expires, team = 0, boundRules] = JSON.parse(Buffer.from(payload, "base64url").toString());
+  // Unversioned tickets are restricted to the explicit migration default
+  // outside local testing. They can never initialize a persistent world.
+  const rules = boundRules === undefined ? config.rules : boundRules;
+  if ((!config.local || rules !== undefined) && !validRules(rules)) return;
+  const init = access === "build" && validRules(boundRules) && user === config.owner;
+  if (!Number.isSafeInteger(team) || team < 0 || team > 999999 || !validUser(user) || boundRoom !== Number(room) || (!init && access !== "play" && !(reading && access === "read")) ||
       !Number.isSafeInteger(expires) || Date.now() >= expires) return;
-  return {room: boundRoom, user, team, url};
+  return {room: boundRoom, user, team, url, grant: {rules, init, expires}};
 }
 
-function openWorld({database, work, owner, requireOwner}) {
+function openWorld({database, work, owner, requireOwner, roomVersions}) {
   mkdirSync(dirname(database), {recursive: true, mode: 0o700});
   const db = new DatabaseSync(database);
   db.exec(`
@@ -95,7 +132,7 @@ function openWorld({database, work, owner, requireOwner}) {
   const size = db.prepare("SELECT count(*) AS n FROM party_values");
   const read = (room, rules, key) => find.get(work, room, rules, key)?.value ?? 0;
   const archive = makeAsyncPlay(db, work);
-  const world = createWorld({db, work, owner, requireOwner});
+  const world = createWorld({db, work, owner, requireOwner, roomVersions});
   return {
     archive, world, read,
     load: (room, rules) => new Map(select.all(work, room, rules).map(row => [row.key, row.value])),
@@ -122,7 +159,9 @@ function openWorld({database, work, owner, requireOwner}) {
 export async function startPartyServer(env = process.env) {
   const config = options(env);
   const store = openWorld(config);
-  const pool = new PartyPool({limit: config.limit, store, world: store.world, archive: store.archive});
+  const pool = new PartyPool({limit: config.limit, traffic: config.traffic, store, world: store.world, archive: store.archive,
+    batch: env.KAI_PARTY_BATCH !== "0", rollbackBatch: env.KAI_PARTY_ROLLBACK_BATCH !== "0",
+    snapshots: env.KAI_PARTY_SNAPSHOTS !== "0"});
   const ws = new WebSocketServer({noServer: true, maxPayload: 2048, perMessageDeflate: false});
   const server = createServer((request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -134,6 +173,8 @@ export async function startPartyServer(env = process.env) {
     if (!/^(0|[1-9]\d{0,9})$/.test(rules) || Number(rules) > 2147483647 ||
         !/^(0|[1-9]\d{0,5})$/.test(key)) return response.writeHead(400).end();
     try {
+      if (target.grant.rules !== undefined && target.grant.rules !== Number(rules))
+        return response.writeHead(403).end();
       const value = store.read(target.room, Number(rules), Number(key));
       response.writeHead(200, {"Content-Type": "application/json", "Access-Control-Allow-Origin": config.origin});
       response.end(JSON.stringify({value}));
@@ -145,7 +186,7 @@ export async function startPartyServer(env = process.env) {
     if (!target) return socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     ws.handleUpgrade(request, socket, head, client => {
       client.on("error", () => client.terminate());
-      pool.connect(target.room, client, target.user, target.team);
+      pool.connect(target.room, client, target.user, target.team, target.grant);
     });
   });
   try {
@@ -159,6 +200,7 @@ export async function startPartyServer(env = process.env) {
   }
   return {
     port: server.address().port,
+    metrics: () => ({...pool.budget.metrics, records: pool.bytes, reserved: pool.budget.reserved}),
     async close() {
       for (const client of ws.clients) client.terminate();
       await new Promise(done => ws.close(done));
@@ -171,7 +213,8 @@ export async function startPartyServer(env = process.env) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv[2] === "ticket") {
-    console.log(issuePath(process.env, process.argv[3], process.argv[4], process.argv[5], Number(process.argv[6] ?? 0)));
+    console.log(issuePath(process.env, process.argv[3], process.argv[4], process.argv[5], Number(process.argv[6] ?? 0),
+      process.argv[7] === undefined ? undefined : Number(process.argv[7])));
   } else {
     const app = await startPartyServer();
     console.log("Kai party server listening on 127.0.0.1:" + app.port);

@@ -2208,6 +2208,7 @@ export const en = {
   "upload.error.notCommitting": "The import has not reached the commit stage yet",
   "upload.error.sourceUnverified": "The server has not finished verifying the game files. Upload them again",
   "upload.error.engineConfigReview": "The EasyRPG runtime configuration failed server verification. Select the original game files and upload them again",
+  "upload.error.partyReviewPending": "Multiplayer detection is incomplete. Existing settings are unchanged. Retry or check the map and database files. You can also set Enabled=1 or Enabled=0 under [Netplay] in EasyRPG.ini before uploading again.",
   "upload.error.resourceReview": "The excluded assets failed the server’s reference check. Turn off asset cleanup and upload again",
   "upload.error.targetMismatch": "The import does not match the game being updated",
   "upload.error.targetPermission": "You do not have permission to update this game",

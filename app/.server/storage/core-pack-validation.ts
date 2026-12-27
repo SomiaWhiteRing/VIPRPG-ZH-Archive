@@ -15,6 +15,7 @@ type ExpectedEntry = {
 };
 
 type VerifiedPack = { etag: string; entries: ReadonlyMap<string, ExpectedEntry>; weight: number };
+type VerifiedEntryObserver = (path: string, bytes: Uint8Array, sha256: string) => void;
 const verifiedPacks = new WeakMap<R2Bucket, Map<string, VerifiedPack>>();
 const maxVerifiedEntries = 20_000;
 const maxVerifiedMetadataBytes = 4 * 1024 * 1024;
@@ -23,7 +24,7 @@ function matchesVerifiedEntries(expected: Map<string, ExpectedEntry>, verified: 
   if (expected.size !== verified.entries.size) return false;
   for (const [path, entry] of expected) {
     const previous = verified.entries.get(path);
-    if (!previous || previous.sha256 !== entry.sha256 || previous.size !== entry.size || previous.crc32 !== entry.crc32) return false;
+    if (!previous || previous.path !== entry.path || previous.sha256 !== entry.sha256 || previous.size !== entry.size || previous.crc32 !== entry.crc32) return false;
   }
   return true;
 }
@@ -31,7 +32,7 @@ function matchesVerifiedEntries(expected: Map<string, ExpectedEntry>, verified: 
 function rememberVerifiedPack(bucket: R2Bucket, hash: string, etag: string, entries: Map<string, ExpectedEntry>) {
   if (entries.size > maxVerifiedEntries) return;
   let weight = 256;
-  for (const path of entries.keys()) weight += 384 + 2 * path.length;
+  for (const [path, entry] of entries) weight += 384 + 2 * (path.length + entry.path.length);
   if (weight > maxVerifiedMetadataBytes) return;
   let cache = verifiedPacks.get(bucket);
   if (!cache) verifiedPacks.set(bucket, cache = new Map());
@@ -64,7 +65,7 @@ export async function validateCorePackReferences(
   runtime: AppRuntime,
   manifest: Pick<ArchiveManifest, "files" | "corePacks">,
   metadataBySha256: ReadonlyMap<string, CorePackMetadata>,
-  onVerifiedEntry?: (path: string, bytes: Uint8Array) => void,
+  onVerifiedEntry?: VerifiedEntryObserver,
 ): Promise<void> {
   const expectedByPack = validateCorePackMetadataAndEntries(
     manifest,
@@ -138,8 +139,10 @@ function validateCorePackMetadataAndEntries(
         `Duplicate core-pack entry: ${file.storage.entry}`,
       );
     }
+    // The ZIP lookup key can differ from the game path that determines how
+    // verified bytes are interpreted by engine and resource observers.
     entries.set(file.storage.entry, {
-      path: file.storage.entry,
+      path: file.path,
       sha256: file.sha256,
       size: file.size,
       crc32: file.crc32,
@@ -192,7 +195,7 @@ function validateCorePackMetadataAndEntries(
 async function verifyZipStream(
   body: ReadableStream<Uint8Array>,
   expected: Map<string, ExpectedEntry>,
-  onVerifiedEntry?: (path: string, bytes: Uint8Array) => void,
+  onVerifiedEntry?: VerifiedEntryObserver,
 ): Promise<void> {
   const checks: Promise<void>[] = [];
   const seen = new Set<string>();
@@ -236,7 +239,7 @@ async function verifyZipStream(
       }
       const check = sha256Hex(bytes.buffer).then((hash) => {
         if (hash !== entry.sha256) throw new HttpError(400, `Core-pack entry SHA-256 mismatch: ${entry.path}`);
-        onVerifiedEntry?.(entry.path, bytes);
+        onVerifiedEntry?.(entry.path, bytes, hash);
         verified++;
       });
       // Await each transport chunk's completed entries before reading more data.
@@ -270,7 +273,7 @@ async function verifyZipStream(
 async function verifyZipBytes(
   bytes: Uint8Array,
   expected: Map<string, ExpectedEntry>,
-  onVerifiedEntry?: (path: string, bytes: Uint8Array) => void,
+  onVerifiedEntry?: VerifiedEntryObserver,
 ): Promise<void> {
   await verifyZipStream(new ReadableStream<Uint8Array>({
     start(controller) {

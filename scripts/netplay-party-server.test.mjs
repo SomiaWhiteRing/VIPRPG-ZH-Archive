@@ -96,7 +96,7 @@ test("team loot and ghost data follow signed accounts across restart, not seat n
     rmSync(root, {recursive: true, force: true});
   });
   async function player(user, team) {
-    const conn = await connect(server, issuePath(env, user, room, "play", team) + room + suffix, env.KAI_PARTY_ORIGIN);
+    const conn = await connect(server, issuePath(env, user, room, user === "original" ? "build" : "play", team, 9) + room + suffix, env.KAI_PARTY_ORIGIN);
     conn.send({op:"join", kind:0, rules:9, min:1, max:0, role:0, mode:2, ext:1, team:99});
     const info = await conn.next("room");
     assert.deepEqual([info.team, info.persistent, info.archive], [team, 1, 1]);
@@ -136,4 +136,59 @@ test("team loot and ghost data follow signed accounts across restart, not seat n
   const c = await player("rival", 3);
   await c("hero", 2, 3);
   assert.deepEqual(await c("loot", 1), [1, 1, 7]);
+});
+
+test("same-origin reads require a scoped ticket, trusted proxy, fetch metadata and the right version", {timeout: 10000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), "kai-party-origin-"));
+  const env = {KAI_PARTY_PORT: "0", KAI_PARTY_WORK: "53", KAI_PARTY_SECRET: secret, KAI_PARTY_OWNER: "owner",
+    KAI_PARTY_ORIGIN: "https://game.example", KAI_PARTY_DB: join(root, "party.sqlite")};
+  const server = await startPartyServer(env);
+  t.after(async () => {
+    await server.close();
+    rmSync(root, {recursive: true, force: true});
+  });
+  const {request} = await import("node:http");
+  const read = issuePath(env, "alice", room, "read", 0, 8);
+  const play = issuePath(env, "owner", room, "play", 0, 8);
+  const build = issuePath(env, "owner", room, "build", 0, 8);
+  const ordinary = {host: "game.example", "x-forwarded-proto": "https",
+    "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors"};
+  const get = (headers, path = read, rules = 8, id = room) => new Promise((resolve, reject) => {
+    const req = request({host: "127.0.0.1", port: server.port, headers,
+      path: path + id + "/shared?rules=" + rules + "&key=9"}, res => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+  assert.equal(await get(ordinary), 200);
+  assert.equal(await get({origin: env.KAI_PARTY_ORIGIN}), 200);
+  for (const fields of [{origin: "null"}, {origin: "https://other.example"}, {host: "wrong.example"},
+    {"sec-fetch-site":"cross-site"}, {"sec-fetch-mode":"navigate"}, {"x-forwarded-proto":"http"}])
+    assert.equal(await get({...ordinary, ...fields}), 403);
+  assert.equal(await get({}), 403);
+  assert.equal(await get(ordinary, "/api/netplay/v1/53/"), 403);
+  assert.equal(await get(ordinary, read, 9), 403);
+  assert.equal(await get(ordinary, read, 8, room + 1), 403);
+  assert.throws(() => issuePath(env, "alice", room, "build", 0, 8), /OWNER/);
+  assert.throws(() => issuePath(env, "alice", room), /version/);
+  await assert.rejects(connect(server, play + room + suffix, ""), /403/);
+  const enter = async (path, rules) => {
+    const p = await connect(server, path + room + suffix, env.KAI_PARTY_ORIGIN);
+    p.send({op:"join", kind:0, min:1, max:0, mode:2, role:0, ext:1, rules});
+    return p;
+  };
+  const invalid = await enter(build, 9);
+  assert.equal((await invalid.next("error")).error, 4);
+  for (const [path, status] of [[play, -4], [build, 1]]) {
+    const peer = await enter(path, 8);
+    assert.equal((await peer.next("room")).phase, 2);
+    peer.send({op:"command", name:"arena", args:[20,15,2,3], serial:1});
+    assert.equal((await peer.next("reply")).status, status);
+    peer.send({op:"leave"});
+  }
+  const resume = await connect(server, play + room + suffix, env.KAI_PARTY_ORIGIN);
+  resume.send({op:"resume", token:"absent", frame:0, match:1});
+  assert.ok([4, 7].includes((await resume.next("error")).error));
 });

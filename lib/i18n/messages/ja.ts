@@ -2208,6 +2208,7 @@ export const ja = {
   "upload.error.notCommitting": "インポート処理はまだ登録段階に進んでいません",
   "upload.error.sourceUnverified": "ゲームファイルのサーバー検証が完了していません。アップロードし直してください",
   "upload.error.engineConfigReview": "EasyRPG の実行設定をサーバーで確認できませんでした。元のゲームファイルを選び直してアップロードしてください",
+  "upload.error.partyReviewPending": "マルチプレイの使用有無を判定できませんでした。以前の設定は保持されています。再試行するか、マップとデータベースを確認してください。EasyRPG.ini の [Netplay] に Enabled=1 または Enabled=0 を指定して再アップロードすることもできます。",
   "upload.error.resourceReview": "除外素材の一覧をサーバーで確認できませんでした。素材の整理をオフにしてアップロードし直してください",
   "upload.error.targetMismatch": "インポート処理と更新先の作品が一致しません",
   "upload.error.targetPermission": "この作品を更新する権限がありません",
