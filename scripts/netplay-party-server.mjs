@@ -9,6 +9,8 @@ import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { makeAsyncPlay } from "./netplay-party-async.mjs";
+import { createRealms } from "./netplay-party-realms.mjs";
+import { createRecords } from "./netplay-party-records.mjs";
 import { createWorld } from "./netplay-party-world.mjs";
 import { PartyPool } from "./netplay-party.mjs";
 
@@ -75,6 +77,30 @@ export function issuePath(env, user, room, access = "play", team = 0, rules) {
   return config.prefix + "identity/" + payload + "." + signature(config, payload).toString("base64url") + "/";
 }
 
+// One signed endpoint may authorize several *explicit* independent targets.
+// A map ticket never confers access to a table or to records with the same ID.
+export function issueAccess(env, user, targets, team = 0) {
+  const config = options(env);
+  if (!config.secret || !validUser(user) || !Array.isArray(targets) || !targets.length || targets.length > 16 ||
+      !Number.isSafeInteger(team) || team < 0 || team > 999999) throw new Error("Invalid session");
+  const seen = new Set();
+  const entries = targets.map(target => {
+    const {scope, id, rules, build = false} = target;
+    const key = scope + "/" + id;
+    if (!["map","table","realm","records","roll","lock"].includes(scope) ||
+        !Number.isInteger(id) || !validId(String(id)) || seen.has(key) ||
+        (scope === "records" ? id !== 1 || rules !== undefined : !validRules(rules)) ||
+        typeof build !== "boolean" || (build && (scope !== "realm" || config.owner !== user))) {
+      throw new Error("Invalid scope");
+    }
+    seen.add(key);
+    return [scope,id,rules ?? null,build];
+  });
+  const data = [user,0,"domains",Date.now()+600000,team,entries];
+  const payload = Buffer.from(JSON.stringify(data)).toString("base64url");
+  return config.prefix + "identity/" + payload + "." + signature(config,payload).toString("base64url") + "/";
+}
+
 function authorize(config, request, reading) {
   // Plain same-origin fetch can omit Origin. This server listens only on
   // loopback. The TLS terminator must replace X-Forwarded-Proto and keep Host.
@@ -102,6 +128,14 @@ function authorize(config, request, reading) {
   const expected = signature(config, payload);
   if (received.length !== expected.length || !timingSafeEqual(expected, received)) return;
   const [user, boundRoom, access, expires, team = 0, boundRules] = JSON.parse(Buffer.from(payload, "base64url").toString());
+  if (access === "domains") {
+    if (reading || !Array.isArray(boundRules) || Date.now() >= expires || !validUser(user)) return;
+    const scope = url.searchParams.get("kaiDomain");
+    const target = boundRules.find(entry => entry[0] === scope && entry[1] === Number(room));
+    if (!target || (target[3] && user !== config.owner)) return;
+    return {room:Number(room),user,team,url,grant:{scope,records:scope === "records",
+      rules:target[2] ?? undefined,init:target[3],expires}};
+  }
   // Unversioned tickets are restricted to the explicit migration default
   // outside local testing. They can never initialize a persistent world.
   const rules = boundRules === undefined ? config.rules : boundRules;
@@ -133,8 +167,13 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
   const read = (room, rules, key) => find.get(work, room, rules, key)?.value ?? 0;
   const archive = makeAsyncPlay(db, work);
   const world = createWorld({db, work, owner, requireOwner, roomVersions});
+  const records = createRecords({db,work});
+  let realms;
   return {
-    archive, world, read,
+    archive, world, read, records,
+    realms(options) {
+      return realms ??= createRealms({...options,db,work,owner,roomVersions});
+    },
     load: (room, rules) => new Map(select.all(work, room, rules).map(row => [row.key, row.value])),
     commit(room, rules, key, expected, value) {
       db.exec("BEGIN IMMEDIATE");
@@ -152,7 +191,7 @@ function openWorld({database, work, owner, requireOwner, roomVersions}) {
         throw error;
       }
     },
-    close() { world.close(); archive.close(); db.close(); },
+    close() { realms?.close(); records.close(); world.close(); archive.close(); db.close(); },
   };
 }
 
@@ -212,7 +251,9 @@ export async function startPartyServer(env = process.env) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  if (process.argv[2] === "ticket") {
+  if (process.argv[2] === "access") {
+    console.log(issueAccess(process.env, process.argv[3], JSON.parse(process.argv[4]), Number(process.argv[5] ?? 0)));
+  } else if (process.argv[2] === "ticket") {
     console.log(issuePath(process.env, process.argv[3], process.argv[4], process.argv[5], Number(process.argv[6] ?? 0),
       process.argv[7] === undefined ? undefined : Number(process.argv[7])));
   } else {
