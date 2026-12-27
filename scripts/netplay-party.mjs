@@ -180,6 +180,7 @@ class PartyRoom {
       match: m?.id ?? 0, seed: m?.seed ?? 0, map: m?.map ?? 0, error: m?.error ?? 0,
       ready: this.players.map(player => player.ready), result: phase === 5 ? m.result : 0,
       ...(this.v2 && p.role === 1 && phase >= 4 && {watchCursor: p.cursor}),
+      ...(this.v2 && this.mode === 1 && !p.role && phase === 4 && {resultResume: 1}),
       ...(m?.phase === 5 && {endFrame: m.through - 1}),
       ...(phase === 4 && !p.role && {token: p.token})};
   }
@@ -499,7 +500,11 @@ class PartyRoom {
     // Retry only on a disconnected seat, before acknowledgement or expiry.
     const p = this.players.find(player => player.account === c.account && (player.token === data.token ||
       (!player.connection && player.retry && player.retry.token === data.token && now < player.retry.until)));
-    if (m?.phase !== 4 || data.match !== m.id || !p || now >= p.expires ||
+    // A lost decision may leave the player waiting on an open socket after
+    // the result is committed. Only hand back that seat's existing decision.
+    const settled = this.v2 && this.mode === 1 && m?.phase === 5 && p?.report &&
+      data.resultFrame === m.through - 1 && data.frame === m.through;
+    if ((!settled && m?.phase !== 4) || data.match !== m.id || !p || now >= p.expires ||
         !integer(data.frame, Math.max(0, m.through - 256), m.through)) return error(c, stale, true);
     this.flush(m);
     const previous = p.connection;
@@ -514,6 +519,7 @@ class PartyRoom {
     p.expires = undefined;
     p.token = randomUUID();
     this.state(p);
+    if (settled) return;
     for (let f = data.frame; f < m.through; f += 128) send(p, m.page(f, Math.min(f + 128, m.through)));
     // A batched lockstep seat waits for the full row, including its own
     // echo. The resumed cursor still suppresses duplicate submissions.
