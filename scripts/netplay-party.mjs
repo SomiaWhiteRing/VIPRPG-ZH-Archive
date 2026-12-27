@@ -2,6 +2,7 @@
 // duel rooms: seat numbers only address a single, frozen match roster.
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { PartyBudget } from "./netplay-party-budget.mjs";
 import { PartyRoutes } from "./netplay-party-routes.mjs";
 import { createWorld } from "./netplay-party-world.mjs";
 import { Turns } from "./netplay-party-turns.mjs";
@@ -11,6 +12,8 @@ const unready = 6, stale = 7, conflict = 8, timeout = 9, exhausted = 10;
 const integer = (n, low = -2147483648, high = 2147483647) => Number.isInteger(n) && n >= low && n <= high;
 const random = () => 1 + randomBytes(4).readUInt32LE(0) % 999999;
 const chunkSize = 512;
+const batchSize = 16, batchDelay = 2;
+const queueLimit = 512 * 1024;
 const encoder = new TextEncoder();
 
 function loadShared(store, room, rules) {
@@ -27,14 +30,56 @@ function close(socket) {
 }
 
 function send(member, data) {
-  const socket = member.socket;
-  if (socket?.readyState !== 1) return;
-  if (socket.bufferedAmount > 512 * 1024) return close(socket);
-  try { socket.send(JSON.stringify(data)); } catch { close(socket); }
+  sendEncoded(member, JSON.stringify(data));
 }
 
+function sendEncoded(member, text, settlement = false) {
+  const socket = member.socket;
+  if (socket?.readyState !== 1) return;
+  if (socket.bufferedAmount > queueLimit) return close(socket);
+  const peer = member.member ?? member;
+  const room = peer.room;
+  let marker;
+  if (room) {
+    // Only typed protocol values leave the server. Count UTF-8 exactly for
+    // opaque route strings while keeping numeric packet fan-out allocation-free.
+    const size = /[\u0080-\uffff]/.test(text) ? encoder.encode(text).length : text.length;
+    // Some transports have no reliable bufferedAmount. A negotiated
+    // marker acknowledges bytes delivered before it, not subsequent sends.
+    const c = peer.connection;
+    if (peer.flow && c) {
+      c.queued = (c.queued ?? 0) + size;
+      if (c.queued > queueLimit) return close(socket);
+      if (!settlement && !c.waiting && c.queued >= 65536) {
+        c.waiting = c.queued;
+        c.marker = nextVersion(c.marker ?? 0);
+        marker = JSON.stringify({op: "drain", id: c.marker});
+      }
+    }
+    if (settlement) {
+      // One preflighted control packet per frozen seat, only on the 4 -> 5
+      // transition. Normal state updates and spectators use the data budget.
+      room.pool.budget.metrics.sent++;
+      room.pool.budget.metrics.bytes += size;
+    } else if (!room.pool.budget.take(room, peer, room.pool.clock(), size) ||
+        (marker && !room.pool.budget.take(room, peer, room.pool.clock(), marker.length))) {
+      try { socket.close(1013, "Party capacity"); } catch { close(socket); }
+      return;
+    }
+  }
+  try {
+    socket.send(text);
+    if (marker) socket.send(marker);
+  } catch { close(socket); }
+}
+
+const snapshotNames = ["entity", "attr", "clock", "wallet"];
+const nextVersion = n => n % 2147483647 + 1;
 function emit(peer, name, values) {
-  if (peer.ext) send(peer, {op: "update", name, values, epoch: peer.epoch});
+  if (!peer.ext) return;
+  const update = {op: "update", name, values, epoch: peer.epoch};
+  if (peer.zoneBatch && snapshotNames.includes(name)) update.seq = peer.seq = nextVersion(peer.seq);
+  send(peer, update);
 }
 
 function error(member, code, fatal = false) {
@@ -50,6 +95,7 @@ class Match {
     this.seed = random();
     this.count = count;
     this.next = Array(count).fill(0);
+    this.missing = count;
     this.chunks = [];
     this.through = 0;
     this.progress = now;
@@ -72,11 +118,14 @@ class Match {
 class PartyRoom {
   constructor(pool, id, {mode, min, max, rules}) {
     this.pool = pool;
+    pool.budget.open(this);
     this.id = id;
     this.mode = mode;
     this.min = min;
     this.max = max;
     this.rules = rules;
+    this.version = 0;
+    this.poses = new Set();
     this.players = [];
     this.viewers = new Set();
     this.records = new Set();
@@ -99,57 +148,91 @@ class PartyRoom {
     }
     for (const record of this.records) {
       if (keep.has(record)) continue;
+      this.pool.budget.release(record);
       this.pool.bytes -= record.chunks.length * chunkSize * record.count;
       this.records.delete(record);
     }
   }
 
-  state(p) {
-    const m = p.role ? p.record : this.current;
+  state(p, removed, repair = false) {
+    send(p, this.roomPacket(p, p.role ? p.record : this.current, removed, repair));
+  }
+
+  roomPacket(p, m, removed, repair) {
     let phase = m?.phase ?? 2;
     if (p.role && phase >= 3) phase = !p.loaded ? 3 :
       phase === 5 && p.cursor === m.through ? 5 : Math.min(4, phase);
-    send(p, {op: "room", phase,
+    return {op: "room", phase,
+      ...(p.rosterDelta && removed !== undefined && {roster: this.version, removed}),
+      ...(repair && {repair: 1}),
       ...(p.ext && {world: 1, team: p.team, archive: Number(!!this.pool.archive && !!p.account),
         persistent: Number(!!this.pool.store)}), host: Number(p === this.players[0]), self: p.seat,
       count: m?.count ?? this.players.length, mode: this.mode, rules: this.rules,
       match: m?.id ?? 0, seed: m?.seed ?? 0, map: m?.map ?? 0, error: m?.error ?? 0,
       ready: this.players.map(player => player.ready), result: phase === 5 ? m.result : 0,
       ...(m?.phase === 5 && {endFrame: m.through - 1}),
-      ...(phase === 4 && !p.role && {token: p.token})});
+      ...(phase === 4 && !p.role && {token: p.token})};
   }
 
-  publish() {
-    for (const p of this.players) this.state(p);
+  publish(removed) {
+    for (const p of this.players) this.state(p, removed);
     for (const p of this.viewers) if (!p.record || p.record === this.current) this.state(p);
   }
 
-  roster() {
+  roster(joined, removed = 0) {
+    this.warned = undefined;
+    this.version = nextVersion(this.version);
+    this.clearPoses();
     this.turns?.cancel();
     // Lobby seats are contiguous. Any change invalidates readiness and poses.
     this.players.forEach((p, i) => {
       p.seat = i + 1;
       p.ready = 0;
       p.pose = null;
-      send(p, {op: "clear", roster: true});
+      if (!p.rosterDelta) send(p, {op: "clear", roster: true});
     });
-    this.publish();
-    if (this.mode === 2) for (const p of this.players) this.syncWorld(p);
+    this.publish(removed);
+    if (this.mode !== 2) return;
+    this.pool.world.reseat?.(this);
+    for (const p of this.players) if (!p.rosterDelta || p === joined) this.syncWorld(p);
   }
 
   syncWorld(p) {
     if (!p.ext) return;
-    try { this.pool.world.sync(this, p, emit); }
-    catch { error(p, exhausted, true); }
+    try {
+      if (!p.zoneBatch) return this.pool.world.sync(this, p, emit);
+      // All entries use numeric tuples. Serialize each once, keeping the
+      // header and the content together below 8 KiB even at maximum IDs.
+      const pages = [];
+      let content = "";
+      this.pool.world.sync(this, p, emit, (target, name, values) => {
+        const type = snapshotNames.indexOf(name);
+        if (target !== p || type < 0) throw new Error("Invalid snapshot event");
+        const row = JSON.stringify([type, ...values]);
+        if (content.length + row.length + 1 > 8000) {
+          pages.push(content);
+          content = "";
+        }
+        content += (content ? "," : "") + row;
+      });
+      pages.push(content);
+      p.seq = nextVersion(p.seq);
+      for (const [page, body] of pages.entries()) {
+        const header = {op: "snapshot", epoch: p.epoch, version: this.version, seq: p.seq, page, total: pages.length};
+        sendEncoded(p, JSON.stringify(header).slice(0, -1) + ',"rows":[' + body + ']}');
+      }
+    } catch { error(p, exhausted, true); }
   }
 
   join(p, request) {
     if (this.rules !== request.rules || this.mode !== request.mode ||
         (!request.role && (this.min !== request.min || this.max !== request.max))) return error(p, incompatible, true);
+    p.flow = this.pool.deliveryAcks && request.flow === 1;
     if (request.role) {
       if (this.viewers.size >= this.pool.limit) return error(p, full, true);
       const record = request.role === 2 ? this.last : this.current;
       if (this.mode === 2 || (request.role === 2 && !record) || record?.phase === -1) return error(p, missing, true);
+      if (!this.pool.budget.audience(this, record, 1)) return error(p, exhausted, true);
       Object.assign(p, {room: this, role: request.role, seat: 0, record, cursor: 0});
       this.viewers.add(p);
       this.state(p);
@@ -159,14 +242,25 @@ class PartyRoom {
       return error(p, full, true);
     Object.assign(p, {room: this, role: 0, zone: 0, epoch: 0, serial: 0,
       ext: this.mode === 2 && request.ext === 1, hybrid: this.mode === 1 && request.hybrid === 1});
+    p.batch = this.pool.batch && request.batch === 1 &&
+      (this.mode === 0 || (this.mode === 1 && this.pool.rollbackBatch));
+    p.zoneBatch = p.ext && this.pool.snapshots && request.zoneBatch === 1;
+    p.rosterDelta = p.zoneBatch && request.rosterDelta === 1;
+    p.poseBatch = p.ext && this.pool.snapshots && request.poseBatch === 1;
+    p.seq = 0;
     this.players.push(p);
-    this.roster();
+    this.roster(p);
     for (const [key, value] of this.shared) send(p, {op: "shared", key, value});
   }
 
   abort(code) {
     const m = this.current;
+    if (m.pending) {
+      clearTimeout(m.pending.timer);
+      m.pending = null;
+    }
     m.phase = -1;
+    this.pool.budget.release(m);
     m.routes = undefined;
     m.error = code;
     for (const p of [...this.players]) error(p, code, true);
@@ -174,8 +268,9 @@ class PartyRoom {
   }
 
   remove(p) {
-    if (p.role) this.viewers.delete(p);
-    else {
+    if (p.role) {
+      if (this.viewers.delete(p)) this.pool.budget.audience(this, p.record, -1);
+    } else {
       if (this.current?.phase === 4) this.abort(timeout);
       this.players.splice(this.players.indexOf(p), 1);
       if (this.mode === 2) {
@@ -188,9 +283,10 @@ class PartyRoom {
             Object.assign(v, {record: null, loaded: 0, cursor: 0, live: false});
           this.current = null;
         }
-        if (this.players.length) this.roster();
+        if (this.players.length) this.roster(null, p.seat);
       } else if (this.current.phase === 5) this.publish();
       if (!this.players.length) {
+        this.clearPoses();
         for (const v of this.viewers) if (!v.record) error(v, missing, true);
       }
     }
@@ -199,8 +295,22 @@ class PartyRoom {
 
   launch(now) {
     if (this.mode === 2 || this.players.length < this.min || !this.players.every(p => p.ready)) return false;
-    const m = this.current = new Match(this.players.length, this.previous, now);
+    const m = new Match(this.players.length, this.previous, now);
+    if (!this.pool.budget.reserve(this, m, chunkSize)) {
+      // A parallel event can repeat launch until phase 3. Recheck capacity
+      // on every request, but avoid broadcasting the same refusal every tick.
+      if (this.warned === undefined || now - this.warned >= 1000) {
+        this.warned = now;
+        for (const player of this.players) error(player, exhausted);
+      }
+      return true;
+    }
+    this.clearPoses();
+    this.warned = undefined;
+    this.current = m;
     this.previous = m.id;
+    m.batched = this.players.some(p => p.batch);
+    m.legacy = this.players.some(p => !p.batch);
     this.records.add(m);
     for (const p of this.players) Object.assign(p, {loaded: false, report: null, token: randomUUID(), retry: null});
     for (const v of this.viewers) if (!v.record) v.record = m;
@@ -235,6 +345,29 @@ class PartyRoom {
     if (v.live && m.phase === 5) this.state(v);
   }
 
+  // A rollback client must see predictions corrected before a slow seat
+  // completes the row. Bound the work and waiting time of each partial batch.
+  flush(m) {
+    if (!m.pending) return;
+    const {timer, inputs} = m.pending;
+    clearTimeout(timer);
+    m.pending = null;
+    const text = JSON.stringify({op: "inputs", match: m.id, inputs});
+    for (const peer of this.players) if (peer.batch) sendEncoded(peer, text);
+  }
+
+  queueInput(m, seat, frame, keys) {
+    if (!m.pending) {
+      const pending = m.pending = {inputs: []};
+      pending.timer = setTimeout(() => {
+        // A resume drains the previous batch before replacing its socket.
+        if (this.current === m && m.phase === 4 && m.pending === pending) this.flush(m);
+      }, batchDelay);
+    }
+    m.pending.inputs.push([seat, frame, keys]);
+    if (m.pending.inputs.length === batchSize) this.flush(m);
+  }
+
   input(p, {frame, keys}, now) {
     const m = this.current;
     const i = p.seat - 1;
@@ -248,23 +381,46 @@ class PartyRoom {
     if (frame === m.chunks.length * chunkSize) {
       const bytes = chunkSize * m.count;
       if (this.pool.bytes + bytes > this.pool.maxBytes) return this.abort(exhausted);
+      this.pool.budget.allocate(m, bytes);
       this.pool.bytes += bytes;
       m.chunks.push(new Uint8Array(bytes));
     }
     m.row(frame)[i] = keys;
     m.next[i]++;
-    for (const player of this.players) send(player, {op: "input", match: m.id, seat: p.seat, frame, keys});
-    const end = Math.min(...m.next);
-    if (end <= m.through) return;
-    m.through = end;
+    if (m.legacy) {
+      const text = JSON.stringify({op: "input", match: m.id, seat: p.seat, frame, keys});
+      for (const peer of this.players) if (!peer.batch) sendEncoded(peer, text);
+    }
+    if (this.mode === 1 && m.batched) this.queueInput(m, p.seat, frame, keys);
+    if (frame !== m.through || --m.missing !== 0) return;
+    // The last contributor has only reached frame + 1. Count the seats still
+    // needed there once per row, instead of scanning the roster per input.
+    m.through++;
+    for (const next of m.next) if (next === m.through) m.missing++;
     m.progress = now;
-    for (const v of this.viewers) if (v.record === m && v.live) this.deliver(v);
+    this.flush(m);
+    let text;
+    const sendRow = peer => {
+      text ??= JSON.stringify({...m.page(frame, m.through), live: 1});
+      sendEncoded(peer, text);
+    };
+    if (this.mode === 0 && m.batched) {
+      for (const peer of this.players) if (peer.batch) sendRow(peer);
+    }
+    for (const v of this.viewers) if (v.record === m && v.live) {
+      if (v.cursor !== frame) this.deliver(v);
+      else {
+        sendRow(v);
+        v.cursor = m.through;
+      }
+    }
   }
 
   finish(p, {frame, value}, now) {
     const m = this.current;
     if (!integer(frame, 0, m.through - 1) || !integer(value)) return error(p, invalid);
     if (m.report && (m.report.frame !== frame || m.report.value !== value)) return this.abort(conflict);
+    this.flush(m);
     m.report ??= {frame, value, at: now};
     p.report = true;
     this.settle(m);
@@ -273,16 +429,29 @@ class PartyRoom {
   settle(m) {
     // A disconnected reporter needs the same terminal decision. Keep the
     // match resumable until they return, or abort it on expiry for everyone.
-    if (!this.players.every(player => player.report && player.socket?.readyState === 1)) return;
-    m.phase = 5;
+    if (m.phase !== 4 || !this.players.every(player => player.report && player.socket?.readyState === 1)) return;
+    const outcome = {phase: 5, result: m.report.value, through: m.report.frame + 1};
+    const final = {...m, ...outcome};
+    const decisions = [];
+    for (const p of this.players) {
+      const text = JSON.stringify(this.roomPacket(p, final));
+      // A partial decision would commit one map and restore another. Keep
+      // the whole match in phase 4 until every blocked seat reconnects.
+      const remaining = queueLimit - encoder.encode(text).length;
+      if (p.socket.bufferedAmount > remaining || (p.flow && p.connection.queued > remaining)) {
+        this.pool.disconnect(p.connection);
+      } else decisions.push([p, text]);
+    }
+    if (decisions.length !== this.players.length) return;
+    Object.assign(m, outcome);
+    this.pool.budget.release(m);
     m.routes = undefined;
-    m.result = m.report.value;
-    m.through = m.report.frame + 1;
     // Speculative input sent beyond the agreed end is not part of the replay.
     for (const v of this.viewers) if (v.record === m) v.cursor = Math.min(v.cursor, m.through);
     this.last = m;
     this.collect();
-    this.publish();
+    for (const [p, text] of decisions) sendEncoded(p, text, true);
+    for (const v of this.viewers) if (v.record === m) this.state(v);
   }
 
   resume(c, data, now) {
@@ -293,6 +462,7 @@ class PartyRoom {
       (!player.connection && player.retry && player.retry.token === data.token && now < player.retry.until)));
     if (m?.phase !== 4 || data.match !== m.id || !p || now >= p.expires ||
         !integer(data.frame, Math.max(0, m.through - 256), m.through)) return error(c, stale, true);
+    this.flush(m);
     const previous = p.connection;
     if (previous) {
       previous.member = null;
@@ -306,12 +476,55 @@ class PartyRoom {
     p.token = randomUUID();
     this.state(p);
     for (let f = data.frame; f < m.through; f += 128) send(p, m.page(f, Math.min(f + 128, m.through)));
-    m.next.forEach((next, i) => {
-      for (let f = m.through; f < next; f++)
-        send(p, {op: "input", match: m.id, seat: i + 1, frame: f, keys: m.row(f)[i]});
-    });
+    // A batched lockstep seat waits for the full row, including its own
+    // echo. The resumed cursor still suppresses duplicate submissions.
+    if (!p.batch || this.mode === 1) {
+      const end = Math.max(...m.next);
+      let inputs = [];
+      for (let f = m.through; f < end; f++) {
+        const row = m.row(f);
+        for (let i = 0; i < m.count; i++) if (f < m.next[i]) {
+          if (!p.batch) send(p, {op: "input", match: m.id, seat: i + 1, frame: f, keys: row[i]});
+          else {
+            inputs.push([i + 1, f, row[i]]);
+            if (inputs.length === batchSize) {
+              send(p, {op: "inputs", match: m.id, inputs});
+              inputs = [];
+            }
+          }
+        }
+      }
+      if (inputs.length) send(p, {op: "inputs", match: m.id, inputs});
+    }
     send(p, {op: "resumed", next: m.next[p.seat - 1]});
     this.settle(m);
+  }
+
+  clearPoses() {
+    clearTimeout(this.poseTimer);
+    this.poseTimer = undefined;
+    this.poses.clear();
+  }
+
+  flushPoses() {
+    const zones = new Map();
+    for (const p of this.poses) {
+      if (!p.pose) continue;
+      const {seat, x, y, dir} = p.pose;
+      if (!zones.has(p.zone)) zones.set(p.zone, {rows: [], legacy: []});
+      const zone = zones.get(p.zone);
+      zone.rows.push([seat, x, y, dir]);
+      zone.legacy.push(p.pose);
+    }
+    this.clearPoses();
+    for (const peer of this.players) {
+      const zone = zones.get(peer.zone);
+      if (!zone || (zone.rows.length === 1 && zone.rows[0][0] === peer.seat)) continue;
+      if (peer.poseBatch) {
+        zone.text ??= JSON.stringify({op: "poses", rows: zone.rows});
+        sendEncoded(peer, zone.text);
+      } else for (const pose of zone.legacy) if (pose.seat !== peer.seat) send(peer, pose);
+    }
   }
 
   social(p, data) {
@@ -326,12 +539,28 @@ class PartyRoom {
         if (peer.zone === p.zone) send(peer, {op: "gone", seat: p.seat});
         if (peer.zone === value && peer.pose) send(p, peer.pose);
       }
+      this.poses.delete(p);
       p.zone = value;
       p.pose = null;
       this.syncWorld(p);
     } else if (op === "pose" && integer(x) && integer(y) && integer(dir, 0, 9)) {
+      if (p.pose && p.pose.x === x && p.pose.y === y && p.pose.dir === dir) return;
       p.pose = {op, seat: p.seat, x, y, dir};
-      for (const peer of this.players) if (peer !== p && peer.zone === p.zone) send(peer, p.pose);
+      // Only render positions may be merged. Actions and state mutations
+      // still arrive individually. Keep small legacy rooms immediate.
+      if (this.players.length < 8) {
+        const text = JSON.stringify(p.pose);
+        for (const peer of this.players) if (peer !== p && peer.zone === p.zone) sendEncoded(peer, text);
+        return;
+      }
+      this.poses.add(p);
+      if (!this.poseTimer) {
+        const legacy = this.players.filter(peer => !peer.poseBatch).length;
+        const cost = this.players.length * (legacy + 1);
+        const delay = Math.max(50, Math.ceil(3000 * cost / this.out.rate));
+        this.poseTimer = setTimeout(() => this.flushPoses(), delay);
+        this.poseTimer.unref?.();
+      }
     } else if (op === "cas" && integer(key, 0, 999999) && integer(value) && integer(data.expected)) {
       let before = this.shared.get(key) ?? 0;
       let ok = before === data.expected && (!value || this.shared.has(key) || this.shared.size < 256);
@@ -393,7 +622,21 @@ class PartyRoom {
       return this.deliver(p);
     }
     if (!m) {
+      if (this.mode === 2 && (data.op === "zone" || data.op === "resync")) {
+        // Switching repeatedly to the same zone must not amplify small
+        // requests into unbounded, per-player snapshots.
+        p.credit = Math.min(6, (p.credit ?? 6) + Math.max(0, now - (p.changed ?? now)) / 500);
+        if (p.credit < 1) return error(p, exhausted, true);
+        p.credit--;
+        p.changed = now;
+        if (data.op === "resync") {
+          if (!p.zoneBatch || data.epoch !== p.epoch) return error(p, stale);
+          this.state(p, 0, true);
+          return this.syncWorld(p);
+        }
+      }
       if (data.op === "ready" && integer(data.value, 0, 1)) {
+        if (p.ready === data.value) return;
         p.ready = data.value;
         this.publish();
       } else if (data.op === "launch") {
@@ -418,7 +661,13 @@ class PartyRoom {
 // The caller already checked the URL, space access, origin and (where
 // available) signed identity. The JSON handshake cannot change any of them.
 export class PartyPool {
-  constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive} = {}) {
+  constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive,
+    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic} = {}) {
+    this.deliveryAcks = deliveryAcks;
+    this.batch = batch;
+    this.rollbackBatch = rollbackBatch;
+    this.snapshots = snapshots;
+    this.budget = new PartyBudget(traffic);
     this.limit = limit;
     this.maxBytes = maxBytes;
     this.clock = clock;
@@ -430,9 +679,9 @@ export class PartyPool {
     this.bytes = 0;
   }
 
-  connect(id, socket, account = "", team = 0) {
+  connect(id, socket, account = "", team = 0, grant) {
     if (this.connections.size >= 512 || !integer(id, 1, 999999)) return close(socket);
-    const c = {id, socket, account, team, seen: this.clock(), budget: 240};
+    const c = {id, socket, account, team, grant, seen: this.clock(), budget: 240};
     this.connections.add(c);
     if (!this.timer) {
       this.timer = setInterval(() => this.sweep(), 1000);
@@ -485,8 +734,11 @@ export class PartyPool {
   receive(c, text) {
     const now = this.clock();
     c.budget = Math.min(240, c.budget + Math.max(0, now - c.seen) * 0.12) - 1;
-    if (c.budget < 0 || typeof text !== "string" || text.length > 2048 || encoder.encode(text).length > 2048)
-      return this.disconnect(c, true);
+    if (c.budget < 0 || typeof text !== "string" || text.length > 2048) return this.disconnect(c, true);
+    const size = /[\u0080-\uffff]/.test(text) ? encoder.encode(text).length : text.length;
+    if (size > 2048) return this.disconnect(c, true);
+    this.budget.metrics.received++;
+    this.budget.metrics.receivedBytes += size;
     let data;
     try { data = JSON.parse(text); } catch { return this.disconnect(c, true); }
     if (!data || typeof data.op !== "string") return this.disconnect(c, true);
@@ -496,9 +748,21 @@ export class PartyPool {
       // The Kai worker waits for the resume response before sending again.
       c.member.retry = null;
       if (data.op === "ping") return send(c, {op: "pong"});
+      if (data.op === "ack" && c.member.flow) {
+        if (c.waiting && c.marker === data.id) {
+          c.queued -= c.waiting;
+          c.waiting = 0;
+        }
+        return;
+      }
       return c.member.room.receive(c.member, data, now);
     }
     const room = this.rooms.get(c.id);
+    // Bind the entire session (including async commands and CAS) before
+    // constructing a room, reading its state or rotating a resume token.
+    if (c.grant && ((c.grant.expires !== undefined && now >= c.grant.expires) ||
+        (c.grant.rules !== undefined && c.grant.rules !== (data.op === "resume" ? room?.rules : data.rules))))
+      return error(c, denied, true);
     if (data.op === "resume") {
       if (!room) return error(c, missing, true);
       return room.resume(c, data, now);

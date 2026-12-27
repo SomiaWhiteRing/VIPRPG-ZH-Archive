@@ -13,6 +13,7 @@
 <li><a href="/special/OnlineDoc/party#party-混合">能不能早点收到朋友的按键</a></li>
 <li><a href="/special/OnlineDoc/party#party-旁观">让第五个人来看</a></li>
 <li><a href="/special/OnlineDoc/party#party-改人数">把四人改成三人</a></li>
+<li><a href="/special/OnlineDoc/party#party-人数测试">四个人到齐以后怎么试</a></li>
 </ul></nav>
 <h2 id="party-先试一局">把地图放进新工程</h2>
 <p>先下载<a href="/special/OnlineDoc/netplay.zip" download>联机资料 ZIP</a>，解压后打开里面的 <code>LightRun</code> 文件夹。</p>
@@ -135,4 +136,12 @@
 <p>把 0006 设为 3。在房主数举手的地方删去检查第四人的三行。开局时删去四号的图片和分数图，比赛中删去从「0013 代入 4」开始的第四段移动、计分。要少一条跑道，还可以重画底板。</p>
 <p>反过来，多一位就给他分配一套坐标、分数和图片，再加一次准备检查。若想由房主决定何时开始，可以把最少和最多人数放在不同变量。最多人数的<strong>值</strong>填 0 表示作品不另设上限，房间仍有服务配额。</p>
 <p>还想做别的玩法吗？看<a href="/special/OnlineDoc/world">两个人同时开一个宝箱</a>。想逐行核对，打开<a href="/special/OnlineDoc/all#all-抢灯">抢灯的全部设置</a>。卡住时先查<a href="/special/OnlineDoc/how#how-多人排查">按现象找原因</a>。</p>
-<p><a href="/special/OnlineDoc/party">▲ 回到页首</a></p><footer><a href="/special/OnlineDoc/party">▲ 本篇开头</a>　<a href="/special/OnlineDoc/world">一起开宝箱 ▶</a></footer></article></body></html>
+<p><a href="/special/OnlineDoc/party">▲ 回到页首</a></p><h2 id="party-人数测试">四个人到齐以后怎么试？</h2>
+<p>先把「Party」事件照原样跑完。让第五个人旁观一局，再换一位朋友用手机加入。请他试试切到别的应用后立刻回来。看看四个人的灯和最后的分数是否一致。</p>
+<p>另留变量 0040。在大厅里放一个按确定键调用的事件。等房主请求开赛、画面仍停在大厅时再看。要在关闭房间以前查。</p>
+<p class="how"><span>■</span> 点绿色方块看这条指令怎么填。</p><div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay party error 40</span></summary><div class="setting"><b>第 3 页　注释</b><br>只把下面这一行填到注释栏里。<pre class="copy">@netplay party error 40</pre></div></details>
+<details><summary title="查看这一行的设置"><span style="--d:0em" class="line branch">◆条件分歧　变量 [0040] 等于 10</span></summary><div class="setting"><b>第 3 页　条件分歧</b><br>变量 → [0040]　等于　常数 10。不勾选「不符合条件时的处理」。</div></details>
+<details><summary title="查看这一行的设置"><span style="--d:1em" class="line ">◆显示文章　房间资源不足，稍后再试。</span></summary><div class="setting"><b>第 1 页　显示文章</b><br>在文章栏里输入下面这一行。<pre class="copy">房间资源不足，稍后再试。</pre></div></details>
+<div class="plain"><span style="--d:1em" class="line branch">◆</span></div><div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div></div>
+<p>如果打算扩到八人，先把四人份的图和判定补齐，再请人同时试按键。谁慢了会让别人等，哪种模式可以先走一步，请看<a href="/special/OnlineDoc/ref#ref-人数">多人房能坐几个人</a>。</p>
+<footer><a href="/special/OnlineDoc/party">▲ 本篇开头</a>　<a href="/special/OnlineDoc/world">一起开宝箱 ▶</a></footer></article></body></html>

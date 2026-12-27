@@ -4,6 +4,11 @@ export type PartyStore = {
 };
 
 export class PartyPool {
-  constructor(options?: {limit?: number; maxBytes?: number; clock?: () => number; store?: PartyStore});
-  connect(id: number, socket: WebSocket, account?: string): void;
+  constructor(options?: {
+    limit?: number; maxBytes?: number; clock?: () => number; store?: PartyStore;
+    batch?: boolean; rollbackBatch?: boolean; snapshots?: boolean; deliveryAcks?: boolean;
+    traffic?: {roomRate?: number; roomBandwidth?: number; rate?: number; bandwidth?: number};
+  });
+  connect(id: number, socket: WebSocket, account?: string, team?: number,
+    grant?: {rules?: number; init: boolean; expires?: number}): void;
 }

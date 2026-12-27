@@ -3,11 +3,12 @@
 // evaluated here. Every operation has a fixed shape and a bounded cost.
 const max = 999999;
 const maxSeconds = 7 * 86400;
+const checkpointMs = 60000;
 const integer = (n, low = 0, high = max) => Number.isInteger(n) && n >= low && n <= high;
 const signed = n => integer(n, -max);
 const validAccount = id => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 const clamp = n => Math.max(-max, Math.min(max, n));
-const next = n => n % max + 1;
+const next = (n, steps = 1) => (n - 1 + steps) % max + 1;
 const entity = e => [e.id, e.x, e.y, e.dir, e.hp, e.rev];
 const counter = c => [c.id, c.total, c.count];
 const operations = new Map([
@@ -42,7 +43,9 @@ function advance(state, now, emit) {
   }
   for (const e of state.entities) {
     if (!e.at || now < e.at) continue;
+    let steps = 0;
     if (!e.hp) {
+      steps++;
       e.hp = e.maxHp;
       e.x = e.home;
       e.dir = 2;
@@ -51,13 +54,16 @@ function advance(state, now, emit) {
     }
     if (e.at && now >= e.at) {
       const cycles = Math.floor((now - e.at) / e.period) + 1;
+      steps += cycles;
       const r = e.radius;
       e.phase = (e.phase + cycles) % (4 * r);
       e.x = e.home + r - Math.abs((e.phase + r) % (4 * r) - 2 * r);
       e.dir = e.phase > r && e.phase <= 3 * r ? 4 : 6;
       e.at += cycles * e.period;
     }
-    e.rev = next(e.rev);
+    // A respawn and each patrol step advance the same revision whether a
+    // player observed the intermediate positions or the world was asleep.
+    e.rev = next(e.rev, steps);
     emit(e.zone, "entity", entity(e));
   }
 }
@@ -65,14 +71,13 @@ function advance(state, now, emit) {
 // Keep SQLite out of the Worker dependency graph. Only the standalone
 // process injects a DatabaseSync handle. A defeat and its reward share one
 // commit, with a generation check against another writer's stale copy.
-function persistence(db, work) {
+function persistence(db, work, roomVersions) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS party_worlds (
       work TEXT NOT NULL, room INTEGER NOT NULL, rules INTEGER NOT NULL,
       generation INTEGER NOT NULL, due INTEGER NOT NULL, body TEXT NOT NULL,
       PRIMARY KEY(work,room,rules)
     ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS party_world_due ON party_worlds(work,due);
     CREATE TABLE IF NOT EXISTS party_balances (
       work TEXT NOT NULL, room INTEGER NOT NULL, rules INTEGER NOT NULL,
       account TEXT NOT NULL, balance INTEGER NOT NULL,
@@ -80,8 +85,8 @@ function persistence(db, work) {
     ) WITHOUT ROWID;
   `);
   const select = db.prepare("SELECT generation,due,body FROM party_worlds WHERE work=? AND room=? AND rules=?");
-  const due = db.prepare("SELECT room,rules FROM party_worlds WHERE work=? AND due>0 AND due<=?");
   const count = db.prepare("SELECT COUNT(*) AS n FROM party_worlds WHERE work=?");
+  const versions = db.prepare("SELECT COUNT(*) AS n FROM party_worlds WHERE work=? AND room=?");
   const insert = db.prepare("INSERT INTO party_worlds(work,room,rules,generation,due,body) VALUES(?,?,?,1,?,?)");
   const update = db.prepare(`UPDATE party_worlds SET generation=generation+1, due=?, body=?
     WHERE work=? AND room=? AND rules=? AND generation=?`);
@@ -89,7 +94,6 @@ function persistence(db, work) {
   const balance = db.prepare("SELECT balance FROM party_balances WHERE work=? AND room=? AND rules=? AND account=?");
   const pay = db.prepare("INSERT OR REPLACE INTO party_balances(work,room,rules,account,balance) VALUES(?,?,?,?,?)");
   return {
-    due: now => due.all(work, now),
     read: room => select.get(work, room.id, room.rules),
     wallet: (room, user) => balance.get(work, room.id, room.rules, user)?.balance ?? 0,
     save(world, body, at, payment) {
@@ -99,7 +103,7 @@ function persistence(db, work) {
         if (world.generation) {
           check(update.run(at, body, ...key, world.generation).changes === 1);
         } else {
-          check(count.get(work).n < 128);
+          check(count.get(work).n < 128 && versions.get(work, world.room.id).n < roomVersions);
           insert.run(...key, at, body);
         }
         if (payment) {
@@ -118,11 +122,13 @@ function persistence(db, work) {
   };
 }
 
-export function createWorld({db, work, clock = Date.now, owner, requireOwner = false} = {}) {
+export function createWorld({db, work, clock = Date.now, owner, requireOwner = false, roomVersions = 4} = {}) {
   if (db) check(typeof work === "string" && work.length > 0);
   if (db && owner !== undefined) check(validAccount(owner));
-  const store = db ? persistence(db, work) : null;
+  if (db) check(integer(roomVersions, 1, 128));
+  const store = db ? persistence(db, work, roomVersions) : null;
   const active = new Map();
+  let interval;
   const key = room => room.id + "/" + room.rules;
   const live = (room, p) => room.mode === 2 && !p.role && room.players.includes(p);
   const identity = p => store && validAccount(p.account) ? p.account : "";
@@ -134,8 +140,8 @@ export function createWorld({db, work, clock = Date.now, owner, requireOwner = f
       heroes: new Map(), balances: new Map(),
     };
   };
-  function publish(w, zone, name, values) {
-    for (const peer of w.room.players) if (peer.zone === zone) w.emit(peer, name, values);
+  function publish(w, zone, name, values, snapshotPeer) {
+    for (const peer of w.room.players) if (peer.zone === zone && peer !== snapshotPeer) w.emit(peer, name, values);
   }
   function commit(w, state, payment) {
     const due = dueAt(state);
@@ -143,59 +149,94 @@ export function createWorld({db, work, clock = Date.now, owner, requireOwner = f
     w.state = state;
     w.due = due;
     w.generation++;
+    w.dirty = false;
+    w.checkpoint = clock() + checkpointMs;
   }
-  function refresh(w, now) {
+  function checkpoint(w) {
+    // Only deterministic progress is deferred. The last saved deadlines
+    // still recover it even if the server crashes or a checkpoint fails.
+    if (!w.dirty) return;
+    try { commit(w, w.state); }
+    catch (error) {
+      w.checkpoint = clock() + checkpointMs;
+      console.error("Party world checkpoint failed", error.message);
+    }
+  }
+  function refresh(w, now, snapshotPeer) {
     if (!w.due || w.due > now) return;
-    const state = structuredClone(w.state);
     const notices = [];
-    advance(state, now, (...event) => notices.push(event));
-    commit(w, state);
-    for (const event of notices) publish(w, ...event);
+    advance(w.state, now, (...event) => notices.push(event));
+    w.due = dueAt(w.state);
+    if (store) {
+      w.dirty = true;
+      if (now >= w.checkpoint) checkpoint(w);
+    }
+    for (const event of notices) publish(w, ...event, snapshotPeer);
   }
-  function current(room, emit, now) {
+  function current(room, emit, now, snapshotPeer) {
     const id = key(room);
     let w = active.get(id);
     if (w?.room !== room) {
       w = read(room);
+      // Checkpoint an overdue wake once, without scanning sleeping worlds.
+      w.checkpoint = w.due && w.due <= now ? now : now + checkpointMs;
       active.set(id, w);
+      if (store && !interval) {
+        interval = setInterval(run, 1000);
+        interval.unref?.();
+      }
     }
     w.emit = emit;
-    refresh(w, now);
+    refresh(w, now, snapshotPeer);
     return w;
   }
 
-  function forgetHero(w, p) {
+  function forgetHero(w, p, leaving = false) {
     const old = w.heroes.get(p);
     if (!old) return;
     w.heroes.delete(p);
-    publish(w, old.zone, "entity", [old.id, 0, 0, 0, 0, 0]);
+    const gone = [old.id, 0, 0, 0, 0, 0];
+    for (const peer of w.room.players) {
+      // Delta clients remove the old seat while applying the roster remap.
+      // Changing zones has no such remap and always requires a tombstone.
+      if (peer.zone === old.zone && !(leaving && peer.rosterDelta === true)) w.emit(peer, "entity", gone);
+    }
   }
-  function sync(room, p, emit) {
+  function reseat(room) {
+    const w = active.get(key(room));
+    if (w?.room !== room) return;
+    for (const [peer, hero] of w.heroes) hero.id = -peer.seat;
+  }
+  function sync(room, p, emit, snapshot = emit) {
     if (!live(room, p)) return;
-    const w = current(room, emit, clock());
+    // The joining peer gets the resulting state in the snapshot. Only
+    // already-present peers need pending timer and patrol notifications.
+    const w = current(room, emit, clock(), p);
     if (w.heroes.get(p)?.zone !== p.zone) forgetHero(w, p);
     // Seats may be compacted after a departure. Rebind every avatar before
     // making the first new snapshot, not only the recipient's own avatar.
-    for (const [peer, hero] of w.heroes) {
-      hero.id = -peer.seat;
-      if (hero.zone === p.zone) emit(p, "entity", entity(hero));
-    }
+    reseat(room);
+    for (const hero of w.heroes.values()) if (hero.zone === p.zone) snapshot(p, "entity", entity(hero));
     for (const e of w.state.entities) if (e.zone === p.zone) {
-      emit(p, "entity", entity(e));
-      for (const [field, value] of Object.entries(e.attrs)) emit(p, "attr", [e.id, Number(field), value]);
+      snapshot(p, "entity", entity(e));
+      for (const [field, value] of Object.entries(e.attrs)) snapshot(p, "attr", [e.id, Number(field), value]);
     }
-    for (const c of w.state.clocks) if (c.zone === p.zone) emit(p, "clock", counter(c));
+    for (const c of w.state.clocks) if (c.zone === p.zone) snapshot(p, "clock", counter(c));
     const user = identity(p);
     if (user) w.balances.set(p, store.wallet(room, user));
-    emit(p, "wallet", [w.balances.get(p) ?? 0]);
+    snapshot(p, "wallet", [w.balances.get(p) ?? 0]);
   }
   function leave(room, p, emit) {
     const w = active.get(key(room));
     if (w?.room !== room) return;
     w.emit = emit;
-    forgetHero(w, p);
+    forgetHero(w, p, true);
     w.balances.delete(p);
-    if (!room.players.some(other => other !== p)) active.delete(key(room));
+    if (!room.players.some(other => other !== p)) {
+      checkpoint(w);
+      active.delete(key(room));
+      if (!active.size) stop();
+    }
   }
 
   function command(room, p, name, args, emit) {
@@ -206,7 +247,12 @@ export function createWorld({db, work, clock = Date.now, owner, requireOwner = f
     const zone = p.zone;
     const player = identity(p);
     // A visitor spawning before the first arena would block its creation.
-    if (store && (owner || requireOwner) && !w.state.owner) check(!!owner && player === owner);
+    if (store && !w.state.owner) {
+      if (owner || requireOwner) check(!!owner && player === owner);
+      const grant = p.connection?.grant;
+      if (grant) check(grant.init === true && (grant.rules === undefined || grant.rules === room.rules) &&
+        (grant.expires === undefined || now < grant.expires));
+    }
     const area = w.state.areas.find(a => a.zone === zone);
     const valid = (x, y) => integer(x) && integer(y) && (!area || (x < area.width && y < area.height));
     const hero = w.heroes.get(p);
@@ -371,24 +417,19 @@ export function createWorld({db, work, clock = Date.now, owner, requireOwner = f
 
   function tick() {
     const now = clock();
-    if (!store) {
-      for (const w of active.values()) refresh(w, now);
-      return;
-    }
-    for (const row of store.due(now)) {
-      const room = {id: row.room, rules: row.rules, players: []};
-      // The scheduler also advances worlds with no active PartyRoom.
-      refresh(active.get(key(room)) ?? read(room), now);
-    }
+    for (const w of active.values()) refresh(w, now);
   }
   function run() {
     try { tick(); } catch (error) { console.error("Party world tick failed", error.message); }
   }
-  let interval;
-  if (store) {
-    tick();
-    interval = setInterval(run, 1000);
-    interval.unref?.();
+  function stop() {
+    clearInterval(interval);
+    interval = undefined;
   }
-  return {command, sync, leave, tick, close() { clearInterval(interval); active.clear(); }};
+  function close() {
+    stop();
+    for (const w of active.values()) checkpoint(w);
+    active.clear();
+  }
+  return {command, sync, reseat, leave, tick, close};
 }

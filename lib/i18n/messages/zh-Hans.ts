@@ -2208,6 +2208,7 @@ export const zh = {
   "upload.error.notCommitting": "导入任务尚未进入提交阶段",
   "upload.error.sourceUnverified": "游戏文件尚未完成服务端校验，请重新上传",
   "upload.error.engineConfigReview": "EasyRPG 运行配置未通过服务器复核，请重新选择原始游戏文件上传",
+  "upload.error.partyReviewPending": "暂时无法判定游戏是否使用多人联机，原有设置已保留。请重试，或检查地图和数据库文件。也可以在 EasyRPG.ini 的 [Netplay] 中明确设置 Enabled=1 或 Enabled=0 后重新上传。",
   "upload.error.resourceReview": "素材排除清单未通过服务器引用复核，请关闭素材清理后重新上传",
   "upload.error.targetMismatch": "导入任务与更新目标不匹配",
   "upload.error.targetPermission": "无权更新此游戏",

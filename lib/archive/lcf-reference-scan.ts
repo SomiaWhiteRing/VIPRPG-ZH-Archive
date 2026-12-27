@@ -63,7 +63,8 @@ export class LcfReferenceScan {
   private foundPartyRoom = false;
 
   constructor(private readonly files: readonly ResourceFile[], isCandidate: (file: ResourceFile) => boolean,
-    private readonly observe?: ReferenceObserver, detectedManiac?: boolean) {
+    private readonly observe?: ReferenceObserver, detectedManiac?: boolean,
+    private readonly partyBudget?: PartyScanBudget) {
     const paths = new Set(files.map(file => normalize(file.path)));
     this.hasEasyIni = paths.has("easyrpg.ini");
     this.knownManiac = detectedManiac !== undefined && (detectedManiac || paths.has("accord.dll"));
@@ -113,7 +114,9 @@ export class LcfReferenceScan {
     return Boolean(this.observe) || (this.candidates.length > 0 && (this.knownManiac || !this.protectedDirs.has("*")));
   }
 
-  consume(path: string, bytes: Uint8Array): void {
+  // A per-entry verdict is usable only after validating the entire map or
+  // database. Undefined means this pass skipped it or could not finish.
+  consume(path: string, bytes: Uint8Array): boolean | undefined {
     if (!this.needsScan) return;
     const key = normalize(path);
     if (key === "easyrpg.ini") {
@@ -184,6 +187,7 @@ export class LcfReferenceScan {
       if (/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/.test(key)) {
         this.foundV150Input ||= this.fileHasV150Input;
         this.foundPartyRoom ||= this.fileHasPartyRoom;
+        return this.fileHasPartyRoom;
       }
     } catch (error) {
       this.protect("*", `${path}：${error instanceof Error ? error.message : "分析失败"}`);
@@ -242,6 +246,7 @@ export class LcfReferenceScan {
   private string(bytes: Uint8Array): void {
     if (!bytes.length) return;
     if (bytes.length > 1024 * 1024) throw new Error("字符串超过分析大小限制");
+    if (this.partyBudget) return;
     const decoded = new Set<string>();
     for (const decoder of decoders) {
       let value: string;
@@ -260,6 +265,7 @@ export class LcfReferenceScan {
   }
 
   private tick(depth: number): void {
+    this.partyBudget?.charge(1);
     if (++this.steps > ANALYSIS_STEP_LIMIT || depth > 32) throw new Error("超过分析复杂度限制");
   }
 
@@ -381,6 +387,15 @@ export class LcfReferenceScan {
       }
       const count = reader.integer();
       if (count > reader.remaining || count > 100_000) throw new Error("事件参数数量无效");
+      if (this.partyBudget) {
+        this.partyBudget.charge(count);
+        // Preserve nested move-route validation, but do not allocate parameter
+        // arrays or run media analysis for ordinary commands.
+        if (code !== 11330) {
+          for (let i = 0; i < count; i++) reader.integer();
+          continue;
+        }
+      }
       const parameters = Array.from({ length: count }, () => reader.integer());
       // RM2000 1.50 KeyInputProc stores Shift and individual directions in
       // slots 5..9. Legacy players only read the combined flag in slot 2.
@@ -445,13 +460,16 @@ export class LcfReferenceScan {
 }
 
 const partyPrefix = "@netplay party ";
+const partyOps = ["open", "create", "join"];
+const partyDecoder = new TextDecoder();
+const partyFile = /^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i;
 
 function isPartyRoomRequest(bytes: Uint8Array): boolean {
   if (bytes[0] !== 64 || bytes.length > 256) return false;
-  const line = new TextDecoder().decode(bytes);
+  const line = partyDecoder.decode(bytes);
   if (!line.startsWith(partyPrefix)) return false;
   const [op, ...args] = line.slice(partyPrefix.length).trim().split(/[ \t]+/);
-  if (!["open", "create", "join"].includes(op) || !args.length) return false;
+  if (!partyOps.includes(op) || !args.length) return false;
   let count = 0;
   for (const arg of args) {
     if (!/^\d+(?:\.\.\d+)?$/.test(arg)) return false;
@@ -463,19 +481,110 @@ function isPartyRoomRequest(bytes: Uint8Array): boolean {
   return true;
 }
 
-// Recheck positive upload claims one verified core entry at a time. Do not
-// retain maps or re-run the resource scan on unrelated legacy projects.
-export function hasPartyRoomInEntry(path: string, bytes: Uint8Array): boolean {
-  if (!/^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i.test(path) || bytes.length > 64 * 1024 ** 2) return false;
+// Bound both the cheap probe and the structural pass across the entire upload.
+// Worker clocks can be frozen inside a callback, so steps and bytes are hard
+// limits. Only time spent in the probe/visitor counts towards elapsed time.
+const partyLimits = { bytes: 512 * 1024 ** 2, steps: 8_000_000, milliseconds: 1500 };
+class PartyScanBudget {
+  private nextCheck = 0;
+  private started = 0;
+  exhausted = false;
+
+  constructor(private readonly remaining: typeof partyLimits) {}
+
+  begin(length: number) {
+    this.started = performance.now();
+    this.remaining.bytes -= length;
+    this.exhausted ||= this.remaining.bytes < 0 || this.remaining.milliseconds <= 0;
+  }
+
+  charge(steps: number) {
+    this.remaining.steps -= steps;
+    this.nextCheck -= steps;
+    if (this.nextCheck <= 0) {
+      this.nextCheck = 4096;
+      this.exhausted ||= performance.now() - this.started >= this.remaining.milliseconds;
+    }
+    if (this.exhausted || this.remaining.steps < 0) {
+      this.exhausted = true;
+      throw new Error("多人联机复核超过分析预算");
+    }
+  }
+
+  end() {
+    this.remaining.milliseconds -= Math.max(0, performance.now() - this.started);
+  }
+}
+
+// A byte match only selects a candidate. The visitor must still see a real
+// Comment/Comment_2 and finish the whole file before the request counts.
+function mayRequestPartyRoom(bytes: Uint8Array, budget: PartyScanBudget): boolean {
   for (let i = bytes.indexOf(64); i >= 0; i = bytes.indexOf(64, i + 1)) {
+    budget.charge(1);
     let n = 1;
     while (n < partyPrefix.length && bytes[i + n] === partyPrefix.charCodeAt(n)) n++;
     if (n < partyPrefix.length) continue;
-    const visitor = new LcfReferenceScan([], () => false, () => undefined);
-    visitor.consume(path, bytes);
-    return visitor.hasPartyRoom;
+    let j = i + n;
+    while (j < i + 256 && (bytes[j] === 32 || (bytes[j] >= 9 && bytes[j] <= 13))) j++;
+    // trim() also accepts non-ASCII whitespace. Let the exact parser decide.
+    if (bytes[j] >= 128) return true;
+    for (const op of partyOps) {
+      let k = 0;
+      while (k < op.length && bytes[j + k] === op.charCodeAt(k)) k++;
+      if (k === op.length && (bytes[j + k] === 32 || bytes[j + k] === 9)) return true;
+    }
   }
   return false;
+}
+
+export class PartyRoomScan {
+  private readonly budget: PartyScanBudget;
+  private visitor?: LcfReferenceScan;
+  private found = false;
+  private incomplete = false;
+
+  constructor(private readonly verified = new Map<string, boolean>(), limits: Partial<typeof partyLimits> = {}) {
+    this.budget = new PartyScanBudget({ ...partyLimits, ...limits });
+  }
+
+  get result(): "yes" | "no" | "unknown" {
+    return this.found ? "yes" : this.incomplete ? "unknown" : "no";
+  }
+
+  needsEntry(path: string) {
+    return !this.found && partyFile.test(path);
+  }
+
+  // Only pass a digest computed from these bytes, never an unverified claim.
+  // No file bytes or upload identities survive in the bounded retry cache.
+  consume(path: string, bytes: Uint8Array, sha256: string, observed?: boolean) {
+    if (!this.needsEntry(path)) return;
+    const key = path.slice(-4).toLowerCase() + sha256;
+    let verdict = observed ?? this.verified.get(key);
+    if (verdict === undefined && !this.budget.exhausted) {
+      this.budget.begin(bytes.length);
+      try {
+        if (!this.budget.exhausted) {
+          if (!mayRequestPartyRoom(bytes, this.budget)) verdict = false;
+          else if (bytes.length <= 64 * 1024 ** 2) {
+            this.visitor ??= new LcfReferenceScan([], () => false, () => undefined, undefined, this.budget);
+            verdict = this.visitor.consume(path, bytes);
+          }
+        }
+      } catch (error) {
+        if (!this.budget.exhausted) throw error;
+      } finally {
+        this.budget.end();
+      }
+    }
+    if (verdict === undefined) {
+      this.incomplete = true;
+      return;
+    }
+    this.found ||= verdict;
+    this.verified.set(key, verdict);
+    if (this.verified.size > 10_000) this.verified.delete(this.verified.keys().next().value!);
+  }
 }
 
 class Reader {

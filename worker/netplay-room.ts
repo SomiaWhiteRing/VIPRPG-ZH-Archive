@@ -122,7 +122,7 @@ async function createTurnServer(id: string, token: string): Promise<RTCIceServer
 }
 
 export class NetplayRoom extends DurableObject<NetplayEnvironment> {
-  private parties = new PartyPool();
+  private parties = new PartyPool({deliveryAcks: true});
   private rooms = new Map<number, Room>();
   private directory = new Map<WebSocket, Identity>();
   private audience = spaceWatch(this.rooms, (room: Room) => this.isRoomStale(room, Date.now()),

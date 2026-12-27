@@ -19,9 +19,10 @@
 <h2 id="field-先试一局">打倒一只怪物以后离开</h2>
 <p>先下载<a href="/special/OnlineDoc/netplay.zip" download>联机资料 ZIP</a>，解压后打开里面的 <code>WorldDemo</code> 文件夹。</p>
 <ol><li>在新工程里把地图 1 设为 20 × 15，选第一个图块组，放好主角初始位置后保存并关闭。留出 76 个变量和 20 个图片编号。按包内说明导入地图及配图。别覆盖正在制作的作品。</li>
-<li>用支持这组指令的 Kai 网页版启动。使用独立服务时，先用 <code>KAI_PARTY_OWNER</code> 指定建图账号，让作者拿着该账号的参赛票据先入房，设好规则再邀请朋友。这里的房号是 752，规则版本 1。</li>
+<li>用支持这组指令的 Kai 网页版启动。使用独立服务时，先用 <code>KAI_PARTY_OWNER</code> 指定建图账号，给作者签发 752 号房、规则版本 1 的 <code>build</code> 建图票。作者先把地图设好，再让朋友用同房、同版本的 <code>play</code> 参赛票进来。</li>
 <li>按确定键打右边的怪物。黄字 COINS 显示自己的累计奖励。蓝字 CLOCK 每两秒增加 7。蓝鸟会沿着横排来回走。左右键移动。看到 WAIT FOR OWNER 时先等作者布置地图。</li>
 <li>按取消键离开，两个人都退出。过几秒按确定键重进，比较时钟和余额。看到 TEMP 表示是临时房。改用常驻服务会显示 SAVED，用同一账号再试一遍。</li></ol>
+<p>试着在时钟刚跳字时离开，约十秒后回来。每两秒加 7，过了五次就多 35。常驻服务在最后一个人离开后让世界休眠，回来时一次算到现在。时钟、巡逻和复活都按经过的时间算。不要在事件里等五条通知，也别把累计奖励再发一次。</p>
 <p class="memo">※ Windows 局域网可以试前面的回合、传话和共享宝箱。下面要用支持地图实体的网页房。独立服务的安装方法见资料包 service 目录下的 netplay-party-server.md。</p>
 <h2 id="field-进房">怎么换地图</h2>
 <p>先新建一个空白工程，留出变量 0001～0099。下面用的数字都是变量编号。每行以 <code>@</code> 开头的文字，单独插入一条「注释」。</p>
@@ -43,6 +44,7 @@
 <details><summary title="查看这一行的设置"><span style="--d:1em" class="line label">◆跳转到标签　1</span></summary><div class="setting"><b>第 3 页　跳转到标签</b><br>标签号码填 1。</div></details>
 <div class="plain"><span style="--d:1em" class="line branch">◆</span></div><div class="plain"><span style="--d:0em" class="line branch">：分歧结束</span></div></div>
 <p>接在进房事件后面。0001 等于 1 才能接着做。0002 等于 1 表示能保存世界。进入这一张地图时把分区设成 11，另一张可以设成 12。</p>
+<p>朋友从别的地图过来时，会收到这一区的怪物、属性和时钟。原来的人不用重新布置。有人离开后先重查席号，再画其他玩家。个人余额只给本人看。</p>
 <p class="how"><span>■</span> 点绿色方块看这条指令怎么填。</p><div class="event"><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0001] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → [0001]　操作 → 代入　操作数 → 常数 0</div></details><details><summary title="查看这一行的设置"><span style="--d:0em" class="line ">◆变量操作　[0002] 代入 0</span></summary><div class="setting"><b>第 1 页　变量操作</b><br>单独 → [0002]　操作 → 代入　操作数 → 常数 0</div></details>
 <details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay party world 1</span></summary><div class="setting"><b>第 3 页　注释</b><br>只把下面这一行填到注释栏里。<pre class="copy">@netplay party world 1</pre></div></details>
 <details><summary title="查看这一行的设置"><span style="--d:0em" class="line comment">◆注释　@netplay party persistent 2</span></summary><div class="setting"><b>第 3 页　注释</b><br>只把下面这一行填到注释栏里。<pre class="copy">@netplay party persistent 2</pre></div></details>

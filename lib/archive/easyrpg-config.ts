@@ -241,6 +241,16 @@ export function enablePartyRoom(config: EasyRpgConfig, ini: Uint8Array | null): 
   if (!config.netplay && !parseIni(ini).has("netplay/enabled")) config.netplay = true;
 }
 
+// The same precedence applies before upload and during server verification.
+// null means no INI. An unreadable/oversized INI must not enable inference.
+export function applyPartyReview(config: EasyRpgConfig, ini: Uint8Array | null | undefined,
+  result: "yes" | "no" | "unknown"): boolean {
+  if (config.netplay || result === "no") return true;
+  if (result === "unknown") return ini !== undefined && parseIni(ini).has("netplay/enabled");
+  if (ini !== undefined) enablePartyRoom(config, ini);
+  return true;
+}
+
 export function parseEasyRpgConfig(value: unknown): EasyRpgConfig {
   if (!value || typeof value !== "object") throw new Error("Invalid EasyRPG config");
   const v = value as EasyRpgConfig;
