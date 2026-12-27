@@ -606,6 +606,7 @@ class PartyRoom {
     try {
       let values = this.turns.command(p, name, args, now);
       if (values === null) values = this.pool.archive?.command(this, p, name, args, emit) ?? null;
+      if (values === -exhausted) return reply(-exhausted);
       if (values === null) values = this.pool.world.command(this, p, name, args, emit);
       if (values === null) return reply(-incompatible);
       if (!Array.isArray(values)) return reply(-denied);
@@ -624,7 +625,7 @@ class PartyRoom {
     if (name === "match loaded" && integer(v,1,9999)) {
       const record = p.role ? p.record : m;
       if (!record || p.loaded || record.phase < 3) return reply(-unready);
-      this.loaded(p,{match:record.id,map:v});
+      this.loaded(p, {match: record.id, map: v}, now);
       if (record.phase < 0 || !p.loaded) return reply(-conflict);
     } else if (p.role) return reply(-denied);
     else if (name === "match ready" && !m && integer(v,0,1)) {
@@ -709,7 +710,7 @@ class PartyRoom {
 // available) signed identity. The JSON handshake cannot change any of them.
 export class PartyPool {
   constructor({limit = 32, maxBytes = 32 * 1024 * 1024, clock = Date.now, store, world, archive,
-    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic} = {}) {
+    batch = true, rollbackBatch = true, snapshots = true, deliveryAcks = false, traffic, mapLimits} = {}) {
     this.deliveryAcks = deliveryAcks;
     this.batch = batch;
     this.rollbackBatch = rollbackBatch;
@@ -724,12 +725,23 @@ export class PartyPool {
     this.rooms = new Map();
     this.connections = new Set();
     this.bytes = 0;
-    this.domains = new Domains(this,send,sendEncoded);
+    this.domains = new Domains(this,send,sendEncoded,mapLimits);
+    this.recordSessions = new Map();
+    this.recordCount = 0;
   }
 
   connect(id, socket, account = "", team = 0, grant) {
     if (this.connections.size >= 512 || !integer(id, 1, 999999)) return close(socket);
     const c = {id, socket, account, team, grant, seen: this.clock(), budget: 240};
+    // Count authenticated sockets before link, including idle handshakes.
+    // Keep at least half the pool available for interactive sessions.
+    if (grant?.records) {
+      const count = this.recordSessions.get(account) ?? 0;
+      if (!account || grant.scope !== "records") return error(c, denied, true);
+      if (count >= 2 || this.recordCount >= 256) return error(c, exhausted, true);
+      this.recordSessions.set(account, count + 1);
+      this.recordCount++;
+    }
     this.connections.add(c);
     if (!this.timer) {
       this.timer = setInterval(() => this.sweep(), 1000);
@@ -744,6 +756,12 @@ export class PartyPool {
 
   disconnect(c, leave = false) {
     if (!this.connections.delete(c)) return;
+    if (c.grant?.records) {
+      const count = this.recordSessions.get(c.account) - 1;
+      if (count) this.recordSessions.set(c.account, count);
+      else this.recordSessions.delete(c.account);
+      this.recordCount--;
+    }
     const p = c.member;
     if (p?.scope) this.domains.leave(p);
     else if (p?.room && p.connection === c) {

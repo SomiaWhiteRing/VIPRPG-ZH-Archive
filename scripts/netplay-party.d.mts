@@ -6,6 +6,9 @@ export type PartyStore = {
 export class PartyPool {
   constructor(options?: {
     limit?: number; maxBytes?: number; clock?: () => number; store?: PartyStore;
+    mapLimits?: Record<string, {
+      capacity?: number; zoneCapacity?: number; zones?: Record<string, number>; rules?: number;
+    }>;
     batch?: boolean; rollbackBatch?: boolean; snapshots?: boolean; deliveryAcks?: boolean;
     traffic?: {roomRate?: number; roomBandwidth?: number; rate?: number; bandwidth?: number};
   });
