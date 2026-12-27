@@ -104,3 +104,64 @@ test("pending review leaves configuration untouched and respects the original IN
   assert.equal(applyPartyReview(config, null, "unknown"), true);
   assert.equal(config.netplay, true);
 });
+
+const v2Requests = [
+  ...["lock", "roll", "table"].flatMap(domain =>
+    ["open", "create", "join"].map(op => `${domain} ${op} 2..5 > 90`)),
+  ...["lock", "roll"].flatMap(domain =>
+    ["watch", "replay"].map(op => `${domain} ${op} 2 5 > 90`)),
+  "map enter 1..5 > 90", "build start 11..13 > 80", "build temp 1 1 2 > 80",
+  "world enter 10..12 > 90", "world visit 10..12 > 90",
+  "notes post 1..5 > 90", "notes read 1 2 6 > 70..72", "notes words 1..3 > 73..75",
+  "notes flag 1 2 71 > 76", "notes erase 1 2 71 > 76",
+  "rank submit 1..3 > 70..72", "rank read 1 2 4 > 73..75", "rank mine 1 2 > 81..84",
+  "ghost publish > 70 71", "ghost find 1 2 21 > 72..74", "ghost load 1 2 73 > 75 76",
+];
+
+test("v2 entry points use the Kai input and output grammar in genuine comments only", () => {
+  const negative = [
+    "lock open 1..4", "roll open 1..3 > 90", "table open 1..4 > 2", "table open 1..4> 90",
+    "lock watch 1..2 > 3 4", "rank mine 1..2 > 3..5 3", "rank mine 1..2 > 3..6 >",
+    "world enter 1 2 0 > 70", "world enter 1..3 > 2147483648", "notes post 1..6 > 90",
+    "ghost publish > 1..1", "ghost load 2..4 > 3..4", "ghost chunk 1..3 > 7", "ghost publish >",
+    "rank mine 1\t2 > 3..6", "build start 1..3 > 4 x", "constructor open 1..4 > 90", "map toString 1 > 2",
+  ];
+  for (const input of [...v2Requests, "  lock  open  1..4  >  90 ", ...negative]) {
+    for (const database of [true, false]) {
+      for (const code of [12410, 22410, 10110]) {
+        const path = database ? "RPG_RT.ldb" : "Map0500.lmu";
+        const bytes = fixture("@netplay " + input, code, database);
+        const observed = new LcfReferenceScan([], () => false, () => undefined).consume(path, bytes);
+        const scan = new PartyRoomScan();
+        scan.consume(path, bytes, digest(bytes));
+        const expected = code !== 10110 && !negative.includes(input);
+        assert.equal(observed, expected, input);
+        assert.equal(scan.result, expected ? "yes" : "no", input);
+      }
+    }
+  }
+});
+
+test("v2 local, in-session, capability and frame commands skip structural rescans", () => {
+  const passive = [
+    "sys has world > 2", "sys check > 10", "lock delay 5 > 90", "roll hybrid > 90", "frame active > 20",
+    "match ready 5 > 90", "table play 21 24 25 > 91", "map go 11 12 > 90", "world step 41 42 > 71..73",
+    "raid enter 41 > 90 91", "build publish > 90", "build key 1 > 90",
+    "ghost begin 1 2 > 80", "ghost clear > 80", "ghost discard > 80",
+    "ghost point 11 > 31..35", "ghost sample 11..14 > 80",
+  ];
+  const scan = new PartyRoomScan(undefined, { steps: 1100 });
+  for (let i = 1; i <= 1000; i++) {
+    const line = "@netplay " + passive[i % passive.length] + " ".repeat(Math.floor(i / passive.length));
+    const bytes = fixture(line);
+    scan.consume("Map" + String(i).padStart(4, "0") + ".lmu", bytes, digest(bytes));
+  }
+  assert.equal(scan.result, "no");
+  const active = fixture("@netplay rank mine 1 2 > 81..84");
+  scan.consume("Map1001.lmu", active, digest(active));
+  assert.equal(scan.result, "yes");
+  const truncated = active.slice(0, -1);
+  const retry = new PartyRoomScan();
+  retry.consume("Map1002.lmu", truncated, digest(truncated));
+  assert.equal(retry.result, "unknown");
+});

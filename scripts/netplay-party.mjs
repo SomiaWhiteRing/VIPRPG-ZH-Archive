@@ -2,6 +2,7 @@
 // duel rooms: seat numbers only address a single, frozen match roster.
 import { randomBytes, randomUUID } from "node:crypto";
 
+import { Domains } from "./netplay-party-domains.mjs";
 import { PartyBudget } from "./netplay-party-budget.mjs";
 import { PartyRoutes } from "./netplay-party-routes.mjs";
 import { createWorld } from "./netplay-party-world.mjs";
@@ -121,6 +122,10 @@ class PartyRoom {
     pool.budget.open(this);
     this.id = id;
     this.mode = mode;
+    this.v2 = typeof id === "string";
+    this.viewLimit = pool.limit;
+    this.delay = mode ? 0 : 2;
+    this.window = mode ? 4 : 0;
     this.min = min;
     this.max = max;
     this.rules = rules;
@@ -163,6 +168,8 @@ class PartyRoom {
     if (p.role && phase >= 3) phase = !p.loaded ? 3 :
       phase === 5 && p.cursor === m.through ? 5 : Math.min(4, phase);
     return {op: "room", phase,
+      ...(this.v2 && {v2:1, min:this.min, max:Math.min(this.max || this.pool.limit,this.pool.limit),
+        delay:m?.delay ?? this.delay, window:m?.window ?? this.window, audience:this.viewLimit}),
       ...(p.rosterDelta && removed !== undefined && {roster: this.version, removed}),
       ...(repair && {repair: 1}),
       ...(p.ext && {world: 1, team: p.team, archive: Number(!!this.pool.archive && !!p.account),
@@ -229,7 +236,7 @@ class PartyRoom {
         (!request.role && (this.min !== request.min || this.max !== request.max))) return error(p, incompatible, true);
     p.flow = this.pool.deliveryAcks && request.flow === 1;
     if (request.role) {
-      if (this.viewers.size >= this.pool.limit) return error(p, full, true);
+      if (this.viewers.size >= this.viewLimit) return error(p, full, true);
       const record = request.role === 2 ? this.last : this.current;
       if (this.mode === 2 || (request.role === 2 && !record) || record?.phase === -1) return error(p, missing, true);
       if (!this.pool.budget.audience(this, record, 1)) return error(p, exhausted, true);
@@ -308,6 +315,7 @@ class PartyRoom {
     this.clearPoses();
     this.warned = undefined;
     this.current = m;
+    if (this.v2) Object.assign(m, {delay:this.delay, window:this.window});
     this.previous = m.id;
     m.batched = this.players.some(p => p.batch);
     m.legacy = this.players.some(p => !p.batch);
@@ -607,8 +615,47 @@ class PartyRoom {
     }
   }
 
+  control(p, {name, args, serial}, now) {
+    const reply = status => send(p,{op:"control",serial,status});
+    if (!integer(serial,1) || !Array.isArray(args) || args.length > 1 ||
+        args.some(v => !integer(v,0))) return reply(-invalid);
+    const m = this.current;
+    const [v] = args;
+    if (name === "match loaded" && integer(v,1,9999)) {
+      const record = p.role ? p.record : m;
+      if (!record || p.loaded || record.phase < 3) return reply(-unready);
+      this.loaded(p,{match:record.id,map:v});
+      if (record.phase < 0 || !p.loaded) return reply(-conflict);
+    } else if (p.role) return reply(-denied);
+    else if (name === "match ready" && !m && integer(v,0,1)) {
+      if (p.ready !== v) { p.ready = v; this.publish(); }
+    } else if (this.players[0] !== p) return reply(-denied);
+    else if (name === "match start" && !m && !args.length) {
+      if (!this.launch(now)) return reply(-unready);
+      if (!this.current) return reply(-exhausted);
+    } else if (name === "match again" && m?.phase === 5 && !args.length) {
+      this.current = null;
+      this.roster();
+      this.collect();
+    } else if (!m && ["lock delay","roll window","match audience"].includes(name)) {
+      if (name === "lock delay" && this.mode === 0 && integer(v,0,8)) this.delay = v;
+      else if (name === "roll window" && this.mode === 1 && integer(v,1,8)) this.window = v;
+      else if (name === "match audience" && integer(v,this.viewers.size,this.pool.limit)) this.viewLimit = v;
+      else return reply(-invalid);
+      for (const q of this.players) q.ready = 0;
+      this.publish();
+    } else return reply(-unready);
+    reply(1);
+  }
+
   receive(p, data, now) {
     const m = this.current;
+    if (this.v2) {
+      if (data.op === "control") return this.control(p,data,now);
+      if (data.op !== "route" && data.op !== "pull" && data.op !== "input" && data.op !== "finish")
+        return error(p, denied);
+      if (!m && !p.role) return;
+    }
     if (data.op === "route") {
       if (!p.role && (m?.phase === 3 || m?.phase === 4)) m.routes?.receive(p, data, now);
       return;
@@ -677,6 +724,7 @@ export class PartyPool {
     this.rooms = new Map();
     this.connections = new Set();
     this.bytes = 0;
+    this.domains = new Domains(this,send,sendEncoded);
   }
 
   connect(id, socket, account = "", team = 0, grant) {
@@ -697,7 +745,8 @@ export class PartyPool {
   disconnect(c, leave = false) {
     if (!this.connections.delete(c)) return;
     const p = c.member;
-    if (p?.room && p.connection === c) {
+    if (p?.scope) this.domains.leave(p);
+    else if (p?.room && p.connection === c) {
       p.connection = p.socket = null;
       if (!leave && !p.role && p.room.current?.phase === 4) p.expires = this.clock() + 10000;
       else p.room.remove(p);
@@ -715,6 +764,7 @@ export class PartyPool {
       if (now - c.seen >= (c.member ? 15000 : 5000)) this.disconnect(c);
     }
     if (!this.store) this.world.tick();
+    this.domains.tick(now);
     for (const room of this.rooms.values()) {
       room.turns?.tick(now);
       const m = room.current;
@@ -755,9 +805,25 @@ export class PartyPool {
         }
         return;
       }
+      if (c.member.scope) {
+        if (!this.domains.receive(c.member,data,now)) this.disconnect(c,true);
+        return;
+      }
       return c.member.room.receive(c.member, data, now);
     }
-    const room = this.rooms.get(c.id);
+    if (data.op === "link") {
+      if (c.grant?.expires !== undefined && now >= c.grant.expires) return error(c,denied,true);
+      const status = this.domains.attach(c,data.scope);
+      if (status < 0) error(c,-status,true);
+      return;
+    }
+    const v2 = data.op === "match2" || data.op === "resume2";
+    if (v2 && !integer(data.mode,0,1)) return error(c,invalid,true);
+    if (v2 && c.grant && c.account && !c.grant.scope) return error(c,denied,true);
+    if (c.grant?.scope && (!v2 || c.grant.scope !== (data.mode ? "roll" : "lock"))) return error(c,denied,true);
+    const key = v2 ? (data.mode ? "roll/" : "lock/") + c.id : c.id;
+    if (v2) data.op = data.op === "match2" ? "join" : "resume";
+    const room = this.rooms.get(key);
     // Bind the entire session (including async commands and CAS) before
     // constructing a room, reading its state or rotating a resume token.
     if (c.grant && ((c.grant.expires !== undefined && now >= c.grant.expires) ||
@@ -774,12 +840,12 @@ export class PartyPool {
     if (min > this.limit) return error(c, exhausted, true);
     if (!room && (kind === 2 || role)) return error(c, missing, true);
     if (room && (kind === 1 || !room.players.length)) return error(c, full, true);
-    if (!room && this.rooms.size >= 128) return error(c, exhausted, true);
+    if (!room && this.rooms.size + this.domains.rooms.size >= 128) return error(c, exhausted, true);
     let target = room;
     if (!target) {
-      try { target = new PartyRoom(this, c.id, data); }
+      try { target = new PartyRoom(this, key, data); }
       catch { return error(c, exhausted, true); }
-      this.rooms.set(c.id, target);
+      this.rooms.set(key, target);
     }
     const member = {connection: c, socket: c.socket, account: c.account, team: c.team};
     target.join(member, data);

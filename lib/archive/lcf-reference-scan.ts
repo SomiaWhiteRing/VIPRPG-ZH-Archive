@@ -374,7 +374,7 @@ export class LcfReferenceScan {
       // identify DynRPG/Destiny; an unanalysed EasyRPG.ini already preserves
       // all resources and may enable EasyRPG's built-in comment commands.
       if (code === 12410 || code === 22410) {
-        // Only an actual request to enter a room opts in. Availability probes,
+        // Only actual room or remote record entry points opt in. Local probes,
         // dialogue, ordinary comments and legacy two-seat commands stay offline.
         this.fileHasPartyRoom ||= isPartyRoomRequest(bytes);
         const dynRpg = bytes[0] === 64 && this.commentScriptPatches.has("dynrpg");
@@ -459,26 +459,70 @@ export class LcfReferenceScan {
   }
 }
 
-const partyPrefix = "@netplay party ";
+const onlinePrefix = "@netplay ";
+const partyPrefix = onlinePrefix + "party ";
 const partyOps = ["open", "create", "join"];
 const partyDecoder = new TextDecoder();
 const partyFile = /^(?:rpg_rt\.ldb|map\d{4}\.lmu)$/i;
 
+// Only entry points from Kai tools/netplay_v2_commands.tsv. In-session
+// actions, capability probes and local recordings do not enable networking.
+type EntryPoint = readonly [inputs: number, outputs: number];
+const seating = { open: [4, 1], create: [4, 1], join: [4, 1] } as const;
+const match = { ...seating, watch: [2, 1], replay: [2, 1] } as const;
+const entries: Record<string, Record<string, EntryPoint>> = {
+  lock: match, roll: match, table: seating,
+  map: { enter: [5, 1] },
+  build: { start: [3, 1], temp: [3, 1] },
+  world: { enter: [3, 1], visit: [3, 1] },
+  notes: { post: [5, 1], read: [3, 3], words: [3, 3], flag: [3, 1], erase: [3, 1] },
+  rank: { submit: [3, 3], read: [3, 3], mine: [2, 4] },
+  ghost: { find: [3, 3], load: [3, 2], publish: [0, 2] },
+};
+// Index the small allowlist once. A skipped map never needs text decoding
+// or temporary subarrays, even if many comments mention @netplay.
+const candidateOps = new Map<number, { domain: string; ops: string[] }[]>();
+for (const domain of ["party", ...Object.keys(entries)]) {
+  const initial = domain.charCodeAt(0);
+  const group = candidateOps.get(initial) ?? [];
+  group.push({ domain, ops: domain === "party" ? partyOps : Object.keys(entries[domain]) });
+  candidateOps.set(initial, group);
+}
+
 function isPartyRoomRequest(bytes: Uint8Array): boolean {
   if (bytes[0] !== 64 || bytes.length > 256) return false;
   const line = partyDecoder.decode(bytes);
-  if (!line.startsWith(partyPrefix)) return false;
-  const [op, ...args] = line.slice(partyPrefix.length).trim().split(/[ \t]+/);
-  if (!partyOps.includes(op) || !args.length) return false;
-  let count = 0;
+  if (!line.startsWith(onlinePrefix)) return false;
+  let args: string[], signature: EntryPoint | undefined;
+  if (line.startsWith(partyPrefix)) {
+    const [op, ...tokens] = line.slice(partyPrefix.length).trim().split(/[ \t]+/);
+    if (!partyOps.includes(op) || !tokens.length) return false;
+    args = tokens;
+  } else {
+    // V2 has only ASCII spaces, one output separator and exact arity.
+    const [domain, op, ...tokens] = line.replace(/ +$/, "").split(/ +/).slice(1);
+    if (!Object.hasOwn(entries, domain) || !Object.hasOwn(entries[domain], op)) return false;
+    signature = entries[domain][op];
+    args = tokens;
+  }
+  const ids: number[] = [];
+  let writing = false;
   for (const arg of args) {
+    if (arg === ">") {
+      if (!signature || writing || ids.length !== signature[0]) return false;
+      writing = true;
+      continue;
+    }
     if (!/^\d+(?:\.\.\d+)?$/.test(arg)) return false;
     const [first, last] = arg.split("..").map(Number);
     if (first < 1 || first > 2147483647 || (last !== undefined && (last <= first || last > 2147483647))) return false;
-    count += 1 + (last ?? first) - first;
-    if (count > 6) return false;
+    if (ids.length + 1 + (last ?? first) - first > 6) return false;
+    for (let id = first; id <= (last ?? first); id++) {
+      if (writing && ids.includes(id)) return false;
+      ids.push(id);
+    }
   }
-  return true;
+  return !signature || (writing && ids.length === signature[0] + signature[1]);
 }
 
 // Bound both the cheap probe and the structural pass across the entire upload.
@@ -522,16 +566,26 @@ function mayRequestPartyRoom(bytes: Uint8Array, budget: PartyScanBudget): boolea
   for (let i = bytes.indexOf(64); i >= 0; i = bytes.indexOf(64, i + 1)) {
     budget.charge(1);
     let n = 1;
-    while (n < partyPrefix.length && bytes[i + n] === partyPrefix.charCodeAt(n)) n++;
-    if (n < partyPrefix.length) continue;
+    while (n < onlinePrefix.length && bytes[i + n] === onlinePrefix.charCodeAt(n)) n++;
+    if (n < onlinePrefix.length) continue;
     let j = i + n;
-    while (j < i + 256 && (bytes[j] === 32 || (bytes[j] >= 9 && bytes[j] <= 13))) j++;
-    // trim() also accepts non-ASCII whitespace. Let the exact parser decide.
-    if (bytes[j] >= 128) return true;
-    for (const op of partyOps) {
-      let k = 0;
-      while (k < op.length && bytes[j + k] === op.charCodeAt(k)) k++;
-      if (k === op.length && (bytes[j + k] === 32 || bytes[j + k] === 9)) return true;
+    while (j < i + 256 && bytes[j] === 32) j++;
+    const group = candidateOps.get(bytes[j]);
+    if (!group) continue;
+    for (const { domain, ops } of group) {
+      let end = 1;
+      while (end < domain.length && bytes[j + end] === domain.charCodeAt(end)) end++;
+      if (end < domain.length || bytes[j + end] !== 32) continue;
+      const legacy = domain === "party";
+      let pos = j + end + 1;
+      while (pos < i + 256 && (bytes[pos] === 32 || (legacy && bytes[pos] >= 9 && bytes[pos] <= 13))) pos++;
+      // The original party parser also accepts non-ASCII leading whitespace.
+      if (legacy && bytes[pos] >= 128) return true;
+      for (const op of ops) {
+        let k = 0;
+        while (k < op.length && bytes[pos + k] === op.charCodeAt(k)) k++;
+        if (k === op.length && (bytes[pos + k] === 32 || (legacy && bytes[pos + k] === 9))) return true;
+      }
     }
   }
   return false;
