@@ -421,13 +421,29 @@ class PartyRoom {
     m.through++;
     for (const next of m.next) if (next === m.through) m.missing++;
     m.progress = now;
-    this.flush(m);
+    // For a complete unsent row, reuse the viewer packet. A partial batch
+    // may also contain other frames and must keep its per-seat ordering.
+    const pending = this.v2 && m.count >= 8 ? m.pending : null;
+    const whole = pending?.inputs.length === m.count && pending.inputs.every(input => input[1] === frame);
+    if (whole) {
+      clearTimeout(pending.timer);
+      m.pending = null;
+    } else if (pending && m.missing === 1) {
+      // One late seat can release several frames in the same socket read.
+      // Drain them together, still bounded by batchSize and the original timer.
+      if (!pending.draining) {
+        pending.draining = true;
+        queueMicrotask(() => {
+          if (m.pending === pending) this.flush(m);
+        });
+      }
+    } else this.flush(m);
     let text;
     const sendRow = peer => {
       text ??= JSON.stringify({...m.page(frame, m.through), live: 1});
       sendEncoded(peer, text);
     };
-    if (this.mode === 0 && m.batched) {
+    if ((this.mode === 0 && m.batched) || whole) {
       for (const peer of this.players) if (peer.batch) sendRow(peer);
     }
     for (const v of this.viewers) if (v.record === m && v.live) {
