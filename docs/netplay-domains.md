@@ -88,27 +88,4 @@ export KAI_PARTY_MAPS='{"108":{"rules":1,"capacity":16,"zoneCapacity":8,"zones":
 - 写请求返回 −11 时先查原回执。内存记录每连接最多 128 份，最多 2048 个会话，最后一次写入后约 60 秒过期。
   回执可能因容量或重启提前丢失。不可将查不到理解为未执行。持久领取以数据库和余额为准。
 
-## 复测
-
-在两个相邻的源码目录运行。压力脚本只访问本机，使用临时数据。联机中继与独立服务需另按实际机器和带宽测试。
-
-```sh
-node --test scripts/netplay-party*.test.mjs
-node scripts/netplay-party-isolation-load.mjs
-node --import tsx --test scripts/netplay-party-scan.test.ts
-cd ../EasyRPG-Player-Kai
-node tools/netplay-domains-test.mjs ../VIPRPG-ZH-Archive
-node tools/netplay-realms-load.mjs ../VIPRPG-ZH-Archive 75
-node tools/netplay-records-load.mjs ../VIPRPG-ZH-Archive 128
-KAI_NETPLAY_V2=1 node tools/netplay-party-load.mjs ../VIPRPG-ZH-Archive 0 32 4 300 1 60
-KAI_NETPLAY_V2=1 node tools/netplay-party-load.mjs ../VIPRPG-ZH-Archive 1 32 4 300 1 60
-```
-
-混合负载脚本在临时 SQLite 库生成 1024 人榜单，使用同一账号尝试 64 条记录连接，同时检查另一账号的查榜、地图机关和牌桌出牌。
-本机每轮约 12 秒，预期拒绝 62 条，另外两条共享查询预算。耗时包括同进程客户端的开销，不能推算生产数据库吞吐量。
-
-一次本机回环实测，单房 32 名玩家和 4 名观众各跑 300 秒，每秒 60 帧。
-锁步和回滚各核对 18000 帧，完整收齐输入的 P95 分别为 6.03 和 5.89 毫秒。
-各有 190 和 206 帧超过一个 60 Hz 帧周期。测试不含渲染、实际公网延迟与网页事件重算。
-32 人每秒移动 5 次、每组 75 秒，单区与四区的发送量分别为每秒 5288 和 1448 包，含心跳。
-四区的出站应用数据从每秒 337167 字节降到 89732 字节。各组 12000 步均完成。
+多人房间和归档识别的检查入口见[维护与回归手册](maintenance-regression.md#回归入口)。

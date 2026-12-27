@@ -4,14 +4,13 @@
 
 ## 本机启动
 
-使用 Node.js 24 和 `ws` 8。将联机模块和测试复制到独立目录，避免修改站点依赖。以下命令在仓库根目录的 Bash 中运行。
+使用 Node.js 24 和 `ws` 8。将联机模块复制到独立目录，避免修改站点依赖。以下命令在仓库根目录的 Bash 中运行。
 
 ```sh
 mkdir -p ~/.kai-party/server
-cp scripts/netplay-party*.mjs ~/.kai-party/server/
+find scripts -maxdepth 1 -name 'netplay-party*.mjs' ! -name '*.test.mjs' -exec cp {} ~/.kai-party/server/ \;
 cd ~/.kai-party/server
 npm install --no-save --no-package-lock ws@8
-node --test netplay-party*.test.mjs
 KAI_PARTY_GUESTS=1 node netplay-party-server.mjs
 ```
 
@@ -72,13 +71,4 @@ const {value} = await response.json();
 - 双方协商后，锁步按完整帧广播。回滚每攒到 16 条、完整帧到齐或约 2 毫秒就发送。计时器受事件循环影响。`KAI_PARTY_ROLLBACK_BATCH=0` 单独关闭回滚批量，`KAI_PARTY_BATCH=0` 关闭两者。旧端继续接收逐条输入。
 - 社交模式按分区给新玩家发送快照，每页不超过 8 KiB。名单变动只重排已协商客户端的玩家席号。`KAI_PARTY_SNAPSHOTS=0` 可回到旧的地图广播路径。切换前先等对局结束，再重启独立服务。开关不放宽票据验证，也不会改写存档。
 
-## 在本机复测
-
-将两个仓库放在相邻目录，归档站安装 `ws`，在 Kai 仓库执行下列命令。参数依次为归档站路径、模式、玩家数、观众数、秒数、房间数、每秒帧数。
-
-```sh
-node tools/netplay-party-load.mjs ../VIPRPG-ZH-Archive 0 32 4 60 1 60
-node tools/netplay-party-load.mjs ../VIPRPG-ZH-Archive 1 8 2 60 4 78
-```
-
-只连接本机临时端口，运行 Kai 的网页联机脚本和归档站的房间逻辑，检查每个席位的按键、结算和录像。计时包含本机客户端调度，不覆盖游戏渲染、跨网延迟或公网带宽。
+本地验证可按[维护与回归手册](maintenance-regression.md#回归入口)选择对应的房间或鉴权检查。
