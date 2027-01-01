@@ -78,6 +78,7 @@ export function ShowcaseTargetPicker({
       <SearchComboBox
         id={id}
         label={t("showcase.picker.pick", { kind })}
+        portalToDocument
         query={query}
         onQueryChange={setQuery}
         onOpenChange={setOpen}

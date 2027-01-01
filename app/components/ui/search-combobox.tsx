@@ -47,6 +47,8 @@ type SearchComboBoxProps<T> = {
   isItemDisabled?: (item: T) => boolean;
   maxLength?: number;
   itemClassName?: string;
+  /** Position against the document instead of a scrolled, positioned ancestor. */
+  portalToDocument?: boolean;
 };
 
 /** Search mechanics belong here; filtering, creation and domain edits stay with callers. */
@@ -197,7 +199,9 @@ function SearchComboBoxBody<T>(props: SearchComboBoxProps<T>) {
         offset={4}
         maxHeight={288}
         triggerRef={container}
-        UNSTABLE_portalContainer={container.current ?? undefined}
+        UNSTABLE_portalContainer={
+          props.portalToDocument ? undefined : container.current ?? undefined
+        }
         className="z-50 flex w-[var(--trigger-width)] flex-col overflow-hidden rounded-md border border-border bg-raised p-1 shadow-surface"
       >
         <ListBox<T>
